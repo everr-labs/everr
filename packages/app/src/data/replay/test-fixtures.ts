@@ -84,7 +84,7 @@ async function* each(lines: string[]): AsyncGenerator<string> {
 
 /**
  * Answers the mocked queries by SQL shape:
- *   GROUP BY clip_start_ms       Clips of the `stream` param overlapping the window, one per Clip,
+ *   GROUP BY clip_start_ms    Clips of the `stream` param overlapping the window, one per Clip,
  *                             nearest to the `atMs` param first;
  *                             with a `clipId` param, the run of that Clip, starting in the window,
  *                             with its trigger as `openedTrigger`
