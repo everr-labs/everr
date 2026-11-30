@@ -1,6 +1,7 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { MutationCache, type Query, QueryCache, QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, isNotFound } from "@tanstack/react-router";
-import { isAuthFailure } from "#app/lib/auth-failure.ts";
+import { isAuthFailure, isSessionEnd } from "#app/lib/auth-failure.ts";
 import { applyAccessChange, isRouteAccessQuery } from "#app/lib/route-access-cache.ts";
 
 // A page whose data keeps failing after the guards let it through again (the
@@ -19,6 +20,8 @@ export function createQueryClient(router: () => Pick<AnyRouter, "invalidate" | "
   const onAuthFailure = (error: unknown, query?: Pick<Query, "queryKey">) => {
     // Guards handle their own failures (`ensureRouteAccess`).
     if (!isAuthFailure(error) || (query && isRouteAccessQuery(query))) return;
+    // Even within the cooldown. The guards scope the cache again if the page stays.
+    if (isSessionEnd(error)) void clearPersistentLocalCache();
     // Many requests fail together when a session ends; one re-run covers them.
     if (Date.now() - handledAt < AUTH_FAILURE_COOLDOWN_MS) return;
     handledAt = Date.now();

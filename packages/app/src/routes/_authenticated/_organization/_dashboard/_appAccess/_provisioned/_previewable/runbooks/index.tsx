@@ -1,3 +1,4 @@
+import { fetchCurrentQuery } from "@everr/ui/lib/persistent-local-cache";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { lastViewedRunbook } from "#app/data/runbooks/last-viewed.ts";
 import { runbookListOptions, runbookOptions } from "#app/data/runbooks/options.ts";
@@ -17,7 +18,9 @@ export const Route = createFileRoute(
   loaderDeps: ({ search }) => ({ preview: search.preview }),
   loader: async ({ context: { queryClient, session }, deps: { preview } }) => {
     const org = session.session.activeOrganizationId;
-    const list = await queryClient.ensureQueryData(runbookListOptions(preview));
+    // Where to go is decided on the current list, never on one stored in the
+    // browser: a stored list can name a runbook deleted since.
+    const list = await fetchCurrentQuery(queryClient, runbookListOptions(preview));
     const live = list.filter((r) => r.previewStatus !== "removed");
 
     // Every redirect below keeps the search (the frame's `full` flag lives

@@ -52,7 +52,7 @@ it.each([
     visit: alertRules,
     key: alertRuleOptionsOptions().queryKey,
   },
-])("gives the next visit the $list of the last one, without a request", async (adopter) => {
+])("gives the next visit the $list of the last one before the server answers", async (adopter) => {
   browser();
   expectOrganization({ organizationId: "org-a", userId: "user-1" });
   const rows = [{ project: "default", slug: "checkout" }];

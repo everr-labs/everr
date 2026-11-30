@@ -9,16 +9,18 @@ import {
 } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createStore, entries } from "idb-keyval";
 import {
   activePersister,
   clearPersistentLocalCache,
+  fetchCurrentQuery,
   persistLocally,
   scopePersistentLocalCache,
+  sweepPersistentLocalCache,
 } from "./persistent-local-cache";
 
 const page = { build: "build-1", userId: "user-1", organizationId: "org-a" };
 const listKey = ["dashboards", "list"];
-const never = () => new Promise<string[]>(() => {});
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 afterEach(async () => {
@@ -66,7 +68,7 @@ function renderList(queryClient: QueryClient, options: ListOptions) {
 }
 
 describe("a persisted query on a page with a user and organization", () => {
-  it("shows the stored result while it fetches a stale one, then the fetched one", async () => {
+  it("shows the stored result while it fetches the current one, then the fetched one", async () => {
     scopePersistentLocalCache(page);
     await visit(["checkout", "web"]);
     const fresh = deferred<string[]>();
@@ -83,10 +85,10 @@ describe("a persisted query on a page with a user and organization", () => {
     await waitFor(async () => expect(await stored()).toEqual(["api", "web"]));
   });
 
-  it("does not fetch a stored result that is still fresh", async () => {
+  it("fetches the current result once, even when the stored one is within staleTime", async () => {
     scopePersistentLocalCache(page);
     await visit(["checkout"]);
-    const queryFn = vi.fn(never);
+    const queryFn = vi.fn(async () => ["api"]);
 
     renderList(new QueryClient(), {
       queryKey: listKey,
@@ -95,24 +97,69 @@ describe("a persisted query on a page with a user and organization", () => {
       persister: persistLocally,
     });
 
-    expect(await screen.findByText("checkout")).toBeTruthy();
+    expect(await screen.findByText("api")).toBeTruthy();
     await settle();
-    expect(queryFn).not.toHaveBeenCalled();
+    expect(queryFn).toHaveBeenCalledTimes(1);
   });
 
-  it("gives a loader the stored result without a request", async () => {
+  it("gives a loader the stored result, then fetches the current one", async () => {
     scopePersistentLocalCache(page);
     await visit(["checkout"]);
-    const queryFn = vi.fn(never);
+    const queryClient = new QueryClient();
+    const queryFn = vi.fn(async () => ["api"]);
 
-    const list = await new QueryClient().ensureQueryData({
+    const list = await queryClient.ensureQueryData({
       queryKey: listKey,
       queryFn,
       persister: persistLocally,
     });
 
     expect(list).toEqual(["checkout"]);
-    expect(queryFn).not.toHaveBeenCalled();
+    await waitFor(() => expect(queryClient.getQueryData(listKey)).toEqual(["api"]));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a failed refresh of a stored result on the query, not as an unhandled rejection", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["checkout"]);
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    try {
+      await queryClient.ensureQueryData({
+        queryKey: listKey,
+        queryFn: async () => {
+          throw new Error("offline");
+        },
+        persister: persistLocally,
+      });
+      await waitFor(() =>
+        expect(queryClient.getQueryState(listKey)?.error).toEqual(new Error("offline")),
+      );
+      await settle();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+
+    expect(queryClient.getQueryData(listKey)).toEqual(["checkout"]);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("gives fetchCurrentQuery the fetched result, never the stored one, and stores it", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["deleted-dashboard"]);
+    const queryFn = vi.fn(async () => ["checkout"]);
+
+    const list = await fetchCurrentQuery(new QueryClient(), {
+      queryKey: listKey,
+      queryFn,
+      persister: persistLocally,
+    });
+
+    expect(list).toEqual(["checkout"]);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    await waitFor(async () => expect(await stored()).toEqual(["checkout"]));
   });
 
   it("keeps a Date a Date", async () => {
@@ -134,22 +181,85 @@ describe("a persisted query on a page with a user and organization", () => {
     expect(await stored()).toBeUndefined();
   });
 
-  it("does not store a result whose request ended on another organization's page", async () => {
+  it("stores a result whose request ended on another organization's page for the organization that made it", async () => {
     scopePersistentLocalCache(page);
     const slow = deferred<string[]>();
+    const queryFn = vi.fn(() => slow.promise);
     const request = new QueryClient().fetchQuery({
       queryKey: listKey,
-      queryFn: () => slow.promise,
+      queryFn,
       persister: persistLocally,
     });
+    await waitFor(() => expect(queryFn).toHaveBeenCalled());
 
     scopePersistentLocalCache({ ...page, organizationId: "org-b" });
     slow.resolve(["org-a-dashboard"]);
     await request;
     await settle();
 
+    expect(await stored()).toBeUndefined();
+    scopePersistentLocalCache(page);
+    expect(await stored()).toEqual(["org-a-dashboard"]);
+  });
+
+  it("does not store a result under an organization the page left before the request went out", async () => {
+    scopePersistentLocalCache(page);
+    const request = new QueryClient().fetchQuery({
+      queryKey: listKey,
+      queryFn: async () => ["org-b-dashboard"],
+      persister: persistLocally,
+    });
+
+    // While the stored result is read: the request asks for org-b.
+    scopePersistentLocalCache({ ...page, organizationId: "org-b" });
+    await request;
+    await settle();
+
     scopePersistentLocalCache(page);
     expect(await stored()).toBeUndefined();
+  });
+
+  it("keeps an organization's result when the query already holds the next organization's", async () => {
+    scopePersistentLocalCache(page);
+    let organization = "org-a";
+    const slowA = deferred<string[]>();
+    const queryFn = vi.fn(() =>
+      organization === "org-a" ? slowA.promise : Promise.resolve(["org-b-dashboard"]),
+    );
+    const queryClient = new QueryClient();
+    renderList(queryClient, { queryKey: listKey, queryFn, persister: persistLocally });
+    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+    // An organization switch: the page moves to org-b and the same query
+    // refetches before org-a's request answers.
+    await queryClient.cancelQueries();
+    organization = "org-b";
+    scopePersistentLocalCache({ ...page, organizationId: "org-b" });
+    await queryClient.refetchQueries({ type: "active" });
+    expect(await screen.findByText("org-b-dashboard")).toBeTruthy();
+    slowA.resolve(["org-a-dashboard"]);
+    await settle();
+
+    expect(await stored()).toEqual(["org-b-dashboard"]);
+    scopePersistentLocalCache(page);
+    expect(await stored()).not.toEqual(["org-b-dashboard"]);
+  });
+
+  it("stores what fetchCurrentQuery fetched when the page navigates right after", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["deleted-dashboard"]);
+
+    await fetchCurrentQuery(new QueryClient(), {
+      queryKey: listKey,
+      queryFn: async () => ["checkout"],
+    });
+    // A loader redirects from the result: the next navigation unscopes the
+    // page until its organization guard runs.
+    scopePersistentLocalCache(undefined);
+    await settle();
+
+    scopePersistentLocalCache(page);
+    expect(await stored()).toEqual(["checkout"]);
   });
 
   it("stores a result whose page was scoped again to the same user and organization", async () => {
@@ -211,6 +321,63 @@ describe("a persisted query on a page with a user and organization", () => {
 
     expect(await screen.findByText("api")).toBeTruthy();
     await expect(clearPersistentLocalCache()).resolves.toBeUndefined();
+  });
+});
+
+describe("an IndexedDB that never answers", () => {
+  it("lets the query fetch and sign-out finish after a second", async () => {
+    scopePersistentLocalCache(page);
+    const silent = () => ({}) as IDBRequest;
+    vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(silent);
+    vi.spyOn(IDBObjectStore.prototype, "clear").mockImplementation(silent);
+
+    renderList(new QueryClient(), {
+      queryKey: listKey,
+      queryFn: async () => ["api"],
+      persister: persistLocally,
+    });
+
+    expect(await screen.findByText("api", undefined, { timeout: 2000 })).toBeTruthy();
+    await expect(clearPersistentLocalCache()).resolves.toBeUndefined();
+  });
+});
+
+describe("sweepPersistentLocalCache", () => {
+  it("removes what any scope stored over a week ago or with another build", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const leftOrganization = { ...page, organizationId: "org-left" };
+    const otherBuild = { ...page, organizationId: "org-old-build", build: "build-0" };
+    scopePersistentLocalCache(leftOrganization);
+    await visit(["left"]);
+    scopePersistentLocalCache(otherBuild);
+    await visit(["old-build"]);
+    vi.setSystemTime(Date.now() + WEEK_MS + 1);
+    scopePersistentLocalCache(page);
+    await visit(["current"]);
+
+    await sweepPersistentLocalCache(page.build);
+
+    expect(await stored()).toEqual(["current"]);
+    const keys = (
+      await entries<string, unknown>(createStore("everr-persistent-local-cache", "queries"))
+    ).map(([key]) => key);
+    expect(keys.some((key) => key.includes("org-left"))).toBe(false);
+    expect(keys.some((key) => key.includes("org-old-build"))).toBe(false);
+  });
+});
+
+describe("another tab of the browser", () => {
+  it("turns this tab's cache off and empties it again when it empties the cache", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["checkout"]);
+    const otherTab = new BroadcastChannel("everr-persistent-local-cache");
+
+    otherTab.postMessage("cleared");
+    await waitFor(() => expect(activePersister()).toBeUndefined());
+    otherTab.close();
+
+    scopePersistentLocalCache(page);
+    await waitFor(async () => expect(await stored()).toBeUndefined());
   });
 });
 

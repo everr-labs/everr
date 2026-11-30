@@ -1,3 +1,8 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import {
+  readPersistentLocalCache,
+  seedPersistentLocalCache,
+} from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -50,7 +55,11 @@ beforeEach(() => {
   vi.stubEnv("TSS_PRERENDERING", "false");
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await clearPersistentLocalCache();
+  vi.unstubAllGlobals();
+});
 
 async function loadContext(pathname = "/", queryClient = new QueryClient()) {
   return (Route.options.beforeLoad as (options: unknown) => unknown)({
@@ -136,3 +145,24 @@ it("never redirects in applications without entry decisions", async () => {
 
   expect(await loadContext("/setup")).toMatchObject({ entryState: undefined });
 });
+
+it.each([
+  { signedIn: false, kept: undefined },
+  { signedIn: true, kept: ["checkout"] },
+])(
+  "removes what the browser stored when a page loads without a session (signed in: $signedIn)",
+  async ({ signedIn, kept }) => {
+    vi.stubGlobal("window", {});
+    await seedPersistentLocalCache([[["dashboards", "list", ""], ["checkout"]]]);
+    mocks.getSession.mockResolvedValue(
+      signedIn ? { user: { id: "user-1" }, session: { id: "session-1" } } : null,
+    );
+
+    await loadContext("/auth/sign-in");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await vi.waitFor(async () =>
+      expect(await readPersistentLocalCache(["dashboards", "list", ""])).toEqual(kept),
+    );
+  },
+);
