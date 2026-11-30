@@ -3,7 +3,7 @@ import { enqueueProcessAlertEvent } from "#app/data/alerting/delivery/tasks.ts";
 import { eventSubject, matchingSilence } from "#app/data/alerting/silences/matching.ts";
 import { loadActiveSilences, type SilenceRow } from "#app/data/alerting/silences/repository.ts";
 import { db } from "#app/db/client.ts";
-import { alertEvents, alertInstances } from "#app/db/schema/index.ts";
+import { alertEvents, alertInstances, alertNotificationGroupEvents } from "#app/db/schema/index.ts";
 import { journalHoldRow, journalTerminalRow, recordAlertHistory } from "../history/clickhouse";
 import { instanceKey } from "./grouping";
 
@@ -86,9 +86,24 @@ export async function deferSuppressedEvent(
   event: typeof alertEvents.$inferSelect,
   silence: NonNullable<Awaited<ReturnType<typeof silenceForEvent>>>,
   now: Date,
+  opts: { groupId?: string } = {},
 ) {
   const shouldRetry = event.eventType !== "instance_resolved" && (await eventStillFiring(event));
   const claimed = await db.transaction(async (tx) => {
+    // The flush's own membership goes in the same transaction as the retry.
+    // As a later statement, a release landing between the two re-dispatches
+    // the event, whose insert collides with this row and does nothing, and the
+    // delete then leaves a processed event in no group.
+    if (opts.groupId) {
+      await tx
+        .delete(alertNotificationGroupEvents)
+        .where(
+          and(
+            eq(alertNotificationGroupEvents.groupId, opts.groupId),
+            eq(alertNotificationGroupEvents.eventId, event.id),
+          ),
+        );
+    }
     const stamped = await tx
       .update(alertEvents)
       .set({

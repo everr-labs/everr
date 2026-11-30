@@ -206,19 +206,10 @@ export async function flushAlertGroup(
     const { event, flushedAt } = row;
     const silence = matchSilence(event, silences, now);
     if (silence) {
-      await deferSuppressedEvent(event, silence, now);
-      // Drop the membership now and disown the id. Deferral reschedules
-      // processing, which re-adds the membership, and this loop can outlast
-      // that. Still owning the id would make the commit below delete that
-      // fresh row.
-      await db
-        .delete(alertNotificationGroupEvents)
-        .where(
-          and(
-            eq(alertNotificationGroupEvents.groupId, group.id),
-            eq(alertNotificationGroupEvents.eventId, event.id),
-          ),
-        );
+      // Disown the id: deferral reschedules processing, which re-adds the
+      // membership, and this loop can outlast that. Still owning the id would
+      // make the commit below delete that fresh row.
+      await deferSuppressedEvent(event, silence, now, { groupId: group.id });
       claimedEventIds.delete(event.id);
       continue;
     }

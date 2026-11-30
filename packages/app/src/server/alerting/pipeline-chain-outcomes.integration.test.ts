@@ -1,0 +1,126 @@
+import { eq, sql } from "drizzle-orm";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { ALERTING_DEFAULT_GROUP_INTERVAL_SECS } from "#app/data/alerting/delivery/defaults.ts";
+import { ALERT_PROCESS_EVENT_TASK } from "#app/data/alerting/delivery/tasks.ts";
+import { expireSilence } from "#app/data/alerting/silences/repository.ts";
+import { alertEvents } from "#app/db/schema/index.ts";
+import { alertTaskList } from "#app/server/alerting/runtime.ts";
+import {
+  insertDirectRule,
+  insertSilence,
+  TEST_ACTOR,
+  TEST_ORG,
+} from "#app/server/alerting/testing/fixtures.ts";
+import type * as SuppressionModule from "#app/server/alerting/delivery/suppression.ts";
+import { registerAlertingHarness } from "#app/testing/alerting-harness.ts";
+
+vi.mock("#app/db/client.ts", async () => {
+  const { testDb, runInTransaction } = await import("#app/server/alerting/testing/db-proxy.ts");
+  return { db: testDb, runInTransaction };
+});
+vi.mock("#app/lib/clickhouse.ts", async () => {
+  const { clickhouseMock } = await import("#app/testing/test-clickhouse.ts");
+  return clickhouseMock;
+});
+vi.mock("#app/lib/clickhouse-writer.ts", async () => {
+  const { clickhouseMock } = await import("#app/testing/test-clickhouse.ts");
+  return clickhouseMock;
+});
+
+// Runs right after one deferSuppressedEvent call returns, to place another job
+// where the flush used to sit between its defer and its membership delete.
+const deferHook = vi.hoisted(() => ({
+  after: null as null | ((eventId: string) => Promise<void>),
+}));
+vi.mock("#app/server/alerting/delivery/suppression.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof SuppressionModule>();
+  return {
+    ...actual,
+    deferSuppressedEvent: async (
+      ...args: Parameters<typeof actual.deferSuppressedEvent>
+    ): Promise<void> => {
+      await actual.deferSuppressedEvent(...args);
+      const hook = deferHook.after;
+      deferHook.after = null;
+      if (hook) await hook(args[0].id);
+    },
+  };
+});
+
+const harness = registerAlertingHarness();
+
+/** Run only the due jobs of one task, oldest first: a worker that has not
+ *  reached the other queues yet. */
+async function runOnly(task: string) {
+  for (;;) {
+    const { rows } = await harness().db.execute<{ id: string; payload: unknown }>(sql`
+      SELECT j.id::text AS id, j.payload AS payload
+      FROM graphile_worker._private_jobs j
+      JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+      WHERE t.identifier = ${task} AND j.run_at <= now() AND j.attempts < j.max_attempts
+      ORDER BY j.run_at, j.id
+      LIMIT 1
+    `);
+    const job = rows[0];
+    if (!job) return;
+    await alertTaskList[task](job.payload, {} as never);
+    await harness().db.execute(
+      sql`DELETE FROM graphile_worker._private_jobs WHERE id = ${job.id}::bigint`,
+    );
+  }
+}
+
+const pages = () =>
+  harness()
+    .fetchCalls()
+    .map((call) => JSON.stringify(call.body));
+
+async function eventOf(eventType: string, service: string) {
+  const rows = await harness()
+    .db.select()
+    .from(alertEvents)
+    .where(eq(alertEvents.eventType, eventType));
+  const row = rows.find((event) => event.instanceLabels.service === service);
+  if (!row) throw new Error(`no ${eventType} for ${service}`);
+  return row;
+}
+
+const OUTCOMES = new Set([
+  "notification_deferred",
+  "notification_suppressed",
+  "delivery_succeeded",
+  "delivery_failed",
+]);
+
+/** The notification-chain rows ClickHouse holds for one journal event. */
+const historyFor = (eventId: string) =>
+  harness()
+    .clickhouse.historyRows()
+    .filter((row) => row.notification_event_id === eventId && OUTCOMES.has(String(row.event_type)))
+    .map((row) => row.event_type);
+
+describe("alert notification chains each end in exactly one outcome", () => {
+  it("pages a firing alert whose silence is canceled while the flush is deferring it", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().runDueJobs(); // fires and dispatches; the flush is not due yet
+    const silence = await insertSilence(harness().db);
+
+    deferHook.after = async () => {
+      await expireSilence({ organizationId: TEST_ORG, actor: TEST_ACTOR }, silence.id);
+      await runOnly(ALERT_PROCESS_EVENT_TASK);
+    };
+    harness().advance(10_000);
+    await harness().runDueJobs();
+    expect(deferHook.after).toBeNull(); // the hook ran
+
+    for (let i = 0; i < 4; i++) {
+      harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+      await harness().runDueJobs();
+    }
+
+    const fired = await eventOf("instance_fired", "checkout");
+    expect(pages()).toHaveLength(1);
+    expect(historyFor(fired.id)).toContain("delivery_succeeded");
+  });
+});
