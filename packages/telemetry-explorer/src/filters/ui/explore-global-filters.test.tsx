@@ -158,9 +158,9 @@ describe("ExploreGlobalFilters prefetch on intent", () => {
     expect(filterOptions).toHaveBeenCalledTimes(1);
   });
 
-  it("does not request the services on hover when a last known list is stored", async () => {
+  it("does not request the services on hover when a fresh list is stored", async () => {
     const { filterOptions, repos } = countingRepos();
-    await seedPersistentLocalCache([[["explore", "union-service-options"], ["web"]]]);
+    await seedPersistentLocalCache([[["explore", "union-service-options", hourAgo], ["web"]]]);
     renderPlain(repos);
 
     await userEvent.hover(screen.getByRole("combobox", { name: /Service/ }));
