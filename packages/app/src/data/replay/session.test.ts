@@ -208,7 +208,7 @@ function sizesOf(rows: SegmentRow[]): SizeRow[] {
 }
 
 // The text that only the Clip queries carry.
-const CLIP_QUERY = "GROUP BY stream_id, clip_start";
+const CLIP_QUERY = "GROUP BY stream_id, clip_start_ms";
 
 function plan(rows?: {
   clips?: Array<unknown>;
@@ -294,7 +294,6 @@ describe("sessionJourney", () => {
     // so string parameters (ISO-8601 UTC) stay true to the instant they name.
     const clipCall = callsFor("clips")[0];
     expect(clipCall.sql).toContain("fromUnixTimestamp64Milli");
-    expect(clipCall.sql).toContain("toUnixTimestamp64Milli");
     expect(clipCall.settings).toEqual({ date_time_input_format: "best_effort" });
     expect(clipCall.params).toMatchObject({
       sessionId: SESSION,

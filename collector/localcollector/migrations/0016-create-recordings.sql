@@ -10,11 +10,14 @@
 -- separate span: a Segment is one row, and it carries everything a reader
 -- needs to place it.
 --   * Timestamp is the time of the Segment's first event.
---   * A Segment says that its Stream is complete from clip_start through
---     segment_end, when every Segment with a lower index in that range
---     arrived. clip_start is the start of the run of overlapping Clips the
+--   * A Segment says that its Stream is complete from clip_start_ms through
+--     segment_end_ms, when every Segment with a lower index in that range
+--     arrived. clip_start_ms is the start of the run of overlapping Clips the
 --     Segment was sent in, and where a replay of it starts.
---   * The Segments of one Stream with the same clip_start are one recording.
+--   * The Segments of one Stream with the same clip_start_ms are one recording.
+--   * segment_end_ms and clip_start_ms stay Unix milliseconds, as the client
+--     sent them. A client can send any number, and a time type has a range
+--     that a reader's conversion can overflow.
 --   * The Clip facts (clip_id, trigger, truncated) are on the Segment that
 --     opens a Clip and are empty on every other Segment. A Segment's Body is
 --     [] when it only opens or closes a Clip.
@@ -22,14 +25,13 @@
 -- (SKIP would remove the path before the expression runs).
 --
 -- MATERIALIZED columns stamp tenant, retention, and the Segment facts at
--- insert. session_id, stream_id, segment_index, segment_end, clip_start,
+-- insert. session_id, stream_id, segment_index, segment_end_ms, clip_start_ms,
 -- clip_id, trigger, and truncated come from client-sent log attributes, so
 -- their expressions must never throw: one row with a missing or malformed
 -- attribute would fail the exporter's whole insert batch, and with retries of
 -- 0s max elapsed time the queue would back up for every tenant. Malformed rows
--- get total fallback values ('', 0, false, and the epoch for a time that is
--- missing, not a number, or outside what DateTime64 can hold) and the reader
--- never selects them outside a known stream id (see packages/app replay). The
+-- get total fallback values ('', 0, and false) and the reader never selects
+-- them outside a known stream id (see packages/app replay). The
 -- retention_days check stays a throwIf because the collector sets that
 -- attribute itself.
 --
@@ -45,15 +47,6 @@
 -- tenant and the hour, and the replay reader filters by stream id and a
 -- Timestamp range. session_id is stored for SQL (list recordings of a
 -- session), not indexed.
-
--- Unix milliseconds from a client-sent attribute (as text) to a DateTime64(3).
--- Total: a value that is not a number, is negative, or is past the end of the
--- DateTime64 range (2299-12-31) becomes the epoch instead of throwing or
--- wrapping.
-CREATE OR REPLACE FUNCTION everrUnixMilliOrEpoch AS (raw) ->
-  fromUnixTimestamp64Milli(
-    toInt64(if(toFloat64OrZero(raw) BETWEEN 0 AND 10413791999999, toFloat64OrZero(raw), 0))
-  );
 
 CREATE TABLE IF NOT EXISTS app.recordings
 (
@@ -82,8 +75,8 @@ CREATE TABLE IF NOT EXISTS app.recordings
     session_id String MATERIALIZED toString(getSubcolumn(LogAttributes, 'session.id')),
     stream_id String MATERIALIZED toString(getSubcolumn(LogAttributes, 'everr.recording.stream.id')),
     segment_index UInt32 MATERIALIZED toUInt32OrZero(toString(getSubcolumn(LogAttributes, 'everr.recording.segment.index'))),
-    segment_end DateTime64(3) MATERIALIZED everrUnixMilliOrEpoch(toString(getSubcolumn(LogAttributes, 'everr.recording.segment.end'))),
-    clip_start DateTime64(3) MATERIALIZED everrUnixMilliOrEpoch(toString(getSubcolumn(LogAttributes, 'everr.recording.clip.start'))),
+    segment_end_ms UInt64 MATERIALIZED toUInt64OrZero(toString(getSubcolumn(LogAttributes, 'everr.recording.segment.end'))),
+    clip_start_ms UInt64 MATERIALIZED toUInt64OrZero(toString(getSubcolumn(LogAttributes, 'everr.recording.clip.start'))),
     clip_id String MATERIALIZED toString(getSubcolumn(LogAttributes, 'everr.recording.clip.id')),
     trigger LowCardinality(String) MATERIALIZED toLowCardinality(toString(getSubcolumn(LogAttributes, 'everr.recording.trigger'))),
     truncated Bool MATERIALIZED toString(getSubcolumn(LogAttributes, 'everr.recording.clip.truncated')) = 'true'

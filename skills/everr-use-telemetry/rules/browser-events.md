@@ -151,7 +151,7 @@ LIMIT 20
 Recordings of the last day with what opened them: one row per Clip, from `recordings` (a Clip is a row with a non-empty `clip_id`). Then use the `/api/cli/recordings/sessions/...` routes for the journey and page HTML. `Body` is not readable on `recordings`, and a Segment `Body` must not be selected from `logs`.
 
 ```sql
-SELECT Timestamp, clip_id, trigger, truncated, stream_id, session_id, clip_start, segment_end
+SELECT Timestamp, clip_id, trigger, truncated, stream_id, session_id, clip_start_ms, segment_end_ms
 FROM recordings
 WHERE Timestamp > now() - INTERVAL 24 HOUR
   AND clip_id != ''

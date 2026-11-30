@@ -147,14 +147,14 @@ type ClipRow = {
 /** How long after its start a Clip's Segments are looked for. */
 const CLIP_REACH_MS = 60 * 60 * 1000;
 
-// A Clip is the Segments of one Stream with the same clip_start: one run of
-// overlapping Clips, complete from clip_start through the last segment_end.
+// A Clip is the Segments of one Stream with the same clip_start_ms: one run of
+// overlapping Clips, complete from clip_start_ms through the last segment_end_ms.
 // The grouping also collapses rows duplicated by at-least-once delivery.
-const CLIP_GROUP = "GROUP BY stream_id, clip_start";
+const CLIP_GROUP = "GROUP BY stream_id, clip_start_ms";
 const CLIP_RANGE = `
   any(ServiceName) AS serviceName,
-  toUnixTimestamp64Milli(clip_start) AS startMs,
-  toUnixTimestamp64Milli(max(segment_end)) AS endMs,
+  clip_start_ms AS startMs,
+  max(segment_end_ms) AS endMs,
   stream_id AS streamId,
   any(session_id) AS sessionId`;
 
@@ -241,8 +241,8 @@ SELECT${CLIP_RANGE},
   anyIf(trigger, clip_id = {clipId:String}) AS trigger,
   toString(anyIf(truncated, clip_id = {clipId:String})) AS truncated
 FROM recordings
-WHERE (stream_id, clip_start) IN (
-    SELECT stream_id, clip_start
+WHERE (stream_id, clip_start_ms) IN (
+    SELECT stream_id, clip_start_ms
     FROM recordings
     WHERE clip_id = {clipId:String}
       AND Timestamp >= fromUnixTimestamp64Milli({fromMs: Int64})
