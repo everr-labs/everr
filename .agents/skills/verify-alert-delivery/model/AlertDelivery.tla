@@ -59,13 +59,15 @@ VARIABLES
     fl,         \* the running flush (flush jobs share one partition queue: one at a time)
     delivered,  \* the event is linked to an alert_deliveries row (alert_delivery_events)
     term,       \* the event has a notification_suppressed terminal in ClickHouse
+    dupTerm,    \* a terminal was written for an event that already had one: the
+                \* history table is a plain MergeTree, so that is a second row
     superseded, \* a fire whose own resolve replaced it inside one flush: the
                 \* flap path ends that episode through the resolve's outcome
     repeatPage, \* a delivery was created that announced nothing new
     lateResolve \* a delivery announced a resolve whose fire was never announced
 
 vars == <<rule, inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast, mem,
-          fq, now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+          fq, now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 FlIdle == [pc |-> "idle", rows |-> {}, flushed |-> {}, ruleActive |-> "active",
            rstamp |-> [e \in Ev |-> 0], cands |-> {}, drop |-> {}, todo |-> {},
@@ -93,6 +95,7 @@ Init ==
     /\ fl = FlIdle
     /\ delivered = [e \in Ev |-> FALSE]
     /\ term = [e \in Ev |-> FALSE]
+    /\ dupTerm = FALSE
     /\ superseded = [e \in Ev |-> FALSE]
     /\ repeatPage = FALSE
     /\ lateResolve = FALSE
@@ -105,6 +108,11 @@ NewStamp(e) == seq[e] + 1
 StampNew(S) ==
     /\ stamp' = [e \in Ev |-> IF e \in S THEN NewStamp(e) ELSE stamp[e]]
     /\ seq' = [e \in Ev |-> IF e \in S THEN NewStamp(e) ELSE seq[e]]
+
+\* One terminal decision over the events in S.
+Terminate(S) ==
+    /\ term' = [e \in Ev |-> term[e] \/ e \in S]
+    /\ dupTerm' = (dupTerm \/ \E e \in S : term[e])
 
 \* grouping.ts nextGroupFlushAt
 NextGroupFlushAt(n, last, t) ==
@@ -127,7 +135,7 @@ RuleFires(i) ==
     /\ created' = [created EXCEPT ![Fire(i)] = TRUE]
     /\ q' = [q EXCEPT ![<<Fire(i), "main">>] = TRUE]
     /\ UNCHANGED <<rule, stamp, seq, silence, released, chans, gexists, gnext, glast, mem, fq, now,
-                   pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 RuleResolves(i) ==
     /\ rule = "active" /\ inst[i] = "firing" /\ ~created[Res(i)]
@@ -135,7 +143,7 @@ RuleResolves(i) ==
     /\ created' = [created EXCEPT ![Res(i)] = TRUE]
     /\ q' = [q EXCEPT ![<<Res(i), "main">>] = TRUE]
     /\ UNCHANGED <<rule, stamp, seq, silence, released, chans, gexists, gnext, glast, mem, fq, now,
-                   pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 -----------------------------------------------------------------------------
 (* rules/repository.ts pauseRule / deleteRule -> closeRuleLifecycle.       *)
@@ -148,7 +156,7 @@ UserPausesRule ==
     /\ rule = "active"
     /\ rule' = "paused"
     /\ StampNew(Cancelable)
-    /\ term' = [e \in Ev |-> term[e] \/ e \in Cancelable]
+    /\ Terminate(Cancelable)
     /\ inst' = [i \in Inst |-> IF inst[i] = "firing" THEN "inactive" ELSE inst[i]]
     /\ UNCHANGED <<created, silence, released, chans, gexists, gnext, glast, mem, fq, now, q, pc,
                    retry, fl, delivered, superseded, repeatPage, lateResolve>>
@@ -159,7 +167,7 @@ UserResumesRule ==
     /\ rule = "paused"
     /\ rule' = "active"
     /\ UNCHANGED <<inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage,
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage,
                    lateResolve>>
 
 \* orphanedDirectChainsFilter: unflushed memberships in the rule's direct group.
@@ -169,7 +177,7 @@ UserDeletesRule ==
     /\ rule \in {"active", "paused"}
     /\ rule' = "deleted"
     /\ StampNew(Cancelable)
-    /\ term' = [e \in Ev |-> term[e] \/ e \in Cancelable \/ e \in Orphaned]
+    /\ Terminate(Cancelable \cup Orphaned)
     /\ inst' = [i \in Inst |-> "gone"]
     \* ON DELETE CASCADE takes a direct group and its memberships.
     /\ IF DIRECT
@@ -190,36 +198,36 @@ UserDeletesRule ==
 SilenceStarts ==
     /\ silence = "none" /\ silence' = "active"
     /\ UNCHANGED <<rule, inst, created, stamp, seq, released, chans, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 UserCancelsSilence ==
     /\ silence = "active" /\ silence' = "canceled"
     /\ released' = [e \in Ev |-> released[e] \/ (q[<<e, "defer">>] /\ stamp[e] = 0)]
     /\ UNCHANGED <<rule, inst, created, stamp, seq, chans, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 \* The window reaches its original ends_at.
 SilenceEnds ==
     /\ silence \in {"active", "canceled"} /\ silence' = "over"
     /\ UNCHANGED <<rule, inst, created, stamp, seq, released, chans, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 \* Channel deletes and creates: a direct group resolves the rule's channel
 \* names at flush time; a default group reads its tier's channels.
 UserRemovesChannels ==
     /\ chans /\ chans' = FALSE
     /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 UserAddsChannels ==
     /\ ~chans /\ chans' = TRUE
     /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, gexists, gnext, glast, mem, fq,
-                   now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 TimePasses ==
     /\ now < MaxT /\ now' = now + 1
     /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast,
-                   mem, fq, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   mem, fq, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 \* maintenance/cleanup.ts: the hourly sweep deletes a paged fire's membership
 \* once its instance no longer fires. Nothing else would: a resolve can end
@@ -230,7 +238,7 @@ CleanupSweeps ==
     /\ \E e \in Ev : stale(e)
     /\ mem' = [e \in Ev |-> IF stale(e) THEN "none" ELSE mem[e]]
     /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast,
-                   fq, now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+                   fq, now, q, pc, retry, fl, delivered, term, dupTerm, superseded, repeatPage, lateResolve>>
 
 -----------------------------------------------------------------------------
 (* process-event.ts processAlertEvent, one job per key. A deferred job     *)
@@ -246,7 +254,7 @@ ProcessStarts(k) ==
     /\ (k[2] = "main" \/ silence = "over" \/ released[k[1]])
     /\ q' = [q EXCEPT ![k] = FALSE]
     /\ Goto(k, "read")
-    /\ UNCHANGED <<stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* claimDeliverableEvent; `if (!event || event.processedAt) return`
 ProcessReadsEvent(k) ==
@@ -254,21 +262,21 @@ ProcessReadsEvent(k) ==
     /\ pc[k] = "read"
     /\ Goto(k, IF stamp[e] # 0 THEN "idle"
                ELSE IF e[2] = "fire" THEN "firing" ELSE "silence")
-    /\ UNCHANGED <<q, stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* eventStillFiring
 ProcessChecksFiring(k) ==
     LET e == k[1] IN
     /\ pc[k] = "firing"
     /\ Goto(k, IF inst[e[1]] = "firing" THEN "silence" ELSE "endTerm")
-    /\ UNCHANGED <<q, stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* silenceForEvent
 ProcessChecksSilence(k) ==
     LET e == k[1] IN
     /\ pc[k] = "silence"
     /\ Goto(k, IF silence = "active" /\ e[1] \in SIL THEN "deferRead" ELSE "target")
-    /\ UNCHANGED <<q, stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* deferSuppressedEvent, first read: shouldRetry
 ProcessDeferReads(k) ==
@@ -276,7 +284,7 @@ ProcessDeferReads(k) ==
     /\ pc[k] = "deferRead"
     /\ retry' = [retry EXCEPT ![k] = e[2] = "fire" /\ inst[e[1]] = "firing"]
     /\ Goto(k, "deferTx")
-    /\ UNCHANGED <<q, stamp, seq, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, term, dupTerm>> /\ PUnchanged
 
 \* deferSuppressedEvent's transaction. It first locks the silence row FOR
 \* SHARE and re-checks that it still holds: a cancel that committed since the
@@ -290,18 +298,18 @@ ProcessDeferCommits(k) ==
     /\ IF stamp[e] = 0
          THEN IF retry[k]
                 THEN /\ q' = [q EXCEPT ![<<e, "defer">>] = TRUE]
-                     /\ UNCHANGED <<stamp, seq, term>>
+                     /\ UNCHANGED <<stamp, seq, term, dupTerm>>
                 ELSE /\ StampNew({e})
-                     /\ term' = [term EXCEPT ![e] = TRUE]
+                     /\ Terminate({e})
                      /\ UNCHANGED q
-         ELSE UNCHANGED <<q, stamp, seq, term>>
+         ELSE UNCHANGED <<q, stamp, seq, term, dupTerm>>
     /\ Goto(k, "idle")
     /\ UNCHANGED retry /\ PUnchanged
 
 ProcessDeferLifted(k) ==
     /\ pc[k] = "deferTx" /\ silence # "active"
     /\ Goto(k, "silence")
-    /\ UNCHANGED <<q, stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* dispatchTargetForEvent: a direct target reads the definition's spec (its
 \* channel names, which exist or not); a deleted definition falls through to
@@ -311,15 +319,15 @@ ProcessFindsTarget(k) ==
     /\ pc[k] = "target"
     /\ Goto(k, IF DIRECT THEN (IF rule = "deleted" THEN "endTerm" ELSE "dispatch")
                ELSE IF chans THEN "dispatch" ELSE "endTerm")
-    /\ UNCHANGED <<q, stamp, seq, retry, term>> /\ PUnchanged
+    /\ UNCHANGED <<q, stamp, seq, retry, term, dupTerm>> /\ PUnchanged
 
 \* endChainWithTerminal: guarded stamp, then the terminal.
 ProcessEndsChain(k) ==
     LET e == k[1] IN
     /\ pc[k] = "endTerm"
     /\ IF stamp[e] = 0
-         THEN StampNew({e}) /\ term' = [term EXCEPT ![e] = TRUE]
-         ELSE UNCHANGED <<stamp, seq, term>>
+         THEN StampNew({e}) /\ Terminate({e})
+         ELSE UNCHANGED <<stamp, seq, term, dupTerm>>
     /\ Goto(k, "idle")
     /\ UNCHANGED <<q, retry>> /\ PUnchanged
 
@@ -346,7 +354,7 @@ ProcessDispatches(k) ==
                 /\ fq' = fq \cup {nx}
                 /\ StampNew({e})
                 /\ UNCHANGED q
-    /\ UNCHANGED <<rule, inst, created, silence, released, chans, now, retry, fl, delivered, term,
+    /\ UNCHANGED <<rule, inst, created, silence, released, chans, now, retry, fl, delivered, term, dupTerm,
                    superseded, repeatPage, lateResolve>>
 
 -----------------------------------------------------------------------------
@@ -373,7 +381,7 @@ FlushClaims(t) ==
                        !.ruleActive = rule,
                        !.rstamp = stamp]
             /\ UNCHANGED gnext
-    /\ UNCHANGED <<stamp, seq, gexists, glast, mem, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, glast, mem, term, dupTerm>> /\ FUnchanged
 
 \* loadFiringInstanceKeys, then memberVerdict per row.
 FlushChecksFiring ==
@@ -388,7 +396,7 @@ FlushChecksFiring ==
            cands == {e \in rows : deliverable(e)}
            drop == {e \in rows \ cands : e \notin fl.flushed}
        IN fl' = [fl EXCEPT !.pc = "silence", !.cands = cands, !.drop = drop]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term, dupTerm>> /\ FUnchanged
 
 \* loadActiveSilences once, matchSilence per candidate.
 FlushChecksSilences ==
@@ -404,7 +412,7 @@ FlushChecksSilences ==
        IN fl' = [fl EXCEPT !.pc = IF held = {} THEN "channels" ELSE "deferRead",
                            !.todo = held, !.rows = fl.rows \ kept,
                            !.members = fl.cands \ silenced]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term, dupTerm>> /\ FUnchanged
 
 \* deferSuppressedEvent from the flush, first read: shouldRetry.
 FlushDeferReads ==
@@ -412,25 +420,26 @@ FlushDeferReads ==
     /\ \E e \in fl.todo :
          fl' = [fl EXCEPT !.pc = "deferTx", !.cur = e,
                           !.retry = e[2] = "fire" /\ inst[e[1]] = "firing"]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term, dupTerm>> /\ FUnchanged
 
 \* The defer transaction: the silence re-check under lock, the membership
-\* delete, then the stamp guarded on processed_at = the dispatch stamp the
+\* delete (no row means a rule delete took the chain, and the defer writes
+\* nothing), then the stamp guarded on processed_at = the dispatch stamp the
 \* claim read. Then the hold or terminal row, and
 \* `claimedEventIds.delete(event.id)`.
 FlushDeferCommits ==
     LET e == fl.cur IN
     /\ fl.pc = "deferTx"
     /\ silence = "active"
-    /\ IF stamp[e] = fl.rstamp[e]
+    /\ IF stamp[e] = fl.rstamp[e] /\ mem[e] # "none"
          THEN IF fl.retry
                 THEN /\ stamp' = [stamp EXCEPT ![e] = 0]
                      /\ q' = [q EXCEPT ![<<e, "defer">>] = TRUE]
-                     /\ UNCHANGED <<seq, term>>
+                     /\ UNCHANGED <<seq, term, dupTerm>>
                 ELSE /\ StampNew({e})
-                     /\ term' = [term EXCEPT ![e] = TRUE]
+                     /\ Terminate({e})
                      /\ UNCHANGED q
-         ELSE UNCHANGED <<q, stamp, seq, term>>
+         ELSE UNCHANGED <<q, stamp, seq, term, dupTerm>>
     /\ mem' = [mem EXCEPT ![e] = "none"]
     /\ fl' = [fl EXCEPT !.todo = @ \ {e}, !.rows = @ \ {e},
                         !.pc = IF fl.todo \ {e} = {} THEN "channels" ELSE "deferRead"]
@@ -444,7 +453,7 @@ FlushDeferLifted ==
     /\ fl.pc = "deferTx" /\ silence # "active"
     /\ fl' = [fl EXCEPT !.todo = @ \ {e}, !.members = @ \cup {e},
                         !.pc = IF fl.todo \ {e} = {} THEN "channels" ELSE "deferRead"]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term, dupTerm>> /\ FUnchanged
 
 \* The reads before the commit: directRuleChannels (the definition) or the
 \* default tier's channels, and the journal query for episodes whose fire
@@ -458,7 +467,7 @@ FlushReadsChannels ==
     /\ fl' = [fl EXCEPT !.pc = "commit",
                         !.channels = chans /\ (~DIRECT \/ rule # "deleted"),
                         !.unannounced = {i \in Inst : created[Fire(i)] /\ ~delivered[Fire(i)]}]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term, dupTerm>> /\ FUnchanged
 
 \* groupNotificationPlan over `members`, with flushedAt from the claim.
 Latest(M, i) == IF Res(i) \in M THEN Res(i) ELSE Fire(i)
@@ -506,8 +515,12 @@ FlushCommits ==
                  /\ lateResolve' = (lateResolve \/
                         (sends /\ \E e \in notify : e[2] = "resolve" /\ ~delivered[Fire(e[1])]))
             ELSE UNCHANGED <<mem, gnext, glast, fq, delivered, repeatPage, lateResolve>>
-       /\ term' = [e \in Ev |-> term[e] \/ e \in fl.drop
-                                \/ e \in PlanDroppedUnannounced(M, F, U) \/ e \in noChannelDrops]
+       \* The terminals are written only when the commit found the group. A
+       \* vanished group was cascaded by a rule delete, which already gave
+       \* every unflushed member its terminal (orphanedDirectChainsFilter).
+       /\ Terminate(IF gexists
+                      THEN fl.drop \cup PlanDroppedUnannounced(M, F, U) \cup noChannelDrops
+                      ELSE {})
        /\ superseded' = [e \in Ev |-> superseded[e] \/
                             (e \in M /\ e[2] = "fire" /\ Res(e[1]) \in M)]
     /\ fl' = FlIdle
@@ -576,6 +589,10 @@ ResolveAfterFire == ~lateResolve
 HeldOnlyWhileSilenced ==
     silence = "canceled" =>
         \A e \in Ev : (q[<<e, "defer">>] /\ stamp[e] = 0) => released[e]
+
+\* One terminal per chain: no chain gets a second notification_suppressed
+\* row, which a reader would show as two outcomes.
+OneTerminal == ~dupTerm
 
 TypeOK ==
     /\ rule \in {"active", "paused", "deleted"}
