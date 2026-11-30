@@ -25,13 +25,13 @@ Chi riceve la richiesta legge l'header e attacca i propri span alla stessa trace
 
 [OpenTelemetry](https://opentelemetry.io/) è lo standard aperto che oggi definisce come produrre e trasportare questi dati: API, SDK, il protocollo OTLP e le semantic conventions, cioè i nomi condivisi degli attributi. Scrivere telemetria in OpenTelemetry significa non legarsi a un fornitore: gli stessi dati possono andare a qualunque backend compatibile.
 
-## Identificare una sessione
+## La sessione: cosa è successo intorno alla trace
 
-Una trace segue una richiesta. Il cliente però non ha segnalato una richiesta: ha raccontato un gesto, su una pagina, in un momento che non ricorda con precisione. Prima di arrivare alla trace giusta bisogna ritrovare quel momento, e il filo è la sessione.
+Una trace racconta tutto di una richiesta, e niente di quello che è successo prima o dopo. Mostra che la richiesta di salvataggio è andata in timeout. Non mostra se un errore è scattato al caricamento della pagina, se l'utente ha cliccato su Salva una volta o tre, o se ha ricaricato la pagina e ha rinunciato. Spesso è proprio questo contesto a spiegare il bug, e si trova nella sessione.
 
-`@everr/otel-web`, la libreria per il browser di cui parliamo più avanti, scrive l'attributo `session.id` su ogni record che emette: page view, clic, errori, span di rete. Una sessione resta aperta finché l'utente è attivo e si chiude dopo 30 minuti di inattività. Con un solo filtro su `session.id` si ottiene tutto quello che l'utente ha fatto, in ordine di tempo.
+`@everr/otel-web`, la libreria per il browser di cui parliamo più avanti, scrive l'attributo `session.id` su ogni record che emette: page view, clic, errori, span di rete. Una sessione resta aperta finché l'utente è attivo e si chiude dopo 30 minuti di inattività. Con un solo filtro su `session.id` si ottiene tutto quello che l'utente ha fatto, in ordine di tempo, con ogni trace al suo posto nella sequenza.
 
-Resta da collegare la sessione alla persona che ha scritto al supporto. Dopo il login l'applicazione chiama `identify`:
+La sessione è anche il punto di ingresso da una segnalazione al supporto. Per collegarla alla persona, dopo il login l'applicazione chiama `identify`:
 
 ```ts
 import { identify } from "@everr/otel-web";
@@ -39,9 +39,9 @@ import { identify } from "@everr/otel-web";
 identify(user.id, { plan: user.plan });
 ```
 
-Da quel momento ogni record porta anche `user.id`, e i tratti come `user.plan`. Dal cliente si passa al suo `user.id`, dal `user.id` alle sue sessioni, e da una sessione alla sequenza esatta: la pagina del progetto, il clic su Salva, la richiesta partita subito dopo. Il clic e la richiesta non sono padre e figlio, ma condividono la sessione e la page view (`everr.page_view.id`), e questo basta a metterli in fila.
+Da quel momento ogni record porta anche `user.id`, e i tratti come `user.plan`. Dal cliente si passa al suo `user.id`, poi alle sue sessioni, poi al momento che ha descritto: la pagina del progetto, il clic su Salva, la richiesta partita subito dopo. Il clic e la richiesta non sono padre e figlio, ma condividono la sessione e la page view (`everr.page_view.id`), e questo basta a metterli in fila.
 
-La richiesta è lo span client che apre la trace. Da qui il lavoro passa al distributed tracing: dal trace id si scende negli span del server, fino a quello andato in timeout.
+Da qui le due viste lavorano insieme. La trace scende in profondità, dallo span client agli span del server, fino a quello andato in timeout. La sessione si allarga di lato: cosa ha fatto l'utente prima della richiesta, e cosa ha visto dopo.
 
 ## Perché con l'AI vale ancora di più
 
@@ -190,3 +190,9 @@ new WebSDK({
 ```
 
 Poi si registra il resolver delle rotte, come visto sopra, e ogni record esce con la sua rotta. Il codice è su [GitHub](https://github.com/everr-labs/everr/tree/main/packages/otel-web). Se usate Everr come backend, la nostra CLI permette anche agli agenti di interrogare questi dati dal terminale. Se usate un altro backend OpenTelemetry, i dati sono esattamente gli stessi.
+
+## L'AI ha bisogno di telemetria navigabile
+
+Da solo, un agente AI non riesce a risolvere il bug di quella segnalazione. Può leggere il codice e tirare a indovinare, e il risultato dipende dalla fortuna. Nemmeno dargli accesso alla telemetria basta. Davanti a milioni di record, con un nome di span diverso per ogni progetto e nessun modo di collegare un clic a una richiesta, un agente finisce per fare quello che farebbe una persona nella stessa situazione: cercare, scrivere espressioni regolari e tirare di nuovo a indovinare, solo più in fretta.
+
+Quello che rende efficace l'indagine è una telemetria facile da navigare. La sessione porta dal cliente al momento che ha descritto, e mostra cosa è successo intorno. La trace porta dal clic fino allo span del server che ha fallito. La rotta dà alla richiesta lo stesso nome nel browser e sul server, e quel nome punta al file da modificare. Ogni passaggio è un filtro o un join su una chiave stabile, così un agente può seguire il percorso una query alla volta, con una prova a ogni passo.

@@ -27,13 +27,13 @@ Whoever receives the request reads the header and attaches their own spans to th
 
 [OpenTelemetry](https://opentelemetry.io/) is the open standard for producing and shipping this data: the APIs, the SDKs, the OTLP protocol, and the semantic conventions that give attributes shared names. Telemetry written with OpenTelemetry isn't tied to a vendor. The same data can go to any compatible backend.
 
-## Start from the session, not the request
+## The session: what happened around the trace
 
-A trace follows a request. But the customer didn't report a request. They described something they did, on some page, at a time they don't remember exactly. Before you can open the right trace, you have to find that moment, and the way in is the session.
+A trace tells you everything about one request, and nothing about what came before or after it. It shows that the save request timed out. It doesn't show whether an error fired while the page loaded, whether the user clicked Save once or three times, or whether they reloaded and gave up. That surrounding context is often what explains the bug, and it lives in the session.
 
-`@everr/otel-web`, the browser library we get to below, stamps `session.id` on every record it sends: page views, clicks, errors, network spans. A session stays open while the user is active and ends after 30 minutes of inactivity. Filter on one `session.id` and you get everything that user did, in order.
+`@everr/otel-web`, the browser library we get to below, stamps `session.id` on every record it sends: page views, clicks, errors, network spans. A session stays open while the user is active and ends after 30 minutes of inactivity. Filter on one `session.id` and you get everything that user did, in order, with each trace in its place on that timeline.
 
-To tie a session to a person, the app calls `identify` after login:
+The session is also the way in from a support ticket. To tie a session to a person, the app calls `identify` after login:
 
 ```ts
 import { identify } from "@everr/otel-web";
@@ -41,9 +41,9 @@ import { identify } from "@everr/otel-web";
 identify(user.id, { plan: user.plan });
 ```
 
-From then on every record also carries `user.id`, plus traits such as `user.plan`. So the path from a support ticket is short: customer → `user.id` → their sessions → the exact sequence of the project page, the click on Save, and the request that followed. The click and the request aren't parent and child, but they share a session and a page view (`everr.page_view.id`), and that is enough to line them up.
+From then on every record also carries `user.id`, plus traits such as `user.plan`. From the customer you get to their `user.id`, then to their sessions, then to the moment they described: the project page, the click on Save, the request that followed. The click and the request aren't parent and child, but they share a session and a page view (`everr.page_view.id`), and that is enough to line them up.
 
-That request is the client span at the root of the trace. From there, distributed tracing takes over: follow the trace id down into the server's spans until you reach the one that timed out.
+From there the two views work together. The trace goes down, from the client span into the server's spans, until you reach the one that timed out. The session goes sideways: what the user did before the request, and what they saw after it.
 
 ## Why this matters more with AI agents
 
@@ -221,4 +221,8 @@ identify(user.id);
 
 Then send `x-everr-route` from your server, or register the resolvers shown above, and every record goes out with its route. The code is on [GitHub](https://github.com/everr-labs/everr/tree/main/packages/otel-web). If Everr is your backend, our CLI lets agents query this data from the terminal. If you use another OpenTelemetry backend, the data is exactly the same.
 
-Distributed tracing has always promised to tell you where something broke. With the right route on every record, and an agent that can read it, that promise reaches all the way to the fix.
+## AI needs telemetry it can navigate
+
+An AI agent on its own can't fix the bug in that support ticket. It can read the code and guess, and the guess is only as good as its luck. Giving it access to telemetry isn't enough either. Pointed at millions of records, with a different span name for every project and no way to tie a click to a request, an agent ends up doing what a person does in the same spot: searching, writing regular expressions, and guessing again, only faster.
+
+What makes the investigation work is telemetry that is easy to navigate. The session leads from the customer to the moment they described, and shows what happened around it. The trace leads from the click down to the server span that failed. The route gives the request one name in the browser and on the server, and that name points at the file to change. Each step is a filter or a join on a stable key, so an agent can follow the path one query at a time, with evidence at every step.
