@@ -32,7 +32,7 @@ import {
   memberVerdict,
   nextGroupFlushState,
 } from "./grouping";
-import { deliverableGroupMemberQuery } from "./journal-reader";
+import { deliverableGroupMemberQuery, unannouncedFireEpisodes } from "./journal-reader";
 import { deferSuppressedEvent, loadFiringInstanceKeys, matchSilence } from "./suppression";
 import { alertDeliveryHash } from "./targeting";
 
@@ -218,7 +218,17 @@ export async function flushAlertGroup(
     }
     members.push({ event, flushedAt });
   }
-  const { active, notify: notificationEvents, droppedUnannounced } = groupNotificationPlan(members);
+  const resolveEpisodeIds = rows.flatMap(({ event }) =>
+    event.eventType === "instance_resolved" && event.episodeId ? [event.episodeId] : [],
+  );
+  const {
+    active,
+    notify: notificationEvents,
+    droppedUnannounced,
+  } = groupNotificationPlan(
+    members,
+    await unannouncedFireEpisodes(group.organizationId, resolveEpisodeIds),
+  );
   // A direct group's channels resolve by name at flush time: the rule's spec
   // is the truth for what it declared, and only the names that exist as
   // channels right now deliver. A name with no channel simply drops out, the

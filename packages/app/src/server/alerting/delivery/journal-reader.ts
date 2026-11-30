@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
 import { type DbExecutor, db } from "#app/db/client.ts";
 import {
   alertDefinitions,
@@ -78,6 +78,42 @@ export function deliverableGroupMemberQuery(executor: DbExecutor, groupId: strin
       .orderBy(asc(sql`${alertNotificationGroupEvents.flushedAt} IS NOT NULL`), asc(alertEvents.id))
       .limit(cap)
   );
+}
+
+/**
+ * Which of `episodeIds` opened with a fire that no delivery carries. A fire
+ * can end with no page at all (`no_longer_firing`), and its resolve must not
+ * announce a recovery nobody was told to expect. A fire with no row left (aged
+ * out by retention) counts as announced, so it is absent from the result.
+ */
+export async function unannouncedFireEpisodes(
+  organizationId: string,
+  episodeIds: string[],
+): Promise<Set<string>> {
+  if (episodeIds.length === 0) return new Set();
+  const rows = await db
+    .select({ episodeId: alertEvents.episodeId })
+    .from(alertEvents)
+    .where(
+      and(
+        eq(alertEvents.organizationId, organizationId),
+        eq(alertEvents.kind, "notifying"),
+        eq(alertEvents.eventType, "instance_fired"),
+        inArray(alertEvents.episodeId, episodeIds),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(alertDeliveryEvents)
+            .where(
+              and(
+                eq(alertDeliveryEvents.organizationId, alertEvents.organizationId),
+                eq(alertDeliveryEvents.eventId, alertEvents.id),
+              ),
+            ),
+        ),
+      ),
+    );
+  return new Set(rows.flatMap((row) => (row.episodeId ? [row.episodeId] : [])));
 }
 
 /**

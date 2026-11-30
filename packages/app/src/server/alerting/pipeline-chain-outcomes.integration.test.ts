@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ALERTING_DEFAULT_GROUP_INTERVAL_SECS } from "#app/data/alerting/delivery/defaults.ts";
 import { ALERT_PROCESS_EVENT_TASK } from "#app/data/alerting/delivery/tasks.ts";
+import { ALERT_EVALUATE_TASK } from "#app/data/alerting/scheduling/evaluation-jobs.server.ts";
 import { expireSilence } from "#app/data/alerting/silences/repository.ts";
 import { alertEvents } from "#app/db/schema/index.ts";
 import { alertTaskList } from "#app/server/alerting/runtime.ts";
@@ -52,6 +53,8 @@ const harness = registerAlertingHarness();
 /** Run only the due jobs of one task, oldest first: a worker that has not
  *  reached the other queues yet. */
 async function runOnly(task: string) {
+  const run = alertTaskList[task];
+  if (!run) throw new Error(`no task ${task}`);
   for (;;) {
     const { rows } = await harness().db.execute<{ id: string; payload: unknown }>(sql`
       SELECT j.id::text AS id, j.payload AS payload
@@ -63,7 +66,7 @@ async function runOnly(task: string) {
     `);
     const job = rows[0];
     if (!job) return;
-    await alertTaskList[task](job.payload, {} as never);
+    await run(job.payload, {} as never);
     await harness().db.execute(
       sql`DELETE FROM graphile_worker._private_jobs WHERE id = ${job.id}::bigint`,
     );
@@ -75,7 +78,7 @@ const pages = () =>
     .fetchCalls()
     .map((call) => JSON.stringify(call.body));
 
-async function eventOf(eventType: string, service: string) {
+async function eventOf(eventType: "instance_fired" | "instance_resolved", service: string) {
   const rows = await harness()
     .db.select()
     .from(alertEvents)
@@ -143,5 +146,21 @@ describe("alert notification chains each end in exactly one outcome", () => {
     await harness().runDueJobs();
 
     expect(pages()).toHaveLength(1);
+  });
+
+  it("does not page a recovery for an alert that never paged", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    // The worker is backed up: the instance fires and resolves before the fire
+    // is processed.
+    await runOnly(ALERT_EVALUATE_TASK);
+    harness().clickhouse.setSignal([]);
+    harness().advance(60_000);
+    await runOnly(ALERT_EVALUATE_TASK);
+    await harness().fireAndFlush();
+
+    const resolved = await eventOf("instance_resolved", "checkout");
+    expect(pages()).toHaveLength(0);
+    expect(historyFor(resolved.id)).toEqual(["notification_suppressed"]);
   });
 });

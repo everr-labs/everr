@@ -21,6 +21,7 @@ function member(
     eventType?: string;
     occurredAt?: string;
     flushedAt?: string | null;
+    episodeId?: string | null;
   } = {},
 ): GroupMember<{
   id: string;
@@ -28,6 +29,7 @@ function member(
   instanceFingerprint: string;
   occurredAt: Date;
   eventType: string;
+  episodeId: string | null;
 }> {
   const fingerprint = overrides.fingerprint ?? "inst-1";
   const eventType = overrides.eventType ?? "instance_fired";
@@ -39,6 +41,7 @@ function member(
       instanceFingerprint: fingerprint,
       occurredAt,
       eventType,
+      episodeId: overrides.episodeId === undefined ? null : overrides.episodeId,
     },
     flushedAt:
       overrides.flushedAt === undefined || overrides.flushedAt === null
@@ -92,12 +95,16 @@ describe("nextGroupFlushAt", () => {
   });
 });
 
+function planOf(members: ReturnType<typeof member>[], unannouncedEpisodes: string[] = []) {
+  return groupNotificationPlan(members, new Set(unannouncedEpisodes));
+}
+
 describe("groupNotificationPlan", () => {
   it("reports a resolution that joined the group after it occurred", () => {
     // The regression: this event occurred before the previous flush, so the
     // old occurredAt-vs-lastFlushedAt comparison treated it as already seen
     // and dropped it. Nobody was ever told the alert resolved.
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({
         eventType: "instance_resolved",
         occurredAt: "2026-08-06T09:50:00Z",
@@ -109,7 +116,7 @@ describe("groupNotificationPlan", () => {
   });
 
   it("announces nothing once every member has been flushed, but keeps the firing ones", () => {
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({ fingerprint: "a", flushedAt: "2026-08-06T09:59:00Z" }),
       member({
         fingerprint: "b",
@@ -123,7 +130,7 @@ describe("groupNotificationPlan", () => {
   });
 
   it("includes resolutions again as soon as one member is unflushed", () => {
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({ fingerprint: "a", flushedAt: "2026-08-06T09:59:00Z" }),
       member({
         fingerprint: "b",
@@ -139,7 +146,7 @@ describe("groupNotificationPlan", () => {
   // notification), so the old code reported only the newest event per
   // instance: "1 resolved" for an alert nobody was ever told was firing.
   it("drops a flap instead of announcing a resolve whose fire never went out", () => {
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({ occurredAt: "2026-08-06T09:00:00Z", flushedAt: null }),
       member({
         eventType: "instance_resolved",
@@ -154,7 +161,7 @@ describe("groupNotificationPlan", () => {
   });
 
   it("keeps notifying a resolve once its fire already went out in an earlier flush", () => {
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({
         occurredAt: "2026-08-06T09:00:00Z",
         flushedAt: "2026-08-06T09:10:00Z",
@@ -170,12 +177,75 @@ describe("groupNotificationPlan", () => {
     expect(plan.droppedUnannounced).toEqual([]);
   });
 
+  it("drops a lone resolve whose fire the journal shows never went out", () => {
+    const plan = planOf(
+      [
+        member({
+          eventType: "instance_resolved",
+          occurredAt: "2026-08-06T09:50:00Z",
+          flushedAt: null,
+          episodeId: "episode-1",
+        }),
+      ],
+      ["episode-1"],
+    );
+    expect(plan.notify).toEqual([]);
+    expect(plan.droppedUnannounced.map((event) => event.eventType)).toEqual(["instance_resolved"]);
+  });
+
+  it("keeps a lone resolve whose episode is not among the unannounced ones", () => {
+    const plan = planOf(
+      [
+        member({
+          eventType: "instance_resolved",
+          occurredAt: "2026-08-06T09:50:00Z",
+          flushedAt: null,
+          episodeId: "episode-1",
+        }),
+      ],
+      ["episode-2"],
+    );
+    expect(plan.notify).toHaveLength(1);
+    expect(plan.droppedUnannounced).toEqual([]);
+  });
+
+  it("keeps a lone resolve with no episode, as when its fire has aged out", () => {
+    const plan = planOf([
+      member({
+        eventType: "instance_resolved",
+        occurredAt: "2026-08-06T09:50:00Z",
+        flushedAt: null,
+      }),
+    ]);
+    expect(plan.notify).toHaveLength(1);
+  });
+
+  it("trusts a flushed fire in the batch over the journal's unannounced episodes", () => {
+    const plan = planOf(
+      [
+        member({
+          occurredAt: "2026-08-06T09:00:00Z",
+          flushedAt: "2026-08-06T09:10:00Z",
+          episodeId: "episode-1",
+        }),
+        member({
+          eventType: "instance_resolved",
+          occurredAt: "2026-08-06T09:30:00Z",
+          flushedAt: null,
+          episodeId: "episode-1",
+        }),
+      ],
+      ["episode-1"],
+    );
+    expect(plan.notify.map((event) => event.eventType)).toEqual(["instance_resolved"]);
+  });
+
   it("does not treat a lone deferred resolve as a flap", () => {
     // No fire-type member for this instance is in the batch at all: the
     // fire went out through an earlier, separate flush whose membership row
     // is already gone. This is the deferred-silence case the module doc
     // above describes, not a flap.
-    const plan = groupNotificationPlan([
+    const plan = planOf([
       member({
         eventType: "instance_resolved",
         occurredAt: "2026-08-06T09:50:00Z",
