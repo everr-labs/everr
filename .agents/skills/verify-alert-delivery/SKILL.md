@@ -116,6 +116,7 @@ Assumed or left out:
 - `send-delivery.ts` is out: "delivered" means linked to an `alert_deliveries` row, including one later withheld at send time.
 - Journal retention is out: a fire is "unannounced" only while its row exists, as in `unannouncedFireEpisodes`.
 - Channels are one switch for the group: the default kind has one tier, and a channel deleted between the flush and the send is out (send-delivery withholds it).
+- `ChainsEnd` is checked only in reachable states where no job is queued or running. A pass does not prove that the queue drains: a flush booked after `MaxT` (for a fire dispatched at the last tick) never runs, and its chain is not checked.
 - A pass covers these bounds, not every size.
 
 ## Sync record

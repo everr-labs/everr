@@ -31,11 +31,16 @@ for kind in default direct; do
   tla-mc -compile -workers 8 -config "$cfg" "$model/AlertDelivery.tla" >"$raw" 2>&1
   code=$?
   set -e
-  states=$(grep -Eo '[0-9]+ distinct states' "$raw" | head -1)
+  # A failed build prints no count, so the lookup must not trip errexit.
+  states=$(grep -Eo '[0-9]+ distinct states' "$raw" | head -1 || true)
   case $code in
     0) echo "$kind PASS ($states)" ;;
     12)
       broken=$(sed -n 's/^Error: Invariant \(.*\) is violated\./\1/p' "$raw")
+      if [[ -z $broken ]] && grep -q '^Error: Deadlock reached\.' "$raw"; then
+        broken=deadlock
+      fi
+      broken=${broken:-unnamed}
       node --no-warnings "$here/trace-diff.ts" "$raw" >"$out/$kind-$broken.trace"
       echo "$kind FAIL $broken: $out/$kind-$broken.trace"
       status=1
