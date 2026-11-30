@@ -81,6 +81,7 @@ export function groupNotificationPlan<E extends GroupedEvent>(
   const active = latest
     .filter(([, event]) => event.eventType !== "instance_resolved")
     .map(([, event]) => event);
+  const flushedAtByEvent = new Map(members.map((member) => [member.event, member.flushedAt]));
   const hasUnflushed = members.some((member) => member.flushedAt === null);
   const announced = hasUnflushed ? latest.map(([, event]) => event) : active;
   const notify: E[] = [];
@@ -90,7 +91,11 @@ export function groupNotificationPlan<E extends GroupedEvent>(
     const flap = event.eventType === "instance_resolved" && fireMemberSeen.get(key) === false;
     (flap ? droppedUnannounced : notify).push(event);
   }
-  return { active, notify, droppedUnannounced };
+  // A notification needs news. When every member left was already flushed,
+  // `announced` falls back to what is firing, and sending that repeats a page
+  // with nothing new in it.
+  const hasNews = notify.some((event) => flushedAtByEvent.get(event) === null);
+  return { active, notify: hasNews ? notify : [], droppedUnannounced };
 }
 
 interface MemberVerdict {

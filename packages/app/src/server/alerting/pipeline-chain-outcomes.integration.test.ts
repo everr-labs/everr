@@ -123,4 +123,25 @@ describe("alert notification chains each end in exactly one outcome", () => {
     expect(pages()).toHaveLength(1);
     expect(historyFor(fired.id)).toContain("delivery_succeeded");
   });
+
+  it("does not page an already announced alert again when its newcomer is silenced", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().fireAndFlush();
+    expect(pages()).toHaveLength(1);
+
+    harness().clickhouse.setSignal([
+      { service: "checkout", value: 42 },
+      { service: "payments", value: 42 },
+    ]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // payments joins the group; pacing holds the flush
+    await insertSilence(harness().db, {
+      matchers: [{ label: "service", op: "eq", value: "payments" }],
+    });
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    expect(pages()).toHaveLength(1);
+  });
 });

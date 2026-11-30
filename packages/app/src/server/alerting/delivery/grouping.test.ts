@@ -108,7 +108,7 @@ describe("groupNotificationPlan", () => {
     expect(plan.active).toEqual([]);
   });
 
-  it("announces only what is still firing once every member has been flushed", () => {
+  it("announces nothing once every member has been flushed, but keeps the firing ones", () => {
     const plan = groupNotificationPlan([
       member({ fingerprint: "a", flushedAt: "2026-08-06T09:59:00Z" }),
       member({
@@ -117,7 +117,8 @@ describe("groupNotificationPlan", () => {
         flushedAt: "2026-08-06T09:59:00Z",
       }),
     ]);
-    expect(plan.notify.map((event) => event.instanceFingerprint)).toEqual(["a"]);
+    expect(plan.notify).toEqual([]);
+    expect(plan.droppedUnannounced).toEqual([]);
     expect(plan.active.map((event) => event.instanceFingerprint)).toEqual(["a"]);
   });
 
