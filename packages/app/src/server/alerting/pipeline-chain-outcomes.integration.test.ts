@@ -1,7 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ALERTING_DEFAULT_GROUP_INTERVAL_SECS } from "#app/data/alerting/delivery/defaults.ts";
-import { ALERT_PROCESS_EVENT_TASK } from "#app/data/alerting/delivery/tasks.ts";
+import {
+  ALERT_FLUSH_GROUP_TASK,
+  ALERT_PROCESS_EVENT_TASK,
+  ALERT_SEND_DELIVERY_TASK,
+} from "#app/data/alerting/delivery/tasks.ts";
 import { ALERT_EVALUATE_TASK } from "#app/data/alerting/scheduling/evaluation-jobs.server.ts";
 import { expireSilence } from "#app/data/alerting/silences/repository.ts";
 import {
@@ -285,6 +289,88 @@ describe("alert notification chains each end in exactly one outcome", () => {
     const payments = await eventOf("instance_fired", "payments");
     expect(historyFor(payments.id)).toEqual(["notification_suppressed"]);
     expect(historyFor(checkout.id)).toEqual(["delivery_succeeded"]);
+  });
+
+  describe("a resolve is judged by the journal's record of its fire", () => {
+    it("pages a lone resolve whose paged fire has left the group", async () => {
+      await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+      harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+      await harness().fireAndFlush();
+      expect(pages()).toHaveLength(1);
+
+      // checkout resolves and payments fires in one evaluation. Payments is
+      // processed and flushed first, while checkout's resolve is still queued,
+      // so that flush finds a paged fire whose instance no longer fires and
+      // takes its row out of the group.
+      harness().clickhouse.setSignal([{ service: "payments", value: 42 }]);
+      harness().advance(60_000);
+      await runOnly(ALERT_EVALUATE_TASK);
+      const payments = await eventOf("instance_fired", "payments");
+      await alertTaskList[ALERT_PROCESS_EVENT_TASK]?.({ eventId: payments.id }, {} as never);
+      harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+      await runOnly(ALERT_FLUSH_GROUP_TASK);
+      await runOnly(ALERT_SEND_DELIVERY_TASK);
+      expect(pages()).toHaveLength(2);
+      const fired = await eventOf("instance_fired", "checkout");
+      expect(
+        await harness()
+          .db.select()
+          .from(alertNotificationGroupEvents)
+          .where(eq(alertNotificationGroupEvents.eventId, fired.id)),
+      ).toEqual([]);
+
+      // Now the resolve is processed and flushed alone.
+      await harness().runDueJobs();
+      harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+      await harness().runDueJobs();
+
+      const resolved = await eventOf("instance_resolved", "checkout");
+      expect(historyFor(resolved.id)).toEqual(["delivery_succeeded"]);
+      expect(pages()).toHaveLength(3);
+      expect(pages()[2]).toContain("Resolved");
+    });
+
+    // A rule with a for-duration opens its episode on the pending row, which
+    // is state-only, so the fire and its resolve carry an id no fire owns.
+    it("pages the fire and the resolve of a rule that was pending first", async () => {
+      await insertDirectRule(harness().db, { forSecs: 60, channelType: "slack" });
+      harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+      await harness().runDueJobs(); // pending
+      harness().advance(60_000);
+      await harness().fireAndFlush();
+      expect(pages()).toHaveLength(1);
+
+      harness().clickhouse.setSignal([]);
+      harness().advance(60_000);
+      await harness().runDueJobs(); // the resolve joins the group; pacing holds the flush
+      harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+      await harness().runDueJobs();
+
+      const fired = await eventOf("instance_fired", "checkout");
+      const resolved = await eventOf("instance_resolved", "checkout");
+      expect(resolved.episodeId).toBe(fired.episodeId);
+      expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
+      expect(historyFor(resolved.id)).toEqual(["delivery_succeeded"]);
+      expect(pages()).toHaveLength(2);
+    });
+
+    it("does not page the resolve of a pending-first fire that never paged", async () => {
+      await insertDirectRule(harness().db, { forSecs: 60, channelType: "slack" });
+      harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+      await runOnly(ALERT_EVALUATE_TASK); // pending
+      harness().advance(60_000);
+      await runOnly(ALERT_EVALUATE_TASK); // fires; the worker has not processed it
+      harness().clickhouse.setSignal([]);
+      harness().advance(60_000);
+      await runOnly(ALERT_EVALUATE_TASK); // resolves
+      await harness().fireAndFlush();
+
+      const fired = await eventOf("instance_fired", "checkout");
+      const resolved = await eventOf("instance_resolved", "checkout");
+      expect(pages()).toHaveLength(0);
+      expect(historyFor(fired.id)).toEqual(["notification_suppressed"]);
+      expect(historyFor(resolved.id)).toEqual(["notification_suppressed"]);
+    });
   });
 
   describe("a fire dropped with no_channels is not counted as announced", () => {
