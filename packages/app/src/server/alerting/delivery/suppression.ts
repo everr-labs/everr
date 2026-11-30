@@ -101,8 +101,16 @@ export async function deferSuppressedEvent(
     // can see; one that ran before this transaction committed saw none, and
     // a hold written from the copy loaded earlier would wait out the whole
     // original window. Locked first, the cancel's update waits for this
-    // commit and its release finds the hold. Cancelled first, the recheck
-    // finds the row no longer qualifying and nothing is written.
+    // commit, and under READ COMMITTED (the default, never overridden here)
+    // its release query sees the hold. Cancelled first, the recheck finds the
+    // row no longer qualifying and nothing is written.
+    //
+    // It asks only whether the silence was canceled or has ended. Whether it
+    // has started was the caller's match, on the app clock. Asking again on
+    // the database clock would lift a silence that just started whenever the
+    // worker runs ahead, and page everything it covers. `expireSilence` is
+    // the only writer of `canceled_at` and stamps every cancel, started or
+    // not.
     //
     // `clock_timestamp()`, not `now()`: the latter is the start of this
     // transaction, and the wait on the cancel's row lock is exactly what it
@@ -115,7 +123,6 @@ export async function deferSuppressedEvent(
           eq(alertSilences.id, silence.id),
           eq(alertSilences.organizationId, event.organizationId),
           isNull(alertSilences.canceledAt),
-          sql`${alertSilences.startsAt} <= clock_timestamp()`,
           sql`${alertSilences.endsAt} > clock_timestamp()`,
         ),
       )

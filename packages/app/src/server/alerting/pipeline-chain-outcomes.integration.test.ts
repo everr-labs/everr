@@ -13,7 +13,9 @@ import {
   alertDeliveries,
   alertEvents,
   alertNotificationGroupEvents,
+  alertSilences,
 } from "#app/db/schema/index.ts";
+import { deferSuppressedEvent } from "#app/server/alerting/delivery/suppression.ts";
 import { alertTaskList } from "#app/server/alerting/runtime.ts";
 import {
   insertChannel,
@@ -208,6 +210,27 @@ describe("alert notification chains each end in exactly one outcome", () => {
     await harness().runDueJobs();
 
     expect(pages()).toHaveLength(1);
+  });
+
+  it("holds an alert under a silence that started on the worker's clock but not yet on the database's", async () => {
+    // The harness keeps both clocks on one instant, so the skew is passed in:
+    // the caller matched the silence at `workerNow`, 6s ahead of Postgres.
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await runOnly(ALERT_EVALUATE_TASK);
+    const { id } = await insertSilence(harness().db, {
+      startsAt: new Date(Date.now() + 5_000),
+      endsAt: new Date(Date.now() + 3_600_000),
+    });
+    const [silence] = await harness()
+      .db.select()
+      .from(alertSilences)
+      .where(eq(alertSilences.id, id));
+    if (!silence) throw new Error("no silence");
+    const fired = await eventOf("instance_fired", "checkout");
+    const workerNow = new Date(Date.now() + 6_000);
+
+    expect(await deferSuppressedEvent(fired, silence, workerNow)).toBe("held");
   });
 
   it("does not page a recovery for an alert that never paged", async () => {
