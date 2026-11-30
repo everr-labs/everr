@@ -15,6 +15,7 @@ export const runbookListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...runbooksQueryKey, "list", preview ?? ""],
     queryFn: () => listRunbooks({ data: { preview } }),
+    persist: true,
   });
 
 /** From the cached document, else the cached list row (which has no page titles). */

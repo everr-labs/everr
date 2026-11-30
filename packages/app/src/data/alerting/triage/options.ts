@@ -83,4 +83,5 @@ export const alertRuleOptionsOptions = () =>
     queryFn: () => getAlertRuleOptions(),
     // Rules change by an apply, not by the minute.
     staleTime: 5 * 60_000,
+    persist: true,
   });
