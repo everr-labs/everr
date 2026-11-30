@@ -206,6 +206,13 @@ export async function flushAlertGroup(
     const { event, flushedAt } = row;
     const silence = matchSilence(event, silences, now);
     if (silence) {
+      // Already announced: deferring would write a terminal (or a second page
+      // later) for an alert someone was paged about. Leave the row as it is
+      // and keep it out of this notification.
+      if (flushedAt !== null) {
+        claimedEventIds.delete(event.id);
+        continue;
+      }
       // Disown the id: deferral reschedules processing, which re-adds the
       // membership, and this loop can outlast that. Still owning the id would
       // make the commit below delete that fresh row.
@@ -259,8 +266,13 @@ export async function flushAlertGroup(
   // terminal here their chains would read as delivered with no record of why
   // nothing went out. Guarded on repo-level channel requirements today, but
   // the invariant ("chains end in an outcome") must hold regardless.
+  const flushedBefore = new Set(
+    members.filter((member) => member.flushedAt !== null).map(({ event }) => event.id),
+  );
   const noChannelDrops =
-    channels.length === 0 && notificationEvents.length > 0 ? notificationEvents : [];
+    channels.length === 0 && notificationEvents.length > 0
+      ? notificationEvents.filter((event) => !flushedBefore.has(event.id))
+      : [];
   const notification = formatNotification(notificationEvents);
   await db.transaction(async (tx) => {
     // Re-read under lock: another writer may have moved nextFlushAt while this

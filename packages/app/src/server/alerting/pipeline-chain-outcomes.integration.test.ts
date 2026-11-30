@@ -4,7 +4,7 @@ import { ALERTING_DEFAULT_GROUP_INTERVAL_SECS } from "#app/data/alerting/deliver
 import { ALERT_PROCESS_EVENT_TASK } from "#app/data/alerting/delivery/tasks.ts";
 import { ALERT_EVALUATE_TASK } from "#app/data/alerting/scheduling/evaluation-jobs.server.ts";
 import { expireSilence } from "#app/data/alerting/silences/repository.ts";
-import { alertEvents } from "#app/db/schema/index.ts";
+import { alertChannels, alertDeliveries, alertEvents } from "#app/db/schema/index.ts";
 import { alertTaskList } from "#app/server/alerting/runtime.ts";
 import {
   insertDirectRule,
@@ -162,5 +162,47 @@ describe("alert notification chains each end in exactly one outcome", () => {
     const resolved = await eventOf("instance_resolved", "checkout");
     expect(pages()).toHaveLength(0);
     expect(historyFor(resolved.id)).toEqual(["notification_suppressed"]);
+  });
+
+  it("does not suppress a fire that was already paged when a silence later matches it", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().fireAndFlush();
+    expect(pages()).toHaveLength(1);
+
+    harness().clickhouse.setSignal([]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // the resolve joins the group; pacing holds the flush
+    await insertSilence(harness().db); // matches service=checkout
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const fired = await eventOf("instance_fired", "checkout");
+    expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
+    expect(pages()).toHaveLength(1);
+  });
+
+  it("gives only the unpaged member a no_channels terminal when the rule's channel is gone", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().fireAndFlush();
+    expect(pages()).toHaveLength(1);
+
+    harness().clickhouse.setSignal([
+      { service: "checkout", value: 42 },
+      { service: "payments", value: 42 },
+    ]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // payments joins the group; pacing holds the flush
+    // As deleteChannel does: release the settled deliveries, then the channel.
+    await harness().db.update(alertDeliveries).set({ channelId: null });
+    await harness().db.delete(alertChannels).where(eq(alertChannels.organizationId, TEST_ORG));
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const checkout = await eventOf("instance_fired", "checkout");
+    const payments = await eventOf("instance_fired", "payments");
+    expect(historyFor(payments.id)).toEqual(["notification_suppressed"]);
+    expect(historyFor(checkout.id)).toEqual(["delivery_succeeded"]);
   });
 });
