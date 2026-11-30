@@ -1,3 +1,7 @@
+import {
+  readPersistentLocalCache,
+  seedPersistentLocalCache,
+} from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -108,4 +112,20 @@ it("passes organization deletion without an extra checkbox click for the only ow
       data: { confirmation: "DELETE", deleteOrganization: true },
     });
   });
+});
+
+it("removes what the browser stored for the account once it is deleted", async () => {
+  const user = userEvent.setup();
+  mocks.useActiveOrganization.mockReturnValue({
+    data: { id: "test_org", name: "Acme", members: [{ userId: "test_user", role: "member" }] },
+  });
+  await seedPersistentLocalCache([[["dashboards", "list", ""], ["checkout"]]]);
+  renderPage();
+
+  await user.click(screen.getByRole("button", { name: "Delete account" }));
+  await user.type(screen.getByLabelText("Confirmation"), "DELETE");
+  await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" }));
+  expect(await readPersistentLocalCache(["dashboards", "list", ""])).toBeUndefined();
 });

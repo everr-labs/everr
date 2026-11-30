@@ -1,11 +1,19 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import {
+  readPersistentLocalCache,
+  seedPersistentLocalCache,
+} from "@everr/ui/testing/persistent-local-cache";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { ORGANIZATION_CHANGED } from "./expected-organization";
 import { createQueryClient } from "./query-client";
 import { routeAccessQuery } from "./route-access-cache";
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  await clearPersistentLocalCache();
+  vi.unstubAllGlobals();
 });
 
 function setup() {
@@ -35,6 +43,43 @@ it("re-runs the guards with fresh data once when data requests find the session 
   await guardsRerun(1);
   expect(guardData()).toBeUndefined();
 });
+
+it("removes what the browser stored when a data request finds the session gone, even within the cooldown", async () => {
+  vi.stubGlobal("window", {});
+  const { queryClient, guardsRerun } = setup();
+  const fail = (key: string, message: string) =>
+    queryClient
+      .fetchQuery({ queryKey: [key], queryFn: () => Promise.reject(new Error(message)) })
+      .catch(() => {});
+  await fail("admin-only", "Not authorized");
+  await guardsRerun(1);
+
+  await seedPersistentLocalCache([[["dashboards", "list", ""], ["checkout"]]]);
+  await fail("dashboards", "Unauthenticated");
+
+  await vi.waitFor(async () =>
+    expect(await readPersistentLocalCache(["dashboards", "list", ""])).toBeUndefined(),
+  );
+});
+
+it.each(["Not authorized", ORGANIZATION_CHANGED])(
+  "keeps what the browser stored when a request fails with %s",
+  async (message) => {
+    vi.stubGlobal("window", {});
+    await seedPersistentLocalCache([[["dashboards", "list", ""], ["checkout"]]]);
+    const { queryClient, guardsRerun } = setup();
+
+    await queryClient
+      .fetchQuery({
+        queryKey: ["admin-only"],
+        queryFn: () => Promise.reject(new Error(message)),
+      })
+      .catch(() => {});
+    await guardsRerun(1);
+
+    expect(await readPersistentLocalCache(["dashboards", "list", ""])).toEqual(["checkout"]);
+  },
+);
 
 it.each([
   "No active organization",
