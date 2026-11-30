@@ -204,22 +204,32 @@ export async function flushAlertGroup(
     candidateRows.length > 0 ? await loadActiveSilences(group.organizationId, now) : [];
   for (const row of candidateRows) {
     const { event, flushedAt } = row;
-    const silence = matchSilence(event, silences, now);
-    if (silence) {
+    let silence = matchSilence(event, silences, now);
+    let silenced = false;
+    // A silence the defer finds already lifted drops out of the list and the
+    // member is weighed against the rest, so each pass shrinks it and the
+    // loop ends.
+    while (silence && !silenced) {
       // Already announced: deferring would write a terminal (or a second page
       // later) for an alert someone was paged about. Leave the row as it is
       // and keep it out of this notification.
       if (flushedAt !== null) {
         claimedEventIds.delete(event.id);
+        silenced = true;
         continue;
       }
       // Disown the id: deferral reschedules processing, which re-adds the
       // membership, and this loop can outlast that. Still owning the id would
       // make the commit below delete that fresh row.
-      await deferSuppressedEvent(event, silence, now, { groupId: group.id });
-      claimedEventIds.delete(event.id);
-      continue;
+      if ((await deferSuppressedEvent(event, silence, now, { groupId: group.id })) !== "lifted") {
+        claimedEventIds.delete(event.id);
+        silenced = true;
+        continue;
+      }
+      silences.splice(silences.indexOf(silence), 1);
+      silence = matchSilence(event, silences, now);
     }
+    if (silenced) continue;
     if (event.silenceId) {
       await db.update(alertEvents).set({ silenceId: null }).where(eq(alertEvents.id, event.id));
     }

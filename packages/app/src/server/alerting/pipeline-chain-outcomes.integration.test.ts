@@ -29,9 +29,12 @@ vi.mock("#app/lib/clickhouse-writer.ts", async () => {
   return clickhouseMock;
 });
 
-// Runs right after one deferSuppressedEvent call returns, to place another job
-// where the flush used to sit between its defer and its membership delete.
+// `after` runs right after one deferSuppressedEvent call returns, to place
+// another job where the flush used to sit between its defer and its
+// membership delete. `before` runs right before it, after the caller loaded
+// its silences, to land a cancel in the gap before the defer transaction.
 const deferHook = vi.hoisted(() => ({
+  before: null as null | ((eventId: string) => Promise<void>),
   after: null as null | ((eventId: string) => Promise<void>),
 }));
 vi.mock("#app/server/alerting/delivery/suppression.ts", async (importOriginal) => {
@@ -40,11 +43,15 @@ vi.mock("#app/server/alerting/delivery/suppression.ts", async (importOriginal) =
     ...actual,
     deferSuppressedEvent: async (
       ...args: Parameters<typeof actual.deferSuppressedEvent>
-    ): Promise<void> => {
-      await actual.deferSuppressedEvent(...args);
-      const hook = deferHook.after;
+    ): Promise<SuppressionModule.DeferOutcome> => {
+      const before = deferHook.before;
+      deferHook.before = null;
+      if (before) await before(args[0].id);
+      const outcome = await actual.deferSuppressedEvent(...args);
+      const after = deferHook.after;
       deferHook.after = null;
-      if (hook) await hook(args[0].id);
+      if (after) await after(args[0].id);
+      return outcome;
     },
   };
 });
@@ -126,6 +133,51 @@ describe("alert notification chains each end in exactly one outcome", () => {
     const fired = await eventOf("instance_fired", "checkout");
     expect(pages()).toHaveLength(1);
     expect(historyFor(fired.id)).toContain("delivery_succeeded");
+  });
+
+  it("pages a firing alert whose silence is canceled after the flush loaded it, before the defer", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().runDueJobs(); // fires and dispatches; the flush is not due yet
+    const silence = await insertSilence(harness().db);
+
+    deferHook.before = async () => {
+      await expireSilence({ organizationId: TEST_ORG, actor: TEST_ACTOR }, silence.id);
+      // The release finds no hold to wake: the defer has not committed.
+      await runOnly(ALERT_PROCESS_EVENT_TASK);
+    };
+    harness().advance(10_000);
+    await harness().runDueJobs();
+    expect(deferHook.before).toBeNull(); // the hook ran
+
+    // Well inside the silence's original hour: a hold would still be waiting.
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const fired = await eventOf("instance_fired", "checkout");
+    expect(pages()).toHaveLength(1);
+    expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
+  });
+
+  it("pages a firing alert whose silence is canceled after processing loaded it, before the defer", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    const silence = await insertSilence(harness().db);
+
+    // No release to run: it selects held events, and this one is not held
+    // yet. Running the process queue here would only rerun the job in flight.
+    deferHook.before = async () => {
+      await expireSilence({ organizationId: TEST_ORG, actor: TEST_ACTOR }, silence.id);
+    };
+    await harness().runDueJobs(); // fires; processing loads the silence
+    expect(deferHook.before).toBeNull(); // the hook ran
+
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const fired = await eventOf("instance_fired", "checkout");
+    expect(pages()).toHaveLength(1);
+    expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
   });
 
   it("does not page an already announced alert again when its newcomer is silenced", async () => {

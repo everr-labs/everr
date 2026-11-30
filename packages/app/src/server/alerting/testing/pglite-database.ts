@@ -37,6 +37,9 @@ function sqlFilesIn(dir: string): string[] {
  * `default now()` column and, above all, `add_job`'s `coalesce(run_at, now())`
  * months away from the instant a test pinned, and such a job never comes due.
  *
+ * `clock_timestamp()` is shadowed the same way: code that reads the wall clock
+ * mid-transaction must see the test's instant, not the real one.
+ *
  * The shadow works because `now()` is a function and `pg_catalog` only wins by
  * default while the search path does not name it. `public` stays first so
  * unqualified DDL still creates its tables there.
@@ -52,6 +55,13 @@ async function installFakeClock(client: PGlite): Promise<void> {
         SELECT coalesce(
           current_setting('${CLOCK_SETTING}', true)::timestamptz,
           pg_catalog.now()
+        )
+      $$;
+    CREATE FUNCTION ${CLOCK_SCHEMA}.clock_timestamp() RETURNS timestamptz
+      LANGUAGE sql VOLATILE AS $$
+        SELECT coalesce(
+          current_setting('${CLOCK_SETTING}', true)::timestamptz,
+          pg_catalog.clock_timestamp()
         )
       $$;
     SET search_path = public, ${CLOCK_SCHEMA}, pg_catalog;
