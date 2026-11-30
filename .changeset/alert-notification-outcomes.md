@@ -9,4 +9,5 @@ Alert notifications are more reliable in these cases:
 - An alert that was already announced no longer pages again when the only new alert in its group is silenced or dropped.
 - A recovery no longer pages for an alert whose firing page never went out, including one that found no channel to go to.
 - An alert that found no channel is no longer listed in a later notification once a channel exists again.
+- A silence that matches only recoveries (`status = resolved`) no longer lets an alert that already resolved page as firing.
 - An alert that already paged is no longer marked as suppressed in its history when a later silence matches it or its rule loses its channels.

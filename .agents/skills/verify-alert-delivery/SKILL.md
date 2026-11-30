@@ -66,6 +66,7 @@ Yes if it changes any of these, or what they read or write:
 | `server/alerting/evaluation/rule.ts` transition transaction (events + process-event enqueue) | `RuleFires`, `RuleResolves` |
 | `data/alerting/delivery/tasks.ts` job keys and `jobKeyMode`; `defaults.ts` `ALERTING_DEFAULT_GROUP_BY` | `q`, `fq`, one group per rule |
 | `db/schema/alerts.ts`: `alert_notification_group_events` primary key `(group_id, event_id)`, cascades | `mem` (one row per event), delete cascade |
+| `server/alerting/maintenance/cleanup.ts` `cleanupAlertingHistory`, its stale-membership step | `CleanupSweeps` |
 
 Not here: send-delivery (`send-delivery.ts`), retention, ClickHouse writes, evaluation scheduling, the `for` clock. A change only there does not need this check.
 
@@ -95,9 +96,11 @@ Review of PR #722 then found three gaps the model did not cover yet. Each was ad
 | `HeldOnlyWhileSilenced` | A cancel between the silence read and the defer transaction released nothing, then the defer held the page until the silence's original end. | `deferSuppressedEvent` locks and re-checks the silence first, and returns `"lifted"` when it no longer holds. |
 | (no invariant) | A paged fire skipped because of a silence kept its group row after its instance stopped firing, with no flush left to remove it. | The row stays only while the fire still fires with no resolve in the batch. Mirrored in `FlushChecksSilences`. |
 
+A second review round found that a paged fire's row could still outlive its instance in other ways: a resolve that ends at process time (silenced, or no target) never joins the group, and a flush that read the instance as firing writes the row back after the resolve. A scratch invariant ("once idle, a paged fire still in a group is still firing") failed on both. Deleting the row at process time cannot close the second order, so the hourly cleanup removes a paged fire's row once its instance no longer fires (`CleanupSweeps`). The model checks that the sweep, at any point, changes no outcome. It does not check that every row is eventually swept: the sweep removes all of them by construction.
+
 ## Scope and assumptions
 
-Verified: every interleaving of the actions above with 2 instances of 1 rule (each fires once and resolves once), 1 silence matching instance `a` (canceled or expired at any point), pause, resume and delete at any point, the group's channels removed and added back at any point, time 0..3 ticks with group wait 1 and group interval 2, `for_secs = 0`, both group kinds. About 115 million distinct states for `default` and 84 million for `direct`.
+Verified: every interleaving of the actions above with 2 instances of 1 rule (each fires once and resolves once), 1 silence matching instance `a` (canceled or expired at any point), pause, resume and delete at any point, the group's channels removed and added back at any point, the cleanup sweep at any point, time 0..3 ticks with group wait 1 and group interval 2, `for_secs = 0`, both group kinds. About 124 million distinct states for `default` and 90 million for `direct`.
 
 Assumed or left out:
 
@@ -106,7 +109,9 @@ Assumed or left out:
 - One silence, created once. A cancel's release job and the stale deferred job re-run the same decision, so one per-event flag (`released`) stands for both.
 - An instance fires at most once (no second episode after a resume or a resolve). So a held fire superseded by a later fire of the same instance under one silence is out; today it ends with no outcome of its own. `pending` (`for_secs > 0`) and muted (`suppressed`) chains are out.
 - One group per rule. A rule edit can put a fire and its resolve in two groups (severity, direct or default tier), whose flushes may overlap, so the journal read in one can go stale.
-- A membership row left behind with nothing to flush it breaks no invariant here. Rows are checked only through the chains they end.
+- A membership row left behind breaks no invariant here. Rows are checked only through the chains they end, and the cleanup sweep removes a paged fire's row by construction.
+- The silence's matchers select instances, so it treats a fire and its resolve alike. A silence that matches only one of them (a `status` matcher) is out; the flush judges a fire again when a silence took only its resolve, and `pipeline-chain-outcomes.integration.test.ts` covers it.
+- The journal read's lower bound (`occurred_at` from the episode id, minus an hour of clock slack) is not modeled: the model has no clocks.
 - The member claim cap (`FLUSH_GROUP_MEMBER_CLAIM_CAP`) is not modeled: every flush claims all members.
 - `send-delivery.ts` is out: "delivered" means linked to an `alert_deliveries` row, including one later withheld at send time.
 - Journal retention is out: a fire is "unannounced" only while its row exists, as in `unannouncedFireEpisodes`.
@@ -115,6 +120,6 @@ Assumed or left out:
 
 ## Sync record
 
-Verified against commit `65df715ed09e71912e054799d3214ca3bf96eacf` (2026-11-30): every action re-read against the code in the table, `check.sh` passed for both kinds, and `pipeline-chain-outcomes.integration.test.ts` passed. Before the fixes, each invariant failed on its own counterexample, and each counterexample reproduced on the real pipeline. A scratch removal of `isNull(alertEvents.processedAt)` from `processedStampGuard`, mirrored in the model, broke `OneOutcome`.
+Verified against commit `1d11be31fcb47b386f729e9dda2831e5bee55019` (2026-11-30): every action re-read against the code in the table, `check.sh` passed for both kinds, and `pipeline-chain-outcomes.integration.test.ts` passed. Before the fixes, each invariant failed on its own counterexample, and each counterexample reproduced on the real pipeline. A scratch removal of `isNull(alertEvents.processedAt)` from `processedStampGuard`, mirrored in the model, broke `OneOutcome`.
 
-To see what changed since: `git diff 65df715ed09e71912e054799d3214ca3bf96eacf -- <paths from the table>`. Move this commit forward only after you have re-read each touched action against the code at the new commit and `check.sh` passes. If you only ran the check, the record stays where it is.
+To see what changed since: `git diff 1d11be31fcb47b386f729e9dda2831e5bee55019 -- <paths from the table>`. Move this commit forward only after you have re-read each touched action against the code at the new commit and `check.sh` passes. If you only ran the check, the record stays where it is.

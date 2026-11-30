@@ -221,6 +221,17 @@ TimePasses ==
     /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast,
                    mem, fq, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
 
+\* maintenance/cleanup.ts: the hourly sweep deletes a paged fire's membership
+\* once its instance no longer fires. Nothing else would: a resolve can end
+\* at process time without joining the group, a flush that read the instance
+\* as firing reinserts it, and a pause resets instances. It writes no history.
+CleanupSweeps ==
+    LET stale(e) == e[2] = "fire" /\ mem[e] = "flushed" /\ inst[e[1]] # "firing" IN
+    /\ \E e \in Ev : stale(e)
+    /\ mem' = [e \in Ev |-> IF stale(e) THEN "none" ELSE mem[e]]
+    /\ UNCHANGED <<rule, inst, created, stamp, seq, silence, released, chans, gexists, gnext, glast,
+                   fq, now, q, pc, retry, fl, delivered, term, superseded, repeatPage, lateResolve>>
+
 -----------------------------------------------------------------------------
 (* process-event.ts processAlertEvent, one job per key. A deferred job     *)
 (* waits for run_at = ends_at, or for the cancel's release job.          *)
@@ -518,7 +529,7 @@ Next ==
     \/ \E i \in Inst : RuleFires(i) \/ RuleResolves(i)
     \/ UserPausesRule \/ UserResumesRule \/ UserDeletesRule
     \/ SilenceStarts \/ UserCancelsSilence \/ SilenceEnds \/ TimePasses
-    \/ UserRemovesChannels \/ UserAddsChannels
+    \/ UserRemovesChannels \/ UserAddsChannels \/ CleanupSweeps
     \/ \E k \in Keys :
          \/ ProcessStarts(k) \/ ProcessReadsEvent(k) \/ ProcessChecksFiring(k)
          \/ ProcessChecksSilence(k) \/ ProcessDeferReads(k) \/ ProcessDeferCommits(k)
