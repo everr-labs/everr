@@ -225,8 +225,8 @@ export async function flushAlertGroup(
     }
     members.push({ event, flushedAt });
   }
-  const resolveEpisodeIds = rows.flatMap(({ event }) =>
-    event.eventType === "instance_resolved" && event.episodeId ? [event.episodeId] : [],
+  const claimedResolves = rows.flatMap(({ event }) =>
+    event.eventType === "instance_resolved" && event.episodeId ? [event] : [],
   );
   const {
     active,
@@ -234,7 +234,11 @@ export async function flushAlertGroup(
     droppedUnannounced,
   } = groupNotificationPlan(
     members,
-    await unannouncedFireEpisodes(group.organizationId, resolveEpisodeIds),
+    await unannouncedFireEpisodes(
+      group.organizationId,
+      claimedResolves.map((event) => event.sourceDefinitionId),
+      claimedResolves.flatMap((event) => (event.episodeId ? [event.episodeId] : [])),
+    ),
   );
   // A direct group's channels resolve by name at flush time: the rule's spec
   // is the truth for what it declared, and only the names that exist as
