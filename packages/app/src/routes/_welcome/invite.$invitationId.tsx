@@ -332,7 +332,7 @@ function WrongRecipientContent({
     setIsSigningOut(true);
     try {
       await authClient.signOut();
-      clearPersistentLocalCache();
+      await clearPersistentLocalCache();
       queryClient.clear();
       await navigate({
         to: "/auth/sign-in",

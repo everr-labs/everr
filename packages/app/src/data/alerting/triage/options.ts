@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData, type QueryClient } from "@tanstack/react-query";
@@ -83,5 +84,5 @@ export const alertRuleOptionsOptions = () =>
     queryFn: () => getAlertRuleOptions(),
     // Rules change by an apply, not by the minute.
     staleTime: 5 * 60_000,
-    persist: true,
+    persister: persistLocally,
   });

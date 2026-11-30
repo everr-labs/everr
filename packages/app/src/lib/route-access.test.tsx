@@ -1,4 +1,5 @@
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -7,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 const server = vi.hoisted(() => ({ listDashboards: vi.fn() }));
@@ -84,16 +85,23 @@ function open(path: "/dashboards" | "/welcome", userId: string, organizationId: 
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-afterEach(() => {
+/** Waits until the list the open page fetched is stored. */
+const storedList = () =>
+  waitFor(async () =>
+    expect(await readActivePersistentLocalCache(dashboardListOptions().queryKey)).toBeDefined(),
+  );
+
+afterEach(async () => {
   server.listDashboards.mockReset();
   expectOrganization(undefined);
-  clearPersistentLocalCache();
+  await clearPersistentLocalCache();
 });
 
 it("opens an organization page with the list of the last visit, before the server answers", async () => {
   server.listDashboards.mockResolvedValue([dashboard("Checkout")]);
   open("/dashboards", "user-1", "org-a");
   expect(await screen.findByText("Checkout")).toBeInTheDocument();
+  await storedList();
 
   server.listDashboards.mockImplementation(neverAnswers);
   open("/dashboards", "user-1", "org-a");
@@ -110,6 +118,7 @@ it.each([
   server.listDashboards.mockResolvedValue([dashboard("Checkout")]);
   open("/dashboards", "user-1", "org-a");
   expect(await screen.findByText("Checkout")).toBeInTheDocument();
+  await storedList();
 
   server.listDashboards.mockImplementation(neverAnswers);
   open("/dashboards", userId, organizationId);
@@ -122,6 +131,7 @@ it("reads and stores nothing on a page without an organization", async () => {
   server.listDashboards.mockResolvedValue([dashboard("Checkout")]);
   open("/dashboards", "user-1", "org-a");
   expect(await screen.findByText("Checkout")).toBeInTheDocument();
+  await storedList();
 
   server.listDashboards.mockResolvedValue([dashboard("Welcome")]);
   open("/welcome", "user-1", "org-a");
@@ -133,4 +143,5 @@ it("reads and stores nothing on a page without an organization", async () => {
   server.listDashboards.mockImplementation(neverAnswers);
   open("/dashboards", "user-1", "org-a");
   expect(await screen.findByText("Checkout")).toBeInTheDocument();
+  await storedList();
 });

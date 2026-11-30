@@ -1,5 +1,7 @@
 import { appQueryOptions } from "@everr/ui/lib/query-options";
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { type TimeRange, toClickHouseDateTime, inViewerTimeRange } from "@everr/ui/lib/time-range";
+import { keepPreviousData } from "@tanstack/react-query";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
 import type { MetricsRepositoryLike } from "../../metrics/data/repository";
 import type { ProfilesRepositoryLike } from "../../profiles/data/repository";
@@ -14,10 +16,6 @@ import { ENVIRONMENT_ATTRIBUTE } from "../ui/dedicated-attributes";
 // subset of logs) so the dropdowns are identical wherever you are. `selected`
 // is folded in so a chosen value never disappears
 // from the list just because it has aged out of the current time range.
-//
-// Each list keeps its last result in the browser under a key without the time
-// range: the last known list is the best guess for any range, so a dropdown
-// opens with it after a reload or a time range change.
 export type ProfileFilterOptionsRepo = Pick<
   ProfilesRepositoryLike,
   "listServices" | "attributeValues"
@@ -31,8 +29,7 @@ function mergeOptions(...lists: string[][]): string[] {
 
 type MetricsFilterSource = Pick<MetricsRepositoryLike, "services" | "environments">;
 
-// One shape for both lists, so the pair has one options type and the stored
-// entry is always the query key without its time range.
+// One shape for both lists, so the pair has one options type.
 function unionOptions(
   list: "union-service-options" | "union-environment-options",
   input: { timeRange: TimeRange; selected: string[] },
@@ -45,7 +42,9 @@ function unionOptions(
     // Fold selected values in here (not in queryFn) so a chosen-but-aged-out
     // value stays listed without forcing a refetch when the selection changes.
     select: (data: string[]) => mergeOptions(data, input.selected),
-    persist: { shared: ["explore", list] },
+    // A time range change shows the previous range's list until its own arrives.
+    placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 

@@ -25,8 +25,8 @@ export function WelcomeLayout({ signedIn, actions, children }: WelcomeLayoutProp
             onClick={() =>
               void authClient.signOut({
                 fetchOptions: {
-                  onSuccess: () => {
-                    clearPersistentLocalCache();
+                  onSuccess: async () => {
+                    await clearPersistentLocalCache();
                     window.location.href = "/auth/sign-in";
                   },
                 },

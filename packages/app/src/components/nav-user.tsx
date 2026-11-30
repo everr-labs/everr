@@ -148,8 +148,8 @@ export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuPr
               onClick={() =>
                 void authClient.signOut({
                   fetchOptions: {
-                    onSuccess: () => {
-                      clearPersistentLocalCache();
+                    onSuccess: async () => {
+                      await clearPersistentLocalCache();
                       window.location.href = "/";
                     },
                   },

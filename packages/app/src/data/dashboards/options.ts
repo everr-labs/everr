@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
@@ -39,7 +40,7 @@ export const dashboardListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...dashboardsQueryKey, "list", preview ?? ""],
     queryFn: () => listDashboards({ data: { preview } }),
-    persist: true,
+    persister: persistLocally,
   });
 
 /**
@@ -48,14 +49,14 @@ export const dashboardListOptions = (preview?: string) =>
  * ingestion starts or stops, which is minutes-scale, and the probe scans every
  * signal table, so it stays fresh for five minutes rather than one. It reads
  * telemetry, so a refresh re-grades the list too. The last grading is kept in
- * the browser, so a reload shows it at once instead of an ungraded list.
+ * the browser, so after a reload the list is graded before the probe returns.
  */
 export const telemetryCapabilitiesOptions = (from: string, to: string) =>
   dataQueryOptions({
     queryKey: [...dashboardsQueryKey, "capabilities", from, to],
     queryFn: () => getTelemetryCapabilities({ data: toViewerTimeRange({ from, to }) }),
     staleTime: 5 * 60_000,
-    persist: true,
+    persister: persistLocally,
   });
 
 export const panelQueryOptions = (

@@ -1,50 +1,31 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
-import { appQueryOptions } from "@everr/ui/lib/query-options";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { clearPersistentLocalCache, persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { expectedOrganizationHeaders, expectOrganization } from "./expected-organization";
 
 const listKey = ["dashboards", "list"];
 const userInOrgA = { organizationId: "org-a", userId: "user-1" };
 
-function browser() {
-  const items = new Map<string, string>();
-  const localStorage = {
-    get length() {
-      return items.size;
-    },
-    key: (index: number) => Array.from(items.keys())[index] ?? null,
-    getItem: vi.fn((key: string) => items.get(key) ?? null),
-    setItem: vi.fn((key: string, value: string) => void items.set(key, value)),
-    removeItem: (key: string) => void items.delete(key),
-  };
-  vi.stubGlobal("window", { localStorage });
-  return localStorage;
-}
+/** A browser: the module checks for a window, and IndexedDB comes from fake-indexeddb. */
+const browser = () => vi.stubGlobal("window", {});
 
-/** One visit: a page that fetches the list and so stores it, when the page has a scope. */
+/** One visit: a page that fetches the list, which stores it when the page has a scope. */
 function visit(list: string[]) {
-  return new QueryClient().fetchQuery(
-    // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
-    appQueryOptions({ queryKey: listKey, queryFn: () => list, persist: true }),
-  );
+  // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
+  return new QueryClient().fetchQuery({
+    queryKey: listKey,
+    queryFn: () => list,
+    persister: persistLocally,
+  });
 }
 
-/** What the next visit starts with, before any request. */
-function stored() {
-  return new QueryObserver(
-    new QueryClient(),
-    appQueryOptions({
-      queryKey: listKey,
-      queryFn: () => new Promise<string[]>(() => {}),
-      persist: true,
-    }),
-  ).getCurrentResult().data;
-}
+const stored = () => readActivePersistentLocalCache(listKey);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-afterEach(() => {
+afterEach(async () => {
   expectOrganization(undefined);
-  clearPersistentLocalCache();
+  await clearPersistentLocalCache();
   vi.unstubAllGlobals();
 });
 
@@ -56,7 +37,7 @@ describe("expectOrganization in the browser", () => {
     await visit(["checkout"]);
 
     expect(expectedOrganizationHeaders()).toEqual({ "x-everr-expected-organization": "org-a" });
-    expect(stored()).toEqual(["checkout"]);
+    await vi.waitFor(async () => expect(await stored()).toEqual(["checkout"]));
   });
 
   it.each([
@@ -66,28 +47,26 @@ describe("expectOrganization in the browser", () => {
     browser();
     expectOrganization(userInOrgA);
     await visit(["checkout"]);
+    await vi.waitFor(async () => expect(await stored()).toEqual(["checkout"]));
 
     expectOrganization(other);
 
-    expect(stored()).toBeUndefined();
+    expect(await stored()).toBeUndefined();
   });
 
   it("reads and stores nothing until a guard names an organization", async () => {
-    const localStorage = browser();
+    browser();
     expectOrganization(userInOrgA);
     await visit(["checkout"]);
-    localStorage.getItem.mockClear();
-    localStorage.setItem.mockClear();
+    await vi.waitFor(async () => expect(await stored()).toEqual(["checkout"]));
 
     expectOrganization(undefined);
 
     expect(expectedOrganizationHeaders()).toBeUndefined();
-    expect(stored()).toBeUndefined();
-    await visit(["web"]);
-    expect(localStorage.getItem).not.toHaveBeenCalled();
-    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(await visit(["web"])).toEqual(["web"]);
+    await settle();
     expectOrganization(userInOrgA);
-    expect(stored()).toEqual(["checkout"]);
+    expect(await stored()).toEqual(["checkout"]);
   });
 });
 
@@ -96,11 +75,10 @@ describe("expectOrganization on the server", () => {
     expectOrganization(userInOrgA);
 
     expect(expectedOrganizationHeaders()).toBeUndefined();
-    // A storage to watch: with a scope, the visit below would read and write it.
-    const localStorage = browser();
     await visit(["checkout"]);
-    expect(stored()).toBeUndefined();
-    expect(localStorage.getItem).not.toHaveBeenCalled();
-    expect(localStorage.setItem).not.toHaveBeenCalled();
+    await settle();
+    browser();
+    expectOrganization(userInOrgA);
+    expect(await stored()).toBeUndefined();
   });
 });

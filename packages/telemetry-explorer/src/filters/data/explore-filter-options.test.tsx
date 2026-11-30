@@ -5,6 +5,7 @@ import {
   seedPersistentLocalCache,
 } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
+import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
 import type { TracesRepositoryLike } from "../../traces/data/repository";
@@ -152,14 +153,13 @@ describe("profiles in the shared options", () => {
 });
 
 describe("last known options", () => {
-  afterEach(() => {
-    clearPersistentLocalCache();
+  afterEach(async () => {
+    await clearPersistentLocalCache();
   });
 
-  const key = ["explore", "union-service-options"];
   const sources = [logsRepo(["web"], []), tracesRepo([], [])] as const;
 
-  it("stores a fetched list under a key without the time range", async () => {
+  it("stores a fetched list under its query key", async () => {
     await seedPersistentLocalCache();
     const options = unionServiceOptions(
       ...sources,
@@ -170,39 +170,28 @@ describe("last known options", () => {
 
     await listed(options);
 
-    expect(readPersistentLocalCache(key)).toEqual(["web"]);
-  });
-
-  it("does not replace the last known list with an empty one", async () => {
-    await seedPersistentLocalCache([[key, ["api"]]]);
-    const options = unionServiceOptions(
-      logsRepo([], []),
-      tracesRepo([], []),
-      { timeRange, selected: [] },
-      noMetrics,
-      noProfiles,
+    await waitFor(async () =>
+      expect(await readPersistentLocalCache(options.queryKey)).toEqual(["web"]),
     );
-
-    await listed(options);
-
-    expect(readPersistentLocalCache(key)).toEqual(["api"]);
   });
 
   it("stores environments apart from services", async () => {
     await seedPersistentLocalCache();
-    const options = unionEnvironmentOptions(
+    const input = { timeRange, selected: [] };
+    const environments = unionEnvironmentOptions(
       logsRepo([], ["production"]),
       tracesRepo([], []),
-      { timeRange, selected: [] },
+      input,
       noMetrics,
       noProfiles,
     );
 
-    await listed(options);
+    await listed(environments);
 
-    expect(readPersistentLocalCache(["explore", "union-environment-options"])).toEqual([
-      "production",
-    ]);
-    expect(readPersistentLocalCache(key)).toBeUndefined();
+    await waitFor(async () =>
+      expect(await readPersistentLocalCache(environments.queryKey)).toEqual(["production"]),
+    );
+    const services = unionServiceOptions(...sources, input, noMetrics, noProfiles);
+    expect(await readPersistentLocalCache(services.queryKey)).toBeUndefined();
   });
 });

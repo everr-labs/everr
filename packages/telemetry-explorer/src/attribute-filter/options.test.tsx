@@ -3,12 +3,8 @@ import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
 } from "@everr/ui/testing/persistent-local-cache";
-import {
-  QueryClient,
-  type QueryKey,
-  QueryObserver,
-  type QueryObserverOptions,
-} from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { attributeKeysOptions, attributeValuesOptions } from "./options";
 import type { AttributeRepositoryLike } from "./repository";
@@ -56,8 +52,8 @@ describe("attribute options", () => {
 });
 
 describe("attribute options last known list", () => {
-  afterEach(() => {
-    clearPersistentLocalCache();
+  afterEach(async () => {
+    await clearPersistentLocalCache();
   });
 
   const withValues = (values: string[]) =>
@@ -65,56 +61,46 @@ describe("attribute options last known list", () => {
       attributeValues: async () => values,
       attributeKeys: async () => [],
     }) as unknown as AttributeRepositoryLike;
-  const valuesKey = ["traces", "attributeValues", "span", "http.route"];
-  /** What a dropdown shows when it opens, before any request. */
-  function opensWith<TData, TQueryKey extends QueryKey>(
-    options: QueryObserverOptions<TData, Error, TData, TData, TQueryKey>,
-  ) {
-    return new QueryObserver(new QueryClient(), options).getCurrentResult().data;
-  }
+  const neverAnswers = {
+    attributeValues: () => new Promise(() => {}),
+    attributeKeys: () => new Promise(() => {}),
+  } as unknown as AttributeRepositoryLike;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-  it("stores an unsearched values list without the time range", async () => {
+  it("stores an unsearched values list", async () => {
     await seedPersistentLocalCache();
-
-    await new QueryClient().fetchQuery(
-      attributeValuesOptions(
-        withValues(["/a", "/b"]),
-        { timeRange, source: "span", key: "http.route" },
-        { domain: "traces" },
-      ),
+    const options = attributeValuesOptions(
+      withValues(["/a", "/b"]),
+      { timeRange, source: "span", key: "http.route" },
+      { domain: "traces" },
     );
 
-    expect(readPersistentLocalCache(valuesKey)).toEqual(["/a", "/b"]);
-    expect(
-      opensWith(
-        attributeValuesOptions(
-          repo,
-          { timeRange: { from: "now-1d", to: "now" }, source: "span", key: "http.route" },
-          { domain: "traces" },
-        ),
-      ),
-    ).toEqual(["/a", "/b"]);
+    await new QueryClient().fetchQuery(options);
+
+    await waitFor(async () =>
+      expect(await readPersistentLocalCache(options.queryKey)).toEqual(["/a", "/b"]),
+    );
   });
 
-  it("never stores or shows a searched values list", async () => {
-    await seedPersistentLocalCache([[valuesKey, ["/a", "/b"]]]);
+  it("never stores a searched values list", async () => {
+    await seedPersistentLocalCache();
     const options = attributeValuesOptions(
       withValues(["/a"]),
       { timeRange, source: "span", key: "http.route", search: "/a" },
       { domain: "traces" },
     );
 
-    expect(opensWith(options)).toBeUndefined();
     await new QueryClient().fetchQuery(options);
-    expect(readPersistentLocalCache(valuesKey)).toEqual(["/a", "/b"]);
+    await settle();
+
+    expect(await readPersistentLocalCache(options.queryKey)).toBeUndefined();
   });
 
-  it("shows the last known keys until the first fetch returns", async () => {
-    await seedPersistentLocalCache([
-      [["traces", "attributeKeys"], [{ source: "span", key: "http.route" }]],
-    ]);
+  it("opens with the stored keys before the request returns", async () => {
+    const options = attributeKeysOptions(neverAnswers, { timeRange }, { domain: "traces" });
+    await seedPersistentLocalCache([[options.queryKey, [{ source: "span", key: "http.route" }]]]);
 
-    expect(opensWith(attributeKeysOptions(repo, { timeRange }, { domain: "traces" }))).toEqual([
+    expect(await new QueryClient().ensureQueryData(options)).toEqual([
       { source: "span", key: "http.route" },
     ]);
   });

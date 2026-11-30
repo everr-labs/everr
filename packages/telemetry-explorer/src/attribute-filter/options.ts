@@ -1,11 +1,9 @@
 import { appQueryOptions } from "@everr/ui/lib/query-options";
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { inViewerTimeRange, type TimeRange } from "@everr/ui/lib/time-range";
+import { keepPreviousData } from "@tanstack/react-query";
 import type { AttributeRepositoryLike } from "./repository";
 import type { AttributeSource } from "./schemas";
-
-// The lists below keep their last result in the browser under a key without
-// the time range: the last known list is the best guess for any range, so a
-// dropdown opens with it after a reload or a time range change.
 
 export function attributeKeysOptions(
   repo: AttributeRepositoryLike,
@@ -19,7 +17,9 @@ export function attributeKeysOptions(
       inViewerTimeRange(input.timeRange, [], (timeRange) =>
         repo.attributeKeys({ ...input, timeRange }),
       ),
-    persist: { shared: [opts.domain, "attributeKeys"] },
+    // A time range change shows the previous range's keys until its own arrive.
+    placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 
@@ -47,18 +47,7 @@ export function attributeValuesOptions(
       inViewerTimeRange(input.timeRange, [], (timeRange) =>
         repo.attributeValues({ ...input, timeRange }),
       ),
-    // Keeps the last results while typing, so the list does not collapse and
-    // regrow on every keystroke. Only for the same attribute, and only results
-    // a request returned: a stored list never stands in for a search.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === input.source &&
-      previousQuery.queryKey[4] === input.key &&
-      previousQuery.state.dataUpdateCount > 0
-        ? previous
-        : undefined,
-    // A searched list is a slice of the full one, so it is never stored.
-    persist: input.search
-      ? undefined
-      : { shared: [opts.domain, "attributeValues", input.source, input.key] },
+    // A searched list is a slice of the full one, so it is not kept.
+    persister: input.search ? undefined : persistLocally,
   });
 }
