@@ -1,8 +1,13 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import type { TimeRange } from "@everr/ui/lib/time-range";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  readPersistentLocalCache,
+  seedPersistentLocalCache,
+} from "@everr/ui/testing/persistent-local-cache";
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
 import type { TracesRepositoryLike } from "../../traces/data/repository";
-import { memoryFilterOptionsCache } from "../../testing/filter-options-cache";
 import { unionEnvironmentOptions, unionServiceOptions } from "./explore-filter-options";
 
 const timeRange: TimeRange = { from: "now-1h", to: "now" };
@@ -28,6 +33,12 @@ function tracesRepo(serviceNames: string[], environments: string[]) {
 const noMetrics = { services: async () => [], environments: async () => [] };
 const noProfiles = { listServices: async () => [], attributeValues: async () => [] };
 
+/** The list a dropdown shows once its request returns. */
+async function listed(options: ReturnType<typeof unionServiceOptions>) {
+  const fetched = await new QueryClient().fetchQuery(options);
+  return options.select?.(fetched);
+}
+
 describe("unionServiceOptions", () => {
   it("unions logs + traces services, deduped and sorted", async () => {
     const options = unionServiceOptions(
@@ -37,8 +48,7 @@ describe("unionServiceOptions", () => {
       noMetrics,
       noProfiles,
     );
-    const fetched = await options.queryFn();
-    expect(options.select(fetched)).toEqual(["api", "web", "worker"]);
+    expect(await listed(options)).toEqual(["api", "web", "worker"]);
   });
 
   it("drops empty service names from either source", async () => {
@@ -52,7 +62,7 @@ describe("unionServiceOptions", () => {
       noMetrics,
       noProfiles,
     );
-    expect(options.select(await options.queryFn())).toEqual(["api", "web"]);
+    expect(await listed(options)).toEqual(["api", "web"]);
   });
 
   it("keeps a selected-but-unlisted service visible", async () => {
@@ -66,7 +76,7 @@ describe("unionServiceOptions", () => {
       noMetrics,
       noProfiles,
     );
-    expect(options.select(await options.queryFn())).toEqual(["aged-out", "api", "web"]);
+    expect(await listed(options)).toEqual(["aged-out", "api", "web"]);
   });
 });
 
@@ -84,7 +94,7 @@ describe("with metrics", () => {
       metricsRepo,
       noProfiles,
     );
-    expect(options.select(await options.queryFn())).toEqual(["api", "collector", "web"]);
+    expect(await listed(options)).toEqual(["api", "collector", "web"]);
   });
 
   it("adds environments that only metrics report", async () => {
@@ -95,7 +105,7 @@ describe("with metrics", () => {
       metricsRepo,
       noProfiles,
     );
-    expect(options.select(await options.queryFn())).toEqual(["canary", "production", "staging"]);
+    expect(await listed(options)).toEqual(["canary", "production", "staging"]);
   });
 });
 
@@ -108,7 +118,7 @@ describe("unionEnvironmentOptions", () => {
       noMetrics,
       noProfiles,
     );
-    expect(options.select(await options.queryFn())).toEqual(["dev", "production", "staging"]);
+    expect(await listed(options)).toEqual(["dev", "production", "staging"]);
   });
 });
 
@@ -126,7 +136,7 @@ describe("profiles in the shared options", () => {
       noMetrics,
       profilesRepo,
     );
-    expect(options.select(await options.queryFn())).toEqual(["api", "profiler-only", "web"]);
+    expect(await listed(options)).toEqual(["api", "profiler-only", "web"]);
   });
 
   it("lists an environment that only profiles carry", async () => {
@@ -137,53 +147,62 @@ describe("profiles in the shared options", () => {
       noMetrics,
       profilesRepo,
     );
-    expect(options.select(await options.queryFn())).toEqual(["perf", "prod"]);
+    expect(await listed(options)).toEqual(["perf", "prod"]);
   });
 });
 
 describe("last known options", () => {
+  afterEach(() => {
+    clearPersistentLocalCache();
+  });
+
   const key = ["explore", "union-service-options"];
   const sources = [logsRepo(["web"], []), tracesRepo([], [])] as const;
 
   it("stores a fetched list under a key without the time range", async () => {
-    const cache = memoryFilterOptionsCache();
+    await seedPersistentLocalCache();
     const options = unionServiceOptions(
       ...sources,
       { timeRange, selected: [] },
       noMetrics,
       noProfiles,
-      cache,
     );
-    await options.queryFn();
-    expect(cache.read(key)).toEqual(["web"]);
+
+    await listed(options);
+
+    expect(readPersistentLocalCache(key)).toEqual(["web"]);
   });
 
   it("does not replace the last known list with an empty one", async () => {
-    const cache = memoryFilterOptionsCache([[key, ["api"]]]);
+    await seedPersistentLocalCache([[key, ["api"]]]);
     const options = unionServiceOptions(
       logsRepo([], []),
       tracesRepo([], []),
       { timeRange, selected: [] },
       noMetrics,
       noProfiles,
-      cache,
     );
-    await options.queryFn();
-    expect(cache.read(key)).toEqual(["api"]);
+
+    await listed(options);
+
+    expect(readPersistentLocalCache(key)).toEqual(["api"]);
   });
 
   it("stores environments apart from services", async () => {
-    const cache = memoryFilterOptionsCache();
+    await seedPersistentLocalCache();
     const options = unionEnvironmentOptions(
       logsRepo([], ["production"]),
       tracesRepo([], []),
       { timeRange, selected: [] },
       noMetrics,
       noProfiles,
-      cache,
     );
-    await options.queryFn();
-    expect(cache.read(["explore", "union-environment-options"])).toEqual(["production"]);
-    expect(cache.read(key)).toBeUndefined();
+
+    await listed(options);
+
+    expect(readPersistentLocalCache(["explore", "union-environment-options"])).toEqual([
+      "production",
+    ]);
+    expect(readPersistentLocalCache(key)).toBeUndefined();
   });
 });

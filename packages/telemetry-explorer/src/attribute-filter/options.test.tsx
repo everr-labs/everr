@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
-import { memoryFilterOptionsCache } from "../testing/filter-options-cache";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import {
+  readPersistentLocalCache,
+  seedPersistentLocalCache,
+} from "@everr/ui/testing/persistent-local-cache";
+import {
+  QueryClient,
+  type QueryKey,
+  QueryObserver,
+  type QueryObserverOptions,
+} from "@tanstack/react-query";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { attributeKeysOptions, attributeValuesOptions } from "./options";
 import type { AttributeRepositoryLike } from "./repository";
 
@@ -46,43 +56,65 @@ describe("attribute options", () => {
 });
 
 describe("attribute options last known list", () => {
+  afterEach(() => {
+    clearPersistentLocalCache();
+  });
+
   const withValues = (values: string[]) =>
     ({
       attributeValues: async () => values,
       attributeKeys: async () => [],
     }) as unknown as AttributeRepositoryLike;
   const valuesKey = ["traces", "attributeValues", "span", "http.route"];
+  /** What a dropdown shows when it opens, before any request. */
+  function opensWith<TData, TQueryKey extends QueryKey>(
+    options: QueryObserverOptions<TData, Error, TData, TData, TQueryKey>,
+  ) {
+    return new QueryObserver(new QueryClient(), options).getCurrentResult().data;
+  }
 
   it("stores an unsearched values list without the time range", async () => {
-    const cache = memoryFilterOptionsCache();
-    await attributeValuesOptions(
-      withValues(["/a", "/b"]),
-      { timeRange, source: "span", key: "http.route" },
-      { domain: "traces" },
-      cache,
-    ).queryFn();
-    expect(cache.read(valuesKey)).toEqual(["/a", "/b"]);
+    await seedPersistentLocalCache();
+
+    await new QueryClient().fetchQuery(
+      attributeValuesOptions(
+        withValues(["/a", "/b"]),
+        { timeRange, source: "span", key: "http.route" },
+        { domain: "traces" },
+      ),
+    );
+
+    expect(readPersistentLocalCache(valuesKey)).toEqual(["/a", "/b"]);
+    expect(
+      opensWith(
+        attributeValuesOptions(
+          repo,
+          { timeRange: { from: "now-1d", to: "now" }, source: "span", key: "http.route" },
+          { domain: "traces" },
+        ),
+      ),
+    ).toEqual(["/a", "/b"]);
   });
 
   it("never stores or shows a searched values list", async () => {
-    const cache = memoryFilterOptionsCache([[valuesKey, ["/a", "/b"]]]);
+    await seedPersistentLocalCache([[valuesKey, ["/a", "/b"]]]);
     const options = attributeValuesOptions(
       withValues(["/a"]),
       { timeRange, source: "span", key: "http.route", search: "/a" },
       { domain: "traces" },
-      cache,
     );
-    await options.queryFn();
-    expect(cache.read(valuesKey)).toEqual(["/a", "/b"]);
-    expect(options.placeholderData(undefined, undefined)).toBeUndefined();
+
+    expect(opensWith(options)).toBeUndefined();
+    await new QueryClient().fetchQuery(options);
+    expect(readPersistentLocalCache(valuesKey)).toEqual(["/a", "/b"]);
   });
 
-  it("shows the last known keys until the first fetch returns", () => {
-    const cache = memoryFilterOptionsCache([
+  it("shows the last known keys until the first fetch returns", async () => {
+    await seedPersistentLocalCache([
       [["traces", "attributeKeys"], [{ source: "span", key: "http.route" }]],
     ]);
-    const options = attributeKeysOptions(repo, { timeRange }, { domain: "traces" }, cache);
-    expect(options.placeholderData?.(undefined, undefined)).toEqual([
+
+    expect(opensWith(attributeKeysOptions(repo, { timeRange }, { domain: "traces" }))).toEqual([
       { source: "span", key: "http.route" },
     ]);
   });

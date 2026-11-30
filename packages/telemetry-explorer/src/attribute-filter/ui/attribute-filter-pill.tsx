@@ -12,7 +12,6 @@ import { cn } from "@everr/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useFilterOptionsCache } from "../../filters/data/filter-options-cache";
 import { usePrefetchOnIntent } from "../../filters/ui/use-prefetch-on-intent";
 import { attributeValuesOptions } from "../options";
 import type { AttributeRepositoryLike } from "../repository";
@@ -45,7 +44,6 @@ function PillEditor({
   filter: AttributeFilter;
   onChange: (next: AttributeFilter) => void;
 }) {
-  const cache = useFilterOptionsCache();
   const name = attributeLabel(filter.key);
   const showValues = opTakesValues(filter.op);
 
@@ -69,7 +67,6 @@ function PillEditor({
         search: debouncedSearch || undefined,
       },
       { domain },
-      cache,
     ),
     enabled: showValues,
   });
@@ -183,14 +180,8 @@ export function AttributeFilterPill({
   const name = attributeLabel(filter.key) ?? filter.key;
   const connector = ATTRIBUTE_OP_CONNECTORS[filter.op];
   const summary = opTakesValues(filter.op) ? valueSummary(filter.values) : null;
-  const cache = useFilterOptionsCache();
   const prefetchProps = usePrefetchOnIntent(
-    attributeValuesOptions(
-      repo,
-      { timeRange, source: filter.source, key: filter.key },
-      { domain },
-      cache,
-    ),
+    attributeValuesOptions(repo, { timeRange, source: filter.source, key: filter.key }, { domain }),
     opTakesValues(filter.op),
   );
 

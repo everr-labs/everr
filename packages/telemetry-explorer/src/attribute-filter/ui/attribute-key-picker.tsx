@@ -12,7 +12,6 @@ import type { TimeRange } from "@everr/ui/lib/time-range";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type ComponentProps, useState } from "react";
-import { useFilterOptionsCache } from "../../filters/data/filter-options-cache";
 import { usePrefetchOnIntent } from "../../filters/ui/use-prefetch-on-intent";
 import { attributeKeysOptions } from "../options";
 import type { AttributeRepositoryLike } from "../repository";
@@ -56,8 +55,7 @@ export function AttributeKeyPicker({
   finalFocus?: ComponentProps<typeof PopoverContent>["finalFocus"];
 }) {
   const [open, setOpen] = useState(false);
-  const cache = useFilterOptionsCache();
-  const keysOptions = attributeKeysOptions(repo, { timeRange }, { domain }, cache);
+  const keysOptions = attributeKeysOptions(repo, { timeRange }, { domain });
   const { data: keys = [], isLoading } = useQuery({ ...keysOptions, enabled: open });
   const prefetchProps = usePrefetchOnIntent(keysOptions);
 

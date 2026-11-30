@@ -39,6 +39,7 @@ export const dashboardListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...dashboardsQueryKey, "list", preview ?? ""],
     queryFn: () => listDashboards({ data: { preview } }),
+    persist: true,
   });
 
 /**
