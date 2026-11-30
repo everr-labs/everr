@@ -328,7 +328,7 @@ export async function flushAlertGroup(
       ? notificationEvents.filter((event) => !flushedBefore.has(event.id))
       : [];
   const notification = formatNotification(notificationEvents);
-  await db.transaction(async (tx) => {
+  const committed = await db.transaction(async (tx) => {
     // Re-read under lock: another writer may have moved nextFlushAt while this
     // flush was evaluating suppression, and that schedule must not be lost.
     const [fresh] = await tx
@@ -337,7 +337,7 @@ export async function flushAlertGroup(
       .where(eq(alertNotificationGroups.id, group.id))
       .for("update")
       .limit(1);
-    if (!fresh) return;
+    if (!fresh) return false;
     let created = 0;
     const dedupEventIds = notificationEvents.map((event) => event.id).sort();
     for (const { channel } of notificationEvents.length > 0 ? channels : []) {
@@ -435,7 +435,13 @@ export async function flushAlertGroup(
     // Set inside the transaction, so a rollback leaves no span claiming
     // deliveries that were never committed.
     setAlertSpanAttributes({ deliveries: created });
+    return true;
   });
+  // A group gone by commit time was cascaded by its rule's delete, which
+  // already gave every unflushed member its terminal. The history table keeps
+  // every row it is given, so writing these too would put a second outcome on
+  // those chains.
+  if (!committed) return;
   if (droppedRows.length > 0 || droppedUnannounced.length > 0 || noChannelDrops.length > 0) {
     await recordAlertHistory(
       null,

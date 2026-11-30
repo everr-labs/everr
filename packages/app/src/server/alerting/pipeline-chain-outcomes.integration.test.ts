@@ -17,7 +17,9 @@ import {
 } from "#app/db/schema/index.ts";
 import { deferSuppressedEvent } from "#app/server/alerting/delivery/suppression.ts";
 import { alertTaskList } from "#app/server/alerting/runtime.ts";
+import { deleteRule } from "#app/data/alerting/rules/repository.ts";
 import {
+  asDbExecutor,
   insertChannel,
   insertDirectRule,
   insertSilence,
@@ -210,6 +212,30 @@ describe("alert notification chains each end in exactly one outcome", () => {
     await harness().runDueJobs();
 
     expect(pages()).toHaveLength(1);
+  });
+
+  it("gives a member one terminal when its rule is deleted while the flush runs", async () => {
+    const rule = await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([
+      { service: "checkout", value: 42 },
+      { service: "payments", value: 42 },
+    ]);
+    await harness().runDueJobs(); // both fire and join the group; the flush is not due yet
+    await insertSilence(harness().db);
+
+    // The silenced checkout gives the flush a point after its claim where the
+    // delete lands: the group cascades away, and payments is left with no
+    // channel to go to.
+    deferHook.after = async () => {
+      await deleteRule(TEST_ORG, rule.id, asDbExecutor(harness().db));
+    };
+    harness().advance(10_000);
+    await harness().runDueJobs(); // the flush, then the delete's lifecycle projection
+    expect(deferHook.after).toBeNull(); // the hook ran
+
+    const payments = await eventOf("instance_fired", "payments");
+    expect(pages()).toHaveLength(0);
+    expect(historyFor(payments.id)).toEqual(["notification_suppressed"]);
   });
 
   it("holds an alert under a silence that started on the worker's clock but not yet on the database's", async () => {
