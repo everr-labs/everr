@@ -313,6 +313,51 @@ describe("alert notification chains each end in exactly one outcome", () => {
     expect(await harness().db.select().from(alertNotificationGroupEvents)).toEqual([]);
   });
 
+  it("keeps a paged fire out of a silenced flush while it still fires, and pages its resolve later", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().fireAndFlush();
+    expect(pages()).toHaveLength(1);
+
+    const silence = await insertSilence(harness().db); // matches checkout, resolves too
+    harness().clickhouse.setSignal([
+      { service: "checkout", value: 42 },
+      { service: "payments", value: 42 },
+    ]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // payments joins the group; pacing holds the flush
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const checkout = await eventOf("instance_fired", "checkout");
+    const payments = await eventOf("instance_fired", "payments");
+    expect(pages()).toHaveLength(2);
+    expect(pages()[1]).toContain("payments");
+    // No hold and no suppression: checkout was paged already and still fires.
+    expect(historyFor(checkout.id)).toEqual(["delivery_succeeded"]);
+    expect(historyFor(payments.id)).toEqual(["delivery_succeeded"]);
+    // Its row stays, for the resolve to pair with.
+    expect(
+      await harness()
+        .db.select()
+        .from(alertNotificationGroupEvents)
+        .where(eq(alertNotificationGroupEvents.eventId, checkout.id)),
+    ).toHaveLength(1);
+
+    await expireSilence({ organizationId: TEST_ORG, actor: TEST_ACTOR }, silence.id);
+    harness().clickhouse.setSignal([{ service: "payments", value: 42 }]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // the resolve joins the group; pacing holds the flush
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const resolved = await eventOf("instance_resolved", "checkout");
+    expect(pages()).toHaveLength(3);
+    expect(pages()[2]).toContain("Resolved");
+    expect(historyFor(resolved.id)).toEqual(["delivery_succeeded"]);
+    expect(historyFor(checkout.id)).toEqual(["delivery_succeeded"]);
+  });
+
   it("gives only the unpaged member a no_channels terminal when the rule's channel is gone", async () => {
     await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
     harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
