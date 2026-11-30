@@ -46,10 +46,12 @@ export function attributesList(allowed: readonly AttributeSource[]) {
     });
 }
 
-export interface AttributeKey {
+// A type alias, not an interface: the keys list is kept in the browser, and
+// only an alias is assignable to the JSON type that `persist` asks for.
+export type AttributeKey = {
   source: AttributeSource;
   key: string;
-}
+};
 
 export interface AttributeKeysInput {
   timeRange: TimeRange;

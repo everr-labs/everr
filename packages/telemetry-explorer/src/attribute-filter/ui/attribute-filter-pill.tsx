@@ -12,7 +12,6 @@ import { cn } from "@everr/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useFilterOptionsCache } from "../../filters/data/filter-options-cache";
 import { attributeValuesOptions } from "../options";
 import type { AttributeRepositoryLike } from "../repository";
 import type { AttributeFilter, AttributeOp } from "../schemas";
@@ -44,7 +43,6 @@ function PillEditor({
   filter: AttributeFilter;
   onChange: (next: AttributeFilter) => void;
 }) {
-  const cache = useFilterOptionsCache();
   const name = attributeLabel(filter.key);
   const showValues = opTakesValues(filter.op);
 
@@ -68,7 +66,6 @@ function PillEditor({
         search: debouncedSearch || undefined,
       },
       { domain },
-      cache,
     ),
     enabled: showValues,
   });

@@ -1,11 +1,11 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
-import { memoryFilterOptionsCache } from "../../testing/filter-options-cache";
 import type { TracesRepositoryLike } from "../../traces/data/repository";
-import { FilterOptionsCacheProvider } from "../data/filter-options-cache";
 import { ExploreGlobalFilters } from "./explore-global-filters";
 
 const hourAgo = { from: "now-1h", to: "now" };
@@ -49,32 +49,30 @@ function Filters({
   );
 }
 
-function renderFilters(
-  queryClient: QueryClient,
-  cache: ReturnType<typeof memoryFilterOptionsCache>,
-  props: Parameters<typeof Filters>[0],
-) {
+function renderFilters(queryClient: QueryClient, props: Parameters<typeof Filters>[0]) {
   const tree = (next: Parameters<typeof Filters>[0]) => (
     <QueryClientProvider client={queryClient}>
-      <FilterOptionsCacheProvider value={cache}>
-        <Filters {...next} />
-      </FilterOptionsCacheProvider>
+      <Filters {...next} />
     </QueryClientProvider>
   );
   const view = render(tree(props));
   return { rerender: (next: Parameters<typeof Filters>[0]) => view.rerender(tree(next)) };
 }
 
+afterEach(() => {
+  clearPersistentLocalCache();
+});
+
 describe("ExploreGlobalFilters last known options", () => {
   it("opens with the last known services after a reload, then shows the fresh list", async () => {
-    const cache = memoryFilterOptionsCache([
+    await seedPersistentLocalCache([
       [
         ["explore", "union-service-options"],
         ["checkout", "web"],
       ],
     ]);
     const fresh = deferred<string[]>();
-    renderFilters(new QueryClient(), cache, { services: fresh.promise, timeRange: hourAgo });
+    renderFilters(new QueryClient(), { services: fresh.promise, timeRange: hourAgo });
 
     await userEvent.click(screen.getByRole("combobox", { name: /Service/ }));
 
@@ -88,9 +86,9 @@ describe("ExploreGlobalFilters last known options", () => {
   });
 
   it("keeps the previous list while a new time range loads", async () => {
-    const cache = memoryFilterOptionsCache();
+    await seedPersistentLocalCache();
     const queryClient = new QueryClient();
-    const view = renderFilters(queryClient, cache, {
+    const view = renderFilters(queryClient, {
       services: Promise.resolve(["api"]),
       timeRange: hourAgo,
     });

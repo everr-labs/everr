@@ -1,8 +1,8 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { memoryFilterOptionsCache } from "../../testing/filter-options-cache";
-import { FilterOptionsCacheProvider } from "../../filters/data/filter-options-cache";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AttributeRepositoryLike } from "../repository";
 import type { AttributeFilter } from "../schemas";
 import { AttributeFilterPill } from "./attribute-filter-pill";
@@ -104,35 +104,37 @@ describe("AttributeFilterPill", () => {
   });
 
   describe("with a last known list", () => {
-    const cache = () =>
-      memoryFilterOptionsCache([
+    afterEach(() => {
+      clearPersistentLocalCache();
+    });
+
+    async function renderWithStoredValues(
+      attributeValues: AttributeRepositoryLike["attributeValues"],
+    ) {
+      await seedPersistentLocalCache([
         [
           ["logs", "attributeValues", "resource", "deployment.environment"],
           ["canary", "production"],
         ],
       ]);
-
-    function renderWithCache(attributeValues: AttributeRepositoryLike["attributeValues"]) {
       render(
         <QueryClientProvider client={new QueryClient()}>
-          <FilterOptionsCacheProvider value={cache()}>
-            <AttributeFilterPill
-              repo={{ attributeValues } as unknown as AttributeRepositoryLike}
-              domain="logs"
-              timeRange={timeRange}
-              filter={baseFilter}
-              defaultOpen
-              onChange={vi.fn()}
-              onRemove={vi.fn()}
-            />
-          </FilterOptionsCacheProvider>
+          <AttributeFilterPill
+            repo={{ attributeValues } as unknown as AttributeRepositoryLike}
+            domain="logs"
+            timeRange={timeRange}
+            filter={baseFilter}
+            defaultOpen
+            onChange={vi.fn()}
+            onRemove={vi.fn()}
+          />
         </QueryClientProvider>,
       );
     }
 
     it("lists the stored values before the request returns, then the fresh ones", async () => {
       let settle!: (values: string[]) => void;
-      renderWithCache(
+      await renderWithStoredValues(
         () =>
           new Promise((resolve) => {
             settle = resolve;
@@ -148,7 +150,7 @@ describe("AttributeFilterPill", () => {
     });
 
     it("does not list the stored values in place of a search", async () => {
-      renderWithCache(() => new Promise(() => {}));
+      await renderWithStoredValues(() => new Promise(() => {}));
       fireEvent.change(screen.getByPlaceholderText("Search values..."), {
         target: { value: "stag" },
       });
