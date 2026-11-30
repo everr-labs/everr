@@ -25,6 +25,18 @@ export function uuidv7Time(id: string): Date {
   return new Date(Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16));
 }
 
+const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * The earliest creation time among `ids`, or null when there is none to read:
+ * no ids, or any one that is not a v7 (a v4 or a derived v8 carries no time,
+ * and guessing one would put a lower bound where it is wrong).
+ */
+export function earliestUuidv7Time(ids: readonly string[]): Date | null {
+  if (ids.length === 0 || !ids.every((id) => UUIDV7_RE.test(id))) return null;
+  return new Date(Math.min(...ids.map((id) => uuidv7Time(id).getTime())));
+}
+
 /**
  * A UUID derived from `seed` rather than from time or randomness. Version 8
  * marks it as custom-derived, so a reader cannot mistake it for a v7 whose

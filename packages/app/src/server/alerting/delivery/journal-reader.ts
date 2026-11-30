@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, notExists, sql } from "drizzle-orm";
+import { earliestUuidv7Time } from "#app/data/alerting/history/ids.ts";
 import { type DbExecutor, db } from "#app/db/client.ts";
 import {
   alertDefinitions,
@@ -96,6 +97,12 @@ export async function unannouncedFireEpisodes(
   episodeIds: string[],
 ): Promise<Set<string>> {
   if (episodeIds.length === 0) return new Set();
+  // An episode id is its opening event's id, a v7 minted from the instant
+  // stored as that event's `occurred_at`, and a fire comes at or after the
+  // opening. So nothing older than the earliest id can be one of these fires,
+  // and the bound keeps the scan off the rule's whole 90 days. Without a time
+  // to read, no bound.
+  const since = earliestUuidv7Time(episodeIds);
   const rows = await db
     .select({ episodeId: alertEvents.episodeId })
     .from(alertEvents)
@@ -106,6 +113,7 @@ export async function unannouncedFireEpisodes(
         eq(alertEvents.kind, "notifying"),
         eq(alertEvents.eventType, "instance_fired"),
         inArray(alertEvents.episodeId, episodeIds),
+        ...(since ? [gte(alertEvents.occurredAt, since)] : []),
         notExists(
           db
             .select({ one: sql`1` })
