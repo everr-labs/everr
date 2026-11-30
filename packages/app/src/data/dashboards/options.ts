@@ -47,13 +47,15 @@ export const dashboardListOptions = (preview?: string) =>
  * re-grades the built-in list from the same window. Readiness moves when
  * ingestion starts or stops, which is minutes-scale, and the probe scans every
  * signal table, so it stays fresh for five minutes rather than one. It reads
- * telemetry, so a refresh re-grades the list too.
+ * telemetry, so a refresh re-grades the list too. The last grading is kept in
+ * the browser, so a reload shows it at once instead of an ungraded list.
  */
 export const telemetryCapabilitiesOptions = (from: string, to: string) =>
   dataQueryOptions({
     queryKey: [...dashboardsQueryKey, "capabilities", from, to],
     queryFn: () => getTelemetryCapabilities({ data: toViewerTimeRange({ from, to }) }),
     staleTime: 5 * 60_000,
+    persist: true,
   });
 
 export const panelQueryOptions = (

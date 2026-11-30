@@ -45,12 +45,9 @@ it("takes persist only where a stored result is safe to show", () => {
   appQueryOptions({ queryKey: ["list", "1h"], queryFn: list, persist: { shared: ["list"] } });
   appQueryOptions({ queryKey: ["list"], queryFn: list, refetchInterval: 1000 });
 
-  dataQueryOptions({
-    queryKey: ["logs"],
-    queryFn: list,
-    // @ts-expect-error -- telemetry data is never kept: dataQueryOptions has no persist
-    persist: true,
-  });
+  dataQueryOptions({ queryKey: ["signals"], queryFn: list, persist: true });
+  // @ts-expect-error -- a polled query is a live value, not one to remember
+  dataQueryOptions({ queryKey: ["logs"], queryFn: list, persist: true, refetchInterval: 1000 });
   // @ts-expect-error -- a polled query is a live value, not one to remember
   appQueryOptions({ queryKey: ["list"], queryFn: list, persist: true, refetchInterval: 1000 });
   // @ts-expect-error -- persist owns the initial data
