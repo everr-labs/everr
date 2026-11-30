@@ -132,15 +132,22 @@ export async function deferSuppressedEvent(
     // As a later statement, a release landing between the two re-dispatches
     // the event, whose insert collides with this row and does nothing, and the
     // delete then leaves a processed event in no group.
+    //
+    // A membership already gone means the flush no longer owns the chain: a
+    // rule delete cascaded the group and gave this unflushed member its own
+    // terminal, without touching the stamp this flush read. Deferring anyway
+    // would add a second terminal row.
     if (opts.groupId) {
-      await tx
+      const removed = await tx
         .delete(alertNotificationGroupEvents)
         .where(
           and(
             eq(alertNotificationGroupEvents.groupId, opts.groupId),
             eq(alertNotificationGroupEvents.eventId, event.id),
           ),
-        );
+        )
+        .returning({ eventId: alertNotificationGroupEvents.eventId });
+      if (removed.length === 0) return "lost";
     }
     const stamped = await tx
       .update(alertEvents)

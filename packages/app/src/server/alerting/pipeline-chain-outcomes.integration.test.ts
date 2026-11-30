@@ -238,6 +238,26 @@ describe("alert notification chains each end in exactly one outcome", () => {
     expect(historyFor(payments.id)).toEqual(["notification_suppressed"]);
   });
 
+  it("gives a silenced member one terminal when its rule is deleted before the flush defers it", async () => {
+    const rule = await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().runDueJobs(); // fires and joins the group; the flush is not due yet
+    await insertSilence(harness().db);
+
+    // After the flush claimed checkout and matched the silence, before its
+    // defer: the delete cascades the group and ends the chain itself.
+    deferHook.before = async () => {
+      await deleteRule(TEST_ORG, rule.id, asDbExecutor(harness().db));
+    };
+    harness().advance(10_000);
+    await harness().runDueJobs(); // the flush, then the delete's lifecycle projection
+    expect(deferHook.before).toBeNull(); // the hook ran
+
+    const checkout = await eventOf("instance_fired", "checkout");
+    expect(pages()).toHaveLength(0);
+    expect(historyFor(checkout.id)).toEqual(["notification_suppressed"]);
+  });
+
   it("holds an alert under a silence that started on the worker's clock but not yet on the database's", async () => {
     // The harness keeps both clocks on one instant, so the skew is passed in:
     // the caller matched the silence at `workerNow`, 6s ahead of Postgres.
