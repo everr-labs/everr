@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { deterministicDeliveryEventId, uuidv7, uuidv7Time } from "./ids";
+import { deterministicDeliveryEventId, earliestUuidv7Time, uuidv7, uuidv7Time } from "./ids";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -20,6 +20,31 @@ describe("uuidv7", () => {
   it("mints distinct ids for the same millisecond", () => {
     const at = new Date();
     expect(uuidv7(at)).not.toBe(uuidv7(at));
+  });
+});
+
+describe("earliestUuidv7Time", () => {
+  const early = new Date("2026-08-09T12:00:00.000Z");
+  const late = new Date("2026-08-10T12:00:00.000Z");
+
+  it("reads the smallest time among the ids", () => {
+    expect(earliestUuidv7Time([uuidv7(late), uuidv7(early), uuidv7(late)])).toEqual(early);
+  });
+
+  it("has no time to read from no ids", () => {
+    expect(earliestUuidv7Time([])).toBeNull();
+  });
+
+  it("gives no bound when any id is not a v7", () => {
+    const v4 = "5b3c1f0e-8a2d-4c6b-9e1f-0a1b2c3d4e5f";
+    const v8 = deterministicDeliveryEventId({
+      notificationEventId: uuidv7(),
+      dedupKey: "k",
+      outcome: "succeeded",
+    });
+    expect(earliestUuidv7Time([uuidv7(late), v4])).toBeNull();
+    expect(earliestUuidv7Time([uuidv7(late), v8])).toBeNull();
+    expect(earliestUuidv7Time([uuidv7(late), "not-a-uuid"])).toBeNull();
   });
 });
 

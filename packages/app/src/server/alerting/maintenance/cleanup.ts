@@ -18,6 +18,7 @@ const CLEANUP_BATCH_SIZE = 1_000;
 const CLEANUP_BUDGET_MS = 5 * 60 * 1_000;
 
 type AlertingCleanupCounts = {
+  staleMemberships: number;
   alertEvaluations: number;
   events: number;
   deliveries: number;
@@ -43,6 +44,7 @@ export async function cleanupAlertingHistory(options?: {
   const idleGroupCutoff = new Date(now.getTime() - IDLE_GROUP_RETENTION_DAYS * DAY_MS);
   const instanceCutoff = new Date(now.getTime() - INSTANCE_RETENTION_DAYS * DAY_MS);
   const totals: AlertingCleanupCounts = {
+    staleMemberships: 0,
     alertEvaluations: 0,
     events: 0,
     deliveries: 0,
@@ -53,6 +55,43 @@ export async function cleanupAlertingHistory(options?: {
 
   for (;;) {
     const counts = await db.transaction(async (tx) => {
+      // First, so the event and idle-group deletes below, which refuse a row
+      // that still has a membership, are freed in the same run.
+      //
+      // A paged fire's row stays in its group for the resolve to pair with. A
+      // resolve that ends before it joins a group (silenced or sent nowhere
+      // at process time) never prunes it, and a flush that reads the fire as
+      // firing can write it back after the instance resolved. Once its
+      // instance is no longer firing the row is dead: the fire already ended
+      // its chain in a delivery, a flush would drop it with no terminal
+      // (`memberVerdict`), and a later resolve asks the journal, which shows
+      // that delivery. Unflushed rows stay: their flush owes a terminal.
+      // Nothing is written to the history.
+      const staleMemberships = await tx.execute(sql`
+        WITH doomed AS (
+          SELECT membership.ctid
+          FROM alert_notification_group_events AS membership
+          INNER JOIN alert_events AS event
+            ON event.organization_id = membership.organization_id
+           AND event.id = membership.event_id
+          WHERE membership.flushed_at IS NOT NULL
+            AND event.event_type = 'instance_fired'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM alert_instances AS instance
+              WHERE instance.organization_id = event.organization_id
+                AND instance.alert_definition_id = event.source_definition_id
+                AND instance.fingerprint = event.instance_fingerprint
+                AND instance.status = 'firing'
+            )
+          ORDER BY membership.flushed_at, membership.group_id, membership.event_id
+          LIMIT ${batchSize}
+          FOR UPDATE OF membership SKIP LOCKED
+        )
+        DELETE FROM alert_notification_group_events AS target
+        USING doomed
+        WHERE target.ctid = doomed.ctid
+      `);
       const alertEvaluations = await tx.execute(sql`
         WITH doomed AS (
           SELECT ctid
@@ -175,6 +214,7 @@ export async function cleanupAlertingHistory(options?: {
       `);
 
       return {
+        staleMemberships: staleMemberships.rowCount ?? 0,
         alertEvaluations: alertEvaluations.rowCount ?? 0,
         events: events.rowCount ?? 0,
         deliveries: deliveries.rowCount ?? 0,

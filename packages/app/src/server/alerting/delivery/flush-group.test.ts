@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
         new Set(events.map((event) => `${event.sourceDefinitionId}:${event.instanceFingerprint}`)),
       ),
   ),
+  unannouncedEpisodes: vi.fn(() => Promise.resolve(new Set<string>())),
   recordHistory: vi.fn(() => Promise.resolve()),
   addWorkerJob: vi.fn(() => Promise.resolve(undefined)),
   transactionCalls: 0,
@@ -112,6 +113,7 @@ vi.mock("#app/db/client.ts", () => {
 
 vi.mock("./journal-reader", () => ({
   deliverableGroupMemberQuery: mocks.memberQuery,
+  unannouncedFireEpisodes: mocks.unannouncedEpisodes,
 }));
 
 vi.mock("#app/server/worker/jobs.ts", () => ({

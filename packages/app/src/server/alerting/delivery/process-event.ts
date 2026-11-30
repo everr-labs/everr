@@ -3,6 +3,7 @@ import {
   AlertEventTaskPayloadSchema,
   enqueueFlushGroup,
 } from "#app/data/alerting/delivery/tasks.ts";
+import { loadActiveSilences } from "#app/data/alerting/silences/repository.ts";
 import { db } from "#app/db/client.ts";
 import {
   alertEvents,
@@ -13,7 +14,7 @@ import { journalTerminalRow, recordAlertHistory } from "../history/clickhouse";
 import { setAlertSpanAttributes } from "../telemetry";
 import { nextGroupFlushAt } from "./grouping";
 import { claimDeliverableEvent } from "./journal-reader";
-import { deferSuppressedEvent, eventStillFiring, silenceForEvent } from "./suppression";
+import { deferSuppressedEvent, eventStillFiring, matchSilence } from "./suppression";
 import { dispatchTargetForEvent } from "./targeting";
 
 export async function processAlertEvent(rawPayload: unknown): Promise<void> {
@@ -48,9 +49,16 @@ export async function processAlertEvent(rawPayload: unknown): Promise<void> {
     await endChainWithTerminal(event, now, "no_longer_firing");
     return;
   }
-  const silence = await silenceForEvent(event, now);
+  // A silence the defer finds already lifted drops out of the list and the
+  // event is weighed against the rest, so each pass shrinks it and the loop
+  // ends.
+  const silences = await loadActiveSilences(event.organizationId, now);
+  let silence = matchSilence(event, silences, now);
+  while (silence && (await deferSuppressedEvent(event, silence, now)) === "lifted") {
+    silences.splice(silences.indexOf(silence), 1);
+    silence = matchSilence(event, silences, now);
+  }
   if (silence) {
-    await deferSuppressedEvent(event, silence, now);
     setAlertSpanAttributes({ outcome: "silenced" });
     return;
   }

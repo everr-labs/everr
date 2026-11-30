@@ -32,7 +32,7 @@ import {
   memberVerdict,
   nextGroupFlushState,
 } from "./grouping";
-import { deliverableGroupMemberQuery } from "./journal-reader";
+import { deliverableGroupMemberQuery, unannouncedFireEpisodes } from "./journal-reader";
 import { deferSuppressedEvent, loadFiringInstanceKeys, matchSilence } from "./suppression";
 import { alertDeliveryHash } from "./targeting";
 
@@ -160,7 +160,6 @@ export async function flushAlertGroup(
   // Only these memberships are this flush's to remove. Anything added while
   // suppression is evaluated below belongs to the next flush.
   const claimedEventIds = new Set(rows.map(({ event }) => event.id));
-  const members: GroupMember<(typeof rows)[number]["event"]>[] = [];
   // A member whose rule was paused or deleted, or whose instance has stopped
   // firing, must not notify. Its membership stays in the claimed set, so the
   // committing delete below removes it; a member that never made a
@@ -172,6 +171,7 @@ export async function flushAlertGroup(
     reason: NonNullable<ReturnType<typeof memberVerdict>["terminal"]>;
   }[] = [];
   const candidateRows: typeof rows = [];
+  const keptRows: typeof rows = [];
   const firingKeys = await loadFiringInstanceKeys(
     group.organizationId,
     rows.filter(({ event }) => event.eventType !== "instance_resolved").map(({ event }) => event),
@@ -204,30 +204,92 @@ export async function flushAlertGroup(
     candidateRows.length > 0 ? await loadActiveSilences(group.organizationId, now) : [];
   for (const row of candidateRows) {
     const { event, flushedAt } = row;
-    const silence = matchSilence(event, silences, now);
+    let silence = matchSilence(event, silences, now);
+    // Already announced: deferring would write a terminal (or a second page
+    // later) for an alert someone was paged about, so it owes none and stays
+    // out of this notification. Its row stays only while the instance still
+    // fires with no resolve in this batch: the row is what a later flush
+    // pairs the resolve with. Otherwise nothing will ever claim it again, and
+    // a row left behind blocks retention and idle-group cleanup.
+    if (silence && flushedAt !== null) {
+      const key = instanceKey(event);
+      if (
+        event.eventType !== "instance_resolved" &&
+        firingKeys.has(key) &&
+        !resolvedKeys.has(key)
+      ) {
+        claimedEventIds.delete(event.id);
+      }
+      continue;
+    }
+    // A silence the defer finds already lifted drops out of the list and the
+    // member is weighed against the rest, so each pass shrinks it and the
+    // loop ends.
+    while (
+      silence &&
+      (await deferSuppressedEvent(event, silence, now, { groupId: group.id })) === "lifted"
+    ) {
+      silences.splice(silences.indexOf(silence), 1);
+      silence = matchSilence(event, silences, now);
+    }
     if (silence) {
-      await deferSuppressedEvent(event, silence, now);
-      // Drop the membership now and disown the id. Deferral reschedules
-      // processing, which re-adds the membership, and this loop can outlast
-      // that. Still owning the id would make the commit below delete that
-      // fresh row.
-      await db
-        .delete(alertNotificationGroupEvents)
-        .where(
-          and(
-            eq(alertNotificationGroupEvents.groupId, group.id),
-            eq(alertNotificationGroupEvents.eventId, event.id),
-          ),
-        );
+      // Disown the id: deferral reschedules processing, which re-adds the
+      // membership, and this loop can outlast that. Still owning the id would
+      // make the commit below delete that fresh row.
       claimedEventIds.delete(event.id);
       continue;
     }
     if (event.silenceId) {
       await db.update(alertEvents).set({ silenceId: null }).where(eq(alertEvents.id, event.id));
     }
-    members.push({ event, flushedAt });
+    keptRows.push(row);
   }
-  const { active, notify: notificationEvents, droppedUnannounced } = groupNotificationPlan(members);
+  // A fire is let through for its resolve in the batch. When a silence took
+  // that resolve, nothing supersedes the fire any more, and a lone unflushed
+  // fire would page "Firing" for an instance that is no longer firing. So it
+  // is judged again without the resolve. Its row stays claimed either way.
+  const keptResolveKeys = new Set(
+    keptRows
+      .filter(({ event }) => event.eventType === "instance_resolved")
+      .map(({ event }) => instanceKey(event)),
+  );
+  const members: GroupMember<(typeof rows)[number]["event"]>[] = [];
+  for (const row of keptRows) {
+    const key = instanceKey(row.event);
+    if (
+      row.event.eventType !== "instance_resolved" &&
+      resolvedKeys.has(key) &&
+      !keptResolveKeys.has(key)
+    ) {
+      const verdict = memberVerdict({
+        ruleActive: row.ruleActive,
+        eventType: row.event.eventType,
+        flushedAt: row.flushedAt,
+        instanceFiring: firingKeys.has(key),
+        resolveInBatch: false,
+      });
+      if (!verdict.deliverable) {
+        if (verdict.terminal) droppedRows.push({ row, reason: verdict.terminal });
+        continue;
+      }
+    }
+    members.push({ event: row.event, flushedAt: row.flushedAt });
+  }
+  const claimedResolves = rows.flatMap(({ event }) =>
+    event.eventType === "instance_resolved" && event.episodeId ? [event] : [],
+  );
+  const {
+    active,
+    notify: notificationEvents,
+    droppedUnannounced,
+  } = groupNotificationPlan(
+    members,
+    await unannouncedFireEpisodes(
+      group.organizationId,
+      claimedResolves.map((event) => event.sourceDefinitionId),
+      claimedResolves.flatMap((event) => (event.episodeId ? [event.episodeId] : [])),
+    ),
+  );
   // A direct group's channels resolve by name at flush time: the rule's spec
   // is the truth for what it declared, and only the names that exist as
   // channels right now deliver. A name with no channel simply drops out, the
@@ -254,14 +316,19 @@ export async function flushAlertGroup(
           .orderBy(asc(alertChannels.name))
       : [];
   // A notification-worthy set with nowhere to send it: the flush below still
-  // marks these members flushed, so without a
-  // terminal here their chains would read as delivered with no record of why
-  // nothing went out. Guarded on repo-level channel requirements today, but
-  // the invariant ("chains end in an outcome") must hold regardless.
+  // takes these members out of the group, so without a terminal here their
+  // chains would read as delivered with no record of why nothing went out.
+  // Guarded on repo-level channel requirements today, but the invariant
+  // ("chains end in an outcome") must hold regardless.
+  const flushedBefore = new Set(
+    members.filter((member) => member.flushedAt !== null).map(({ event }) => event.id),
+  );
   const noChannelDrops =
-    channels.length === 0 && notificationEvents.length > 0 ? notificationEvents : [];
+    channels.length === 0 && notificationEvents.length > 0
+      ? notificationEvents.filter((event) => !flushedBefore.has(event.id))
+      : [];
   const notification = formatNotification(notificationEvents);
-  await db.transaction(async (tx) => {
+  const committed = await db.transaction(async (tx) => {
     // Re-read under lock: another writer may have moved nextFlushAt while this
     // flush was evaluating suppression, and that schedule must not be lost.
     const [fresh] = await tx
@@ -270,7 +337,7 @@ export async function flushAlertGroup(
       .where(eq(alertNotificationGroups.id, group.id))
       .for("update")
       .limit(1);
-    if (!fresh) return;
+    if (!fresh) return false;
     let created = 0;
     const dedupEventIds = notificationEvents.map((event) => event.id).sort();
     for (const { channel } of notificationEvents.length > 0 ? channels : []) {
@@ -323,11 +390,16 @@ export async function flushAlertGroup(
           ),
         );
     }
-    if (active.length > 0) {
-      // `active` is always a subset of what was notified, so every row
-      // reinserted here has been through this flush.
+    // `active` is a subset of what was notified, so every row reinserted here
+    // has been through this flush. A fire dropped for lack of a channel was
+    // marked flushed but never paged, so it does not stay: kept as flushed,
+    // its resolve would read as following a page and announce a recovery
+    // nobody heard about.
+    const noChannelDropIds = new Set(noChannelDrops.map((event) => event.id));
+    const remaining = active.filter((event) => !noChannelDropIds.has(event.id));
+    if (remaining.length > 0) {
       await tx.insert(alertNotificationGroupEvents).values(
-        active.map((event) => ({
+        remaining.map((event) => ({
           organizationId: group.organizationId,
           groupId: group.id,
           eventId: event.id,
@@ -363,7 +435,13 @@ export async function flushAlertGroup(
     // Set inside the transaction, so a rollback leaves no span claiming
     // deliveries that were never committed.
     setAlertSpanAttributes({ deliveries: created });
+    return true;
   });
+  // A group gone by commit time was cascaded by its rule's delete, which
+  // already gave every unflushed member its terminal. The history table keeps
+  // every row it is given, so writing these too would put a second outcome on
+  // those chains.
+  if (!committed) return;
   if (droppedRows.length > 0 || droppedUnannounced.length > 0 || noChannelDrops.length > 0) {
     await recordAlertHistory(
       null,
@@ -373,8 +451,8 @@ export async function flushAlertGroup(
         // was firing, so the resolve does not notify either. Its chain still
         // needs a terminal, or it reads as forever in flight.
         ...droppedUnannounced.map((event) => journalTerminalRow(event)),
-        // A rule or tier with no channels attached: nothing was sent, but
-        // the flush still marked these flushed.
+        // A rule or tier with no channels attached: nothing was sent, and
+        // these are not kept as announced.
         ...noChannelDrops.map((event) => journalTerminalRow(event, { reason: "no_channels" })),
       ],
       { convergesOnRetry: true },

@@ -1,4 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, notExists, sql } from "drizzle-orm";
+import { earliestUuidv7Time } from "#app/data/alerting/history/ids.ts";
 import { type DbExecutor, db } from "#app/db/client.ts";
 import {
   alertDefinitions,
@@ -78,6 +79,61 @@ export function deliverableGroupMemberQuery(executor: DbExecutor, groupId: strin
       .orderBy(asc(sql`${alertNotificationGroupEvents.flushedAt} IS NOT NULL`), asc(alertEvents.id))
       .limit(cap)
   );
+}
+
+const EPISODE_CLOCK_SLACK_MS = 60 * 60 * 1_000;
+
+/**
+ * Which of `episodeIds` opened with a fire that no delivery carries. A fire
+ * can end with no page at all (`no_longer_firing`), and its resolve must not
+ * announce a recovery nobody was told to expect. A fire with no row left (aged
+ * out by retention) counts as announced, so it is absent from the result.
+ *
+ * `sourceDefinitionIds` is the rules those episodes belong to, a fire and its
+ * resolve sharing one. No index leads with `episode_id`, and this is what
+ * lets the query ride `alert_events_org_definition_kind_idx`.
+ */
+export async function unannouncedFireEpisodes(
+  organizationId: string,
+  sourceDefinitionIds: string[],
+  episodeIds: string[],
+): Promise<Set<string>> {
+  if (episodeIds.length === 0) return new Set();
+  // An episode id is its opening event's id, a v7 minted from the instant
+  // stored as that event's `occurred_at`, and a fire comes at or after the
+  // opening. So nothing much older than the earliest id can be one of these
+  // fires, and the bound keeps the scan off the rule's whole 90 days. The
+  // opening and the fire can come from evaluations on two workers whose
+  // clocks disagree, so the bound gives an hour of slack: a fire the bound
+  // skips is absent from the result, reads as announced, and its recovery
+  // pages for an alert that never paged. Without a time to read, no bound.
+  const earliest = earliestUuidv7Time(episodeIds);
+  const since = earliest && new Date(earliest.getTime() - EPISODE_CLOCK_SLACK_MS);
+  const rows = await db
+    .select({ episodeId: alertEvents.episodeId })
+    .from(alertEvents)
+    .where(
+      and(
+        eq(alertEvents.organizationId, organizationId),
+        inArray(alertEvents.sourceDefinitionId, [...new Set(sourceDefinitionIds)]),
+        eq(alertEvents.kind, "notifying"),
+        eq(alertEvents.eventType, "instance_fired"),
+        inArray(alertEvents.episodeId, episodeIds),
+        ...(since ? [gte(alertEvents.occurredAt, since)] : []),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(alertDeliveryEvents)
+            .where(
+              and(
+                eq(alertDeliveryEvents.organizationId, alertEvents.organizationId),
+                eq(alertDeliveryEvents.eventId, alertEvents.id),
+              ),
+            ),
+        ),
+      ),
+    );
+  return new Set(rows.flatMap((row) => (row.episodeId ? [row.episodeId] : [])));
 }
 
 /**

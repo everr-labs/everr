@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   stampWheres: [] as unknown[],
   enqueued: [] as unknown[],
   history: [] as unknown[][],
+  // What the locked re-read of the silence returns; empty when it lifted.
+  lockedSilence: [] as unknown[],
+  txWrites: 0,
 }));
 
 vi.mock("#app/db/client.ts", () => {
@@ -23,9 +26,19 @@ vi.mock("#app/db/client.ts", () => {
     return selectResult();
   };
   const tx = {
+    select: () => ({
+      from: () => ({ where: () => ({ for: () => Promise.resolve(mocks.lockedSilence) }) }),
+    }),
+    delete: () => ({
+      where: () => {
+        mocks.txWrites += 1;
+        return Promise.resolve();
+      },
+    }),
     update: () => ({
       set: () => ({
         where: (condition: unknown) => {
+          mocks.txWrites += 1;
           mocks.stampWheres.push(condition);
           return { returning: () => Promise.resolve(mocks.stampReturn) };
         },
@@ -74,6 +87,8 @@ beforeEach(() => {
   mocks.stampWheres = [];
   mocks.enqueued = [];
   mocks.history = [];
+  mocks.txWrites = 0;
+  mocks.lockedSilence = [{ endsAt: new Date("2026-08-10T11:00:00Z") }];
 });
 
 describe("deferSuppressedEvent", () => {
@@ -81,7 +96,7 @@ describe("deferSuppressedEvent", () => {
   const silence = {
     id: "5cbb1c68-5cc9-4444-8000-000000000001",
     endsAt: new Date("2026-08-10T11:00:00Z"),
-  } as unknown as NonNullable<Parameters<typeof deferSuppressedEvent>[1]>;
+  } as unknown as Parameters<typeof deferSuppressedEvent>[1];
   const event = {
     id: "019c3aba-29f8-7d6e-9e55-301cf47fa80d",
     eventType: "instance_fired",
@@ -136,5 +151,43 @@ describe("deferSuppressedEvent", () => {
     const stamp = new PgDialect().sqlToQuery(mocks.stampWheres[0] as SQL);
     expect(stamp.sql).toContain('"processed_at" = ');
     expect(stamp.params).toContain(dispatchStamp.toISOString());
+  });
+
+  // The cancel committed between loading the silence and this transaction:
+  // the locked re-read finds nothing, so no hold, stamp or job is written and
+  // the caller is told to weigh the event against the other silences.
+  it("writes nothing and reports the silence lifted when the locked re-read finds none", async () => {
+    mocks.selectRows = [[{ id: "inst-1" }]];
+    mocks.stampReturn = [{ id: event.id }];
+    mocks.lockedSilence = [];
+
+    expect(await deferSuppressedEvent(event, silence, now)).toBe("lifted");
+
+    expect(mocks.txWrites).toBe(0);
+    expect(mocks.enqueued).toEqual([]);
+    expect(mocks.history).toEqual([]);
+  });
+
+  it("lifts a resolve's silence too, rather than suppressing it", async () => {
+    mocks.lockedSilence = [];
+
+    const resolve = { ...event, eventType: "instance_resolved" as const };
+    expect(await deferSuppressedEvent(resolve, silence, now)).toBe("lifted");
+
+    expect(mocks.txWrites).toBe(0);
+    expect(mocks.history).toEqual([]);
+  });
+
+  it("wakes at the locked row's end, not at the copy loaded earlier", async () => {
+    const lockedEnd = new Date("2026-08-10T10:05:00Z");
+    mocks.selectRows = [[{ id: "inst-1" }]];
+    mocks.stampReturn = [{ id: event.id }];
+    mocks.lockedSilence = [{ endsAt: lockedEnd }];
+
+    await deferSuppressedEvent(event, silence, now);
+
+    expect(mocks.enqueued).toEqual([
+      { eventId: event.id, keySuffix: lockedEnd.toISOString(), runAt: lockedEnd },
+    ]);
   });
 });

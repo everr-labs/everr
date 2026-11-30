@@ -6,6 +6,7 @@ import {
   alertEvaluations,
   alertEvents,
   alertInstances,
+  alertNotificationGroupEvents,
   alertNotificationGroups,
   alertSilences,
 } from "#app/db/schema/index.ts";
@@ -201,6 +202,61 @@ describe("the alerting pipeline's retention", () => {
     await cleanupAlertingHistory({ now: new Date() });
 
     expect(await rowCounts()).toMatchObject({ groups: 1, events: 1 });
+  });
+
+  describe("a fire's membership that nothing will claim again", () => {
+    const memberships = () => harness().db.select().from(alertNotificationGroupEvents);
+
+    it("removes the row of a paged fire whose resolve a silence took before it joined the group", async () => {
+      await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+      harness().clickhouse.setSignal(BREACHING);
+      await harness().fireAndFlush();
+      expect(harness().fetchCalls()).toHaveLength(1);
+      expect(await memberships()).toHaveLength(1);
+
+      // The group is idle and the resolve is suppressed at process time, so no
+      // flush is queued to prune the fire's row.
+      await insertSilence(harness().db); // matches service=checkout, resolves too
+      harness().clickhouse.setSignal([]);
+      harness().advance(60_000);
+      await harness().runDueJobs();
+      harness().advance(DAY_MS);
+      await harness().runDueJobs();
+      expect(await memberships()).toHaveLength(1);
+
+      const historyBefore = harness().clickhouse.historyRows().length;
+      const counts = await cleanupAlertingHistory({ now: new Date() });
+
+      expect(counts.staleMemberships).toBe(1);
+      expect(await memberships()).toEqual([]);
+      expect(harness().clickhouse.historyRows()).toHaveLength(historyBefore);
+      expect(harness().fetchCalls()).toHaveLength(1);
+    });
+
+    it("keeps the row of a fire that has not been flushed, whatever its instance does", async () => {
+      await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+      harness().clickhouse.setSignal(BREACHING);
+      await harness().runDueJobs(); // the fire joins the group; the flush is not due
+      await harness().db.update(alertInstances).set({ status: "inactive" });
+
+      const counts = await cleanupAlertingHistory({ now: new Date() });
+
+      // The flush still owes this fire a terminal.
+      expect(counts.staleMemberships).toBe(0);
+      expect(await memberships()).toHaveLength(1);
+    });
+
+    it("keeps the row of a paged fire whose instance is still firing", async () => {
+      await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+      harness().clickhouse.setSignal(BREACHING);
+      await harness().fireAndFlush();
+
+      const counts = await cleanupAlertingHistory({ now: new Date() });
+
+      // A later flush pairs its resolve with this row.
+      expect(counts.staleMemberships).toBe(0);
+      expect(await memberships()).toHaveLength(1);
+    });
   });
 
   it("stops on its time budget, and a later run drains a backlog wider than one batch, reporting every row it took", async () => {
