@@ -514,7 +514,7 @@ func TestTheExporterWritesExactlyTheColumnsOfTheMigratedLandingTables(t *testing
 	g := openGateway(t)
 
 	tables := chdbexporter.LandingTables()
-	require.Len(t, tables, 8)
+	require.Len(t, tables, 9)
 	for _, table := range tables {
 		t.Run(table.Name, func(t *testing.T) {
 			var migrated []string
@@ -626,7 +626,7 @@ func TestRecordingSegmentsAreStoredInTheRecordingsTableAndNotInLogs(t *testing.T
 		argMinIf(trigger, segment_index, clip_id != '') AS opened_trigger,
 		argMinIf(truncated, segment_index, clip_id != '') AS opened_truncated
 		FROM recordings WHERE Timestamp > now() - INTERVAL 1 HOUR
-		GROUP BY stream_id, recordings.clip_start_ms ORDER BY stream_id, recordings.clip_start_ms DESC`)
+		GROUP BY stream_id, recordings.clip_start_ms ORDER BY stream_id, recordings.clip_start_ms`)
 	require.Len(t, clips, 3)
 	require.Equal(t, "stream-1", clips[0]["stream_id"])
 	require.Equal(t, "1700000000000", clips[0]["clip_start_ms"])
@@ -634,8 +634,8 @@ func TestRecordingSegmentsAreStoredInTheRecordingsTableAndNotInLogs(t *testing.T
 	require.Equal(t, "clip-1", clips[0]["opened_id"])
 	require.Equal(t, "error", clips[0]["opened_trigger"])
 	require.Equal(t, true, clips[0]["opened_truncated"])
-	require.Equal(t, "0", clips[1]["clip_start_ms"], "a start past the DateTime64 range stores the epoch")
-	require.Equal(t, "0", clips[1]["clip_end"], "an end that is not a number stores the epoch")
+	require.Equal(t, "9000000000000000000", clips[1]["clip_start_ms"], "a start past any date is stored as sent")
+	require.Equal(t, "0", clips[1]["clip_end"], "an end that is not a number stores 0")
 	require.Equal(t, "", clips[1]["opened_id"])
 
 	g.waitRows(t, "SELECT Body FROM logs WHERE Body = 'ordinary log'", 1)

@@ -6,7 +6,7 @@ Browser recording Segments sent to the local OTLP endpoint land in the `recordin
 
 - `rec-route` a Segment (log event `everr.browser.recording.segment`) is stored in `recordings`, every other log in `logs`.
 - `rec-columns` `segment_end_ms`, `clip_start_ms`, `clip_id`, `trigger`, `truncated` read the `everr.recording.*` attributes.
-- `rec-fallback` missing, text, negative, `9e18`, and nested values store `''`, `0`, `false`, or the epoch.
+- `rec-fallback` missing, text, negative, and nested values store `''`, `0`, or `false`. A `9e18` time is stored as sent.
 - `rec-clips` the Clip listing groups a Stream's Segments by `clip_start_ms`.
 - `rec-pruning` a `Timestamp` filter reads the hour of the sort key.
 - `rec-zone` a machine time zone other than UTC does not hide rows near a day or hour boundary.
@@ -40,7 +40,7 @@ Preconditions:
 
   The response is `{"partialSuccess":{}}`.
 - **Route.** `$V cli-until rec-route "$M" -- local query "SELECT stream_id, count() AS n FROM recordings WHERE stream_id = '$M' GROUP BY stream_id" --format ndjson` prints `"n":5`. `SELECT count() AS n FROM logs WHERE EventName = 'everr.browser.recording.segment'` prints `{"n":0}`.
-- **Columns and fallbacks.** `$V cli rec-columns -- local query "SELECT segment_index, segment_end_ms AS segment_end_ms, clip_start_ms AS clip_start_ms, clip_id, trigger, truncated FROM recordings WHERE stream_id = '$M' ORDER BY Timestamp, segment_index" --format ndjson`. The Segment with the text end and the `9e18` start has `segment_end_ms` and `clip_start_ms` `0`.
+- **Columns and fallbacks.** `$V cli rec-columns -- local query "SELECT segment_index, segment_end_ms, clip_start_ms, clip_id, trigger, truncated FROM recordings WHERE stream_id = '$M' ORDER BY Timestamp, segment_index" --format ndjson`. The Segment with the text end and the `9e18` start has `segment_end_ms` `0` and `clip_start_ms` `9000000000000000000`.
 - **Clips.** `$V cli rec-clips -- local query "SELECT stream_id, clip_start_ms, max(segment_end_ms) AS clip_end, argMinIf(clip_id, segment_index, clip_id != '') AS opened_id, argMinIf(trigger, segment_index, clip_id != '') AS opened_trigger FROM recordings WHERE stream_id = '$M' GROUP BY stream_id, clip_start_ms" --format ndjson`. One row per `clip_start_ms`.
 - **Pruning.** `$V cli rec-explain -- local query "EXPLAIN indexes = 1 SELECT count() FROM recordings WHERE Timestamp >= now() - INTERVAL 1 HOUR AND Timestamp <= now()" --format table`. The `PrimaryKey` block lists `toStartOfHour(Timestamp, 'UTC')`.
 - **Zone.** Launch with `TZ=Asia/Kolkata $V launch`, then `$V cli rec-zone -- local query "SELECT serverTimezone() AS machine, timezone() AS session" --format ndjson` prints `"machine":"Asia/Kolkata","session":"UTC"`. Post Segments 0.1 s either side of 2026-11-20 00:00:00 UTC and of 18:30:00 UTC, stop and start the instance (`$V cli stop -- local stop`, then `TZ=Asia/Kolkata $V cli start -- local start --detach --no-open`), and filter with `Timestamp >= toDateTime64('2026-11-19 23:59:59', 9, 'UTC') AND Timestamp < toDateTime64('2026-11-20 00:00:01', 9, 'UTC')`: both rows come back.
