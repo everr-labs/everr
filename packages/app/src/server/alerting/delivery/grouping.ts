@@ -43,9 +43,10 @@ interface GroupNotificationPlan<E> {
   /**
    * A resolve whose fire never reached a notification, because this
    * instance's only fire-type member in the batch was never flushed, or
-   * because the batch has no fire for it and the journal shows none went
-   * out. It is excluded from `notify`, since announcing a recovery nobody
-   * heard about is worse than silence. The chain still needs a terminal, or
+   * because the journal shows no delivery carried its fire. A flushed fire
+   * does not count as heard: a flush with no channel marks it flushed and
+   * pages nothing. It is excluded from `notify`, since announcing a recovery
+   * nobody heard about is worse than silence. The chain still needs a terminal, or
    * it reads as forever in flight.
    */
   droppedUnannounced: E[];
@@ -68,12 +69,12 @@ export function groupNotificationPlan<E extends GroupedEvent>(
     (a, b) => a.event.occurredAt.getTime() - b.event.occurredAt.getTime(),
   );
   const latestByInstance = new Map<string, E>();
-  // Whether this instance's fire-type members in this batch ever reached a
-  // notification. Tracked from fire-type members only. A lone resolve with no
-  // fire in the batch is a reconsidered deferral, not a flap, unless the
-  // journal says its fire never went out (`unannouncedEpisodes`): that fire
-  // ended without a page, so the earlier flush it would have ridden never
-  // happened.
+  // Whether this instance's fire-type members in this batch were ever taken
+  // into a flush. Tracked from fire-type members only. A lone resolve with no
+  // fire in the batch is a reconsidered deferral, not a flap. Either way the
+  // journal has the last word (`unannouncedEpisodes`): a fire flushed with no
+  // channel, or one that ended without a page, was never announced, so the
+  // resolve has no page to follow.
   const fireMemberSeen = new Map<string, boolean>();
   for (const { event, flushedAt } of sorted) {
     const key = instanceKey(event);
@@ -96,9 +97,8 @@ export function groupNotificationPlan<E extends GroupedEvent>(
     const fireSeen = fireMemberSeen.get(key);
     const flap =
       event.eventType === "instance_resolved" &&
-      (fireSeen === undefined
-        ? event.episodeId !== null && unannouncedEpisodes.has(event.episodeId)
-        : !fireSeen);
+      (fireSeen === false ||
+        (event.episodeId !== null && unannouncedEpisodes.has(event.episodeId)));
     (flap ? droppedUnannounced : notify).push(event);
   }
   // A notification needs news. When every member left was already flushed,

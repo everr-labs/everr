@@ -262,10 +262,10 @@ export async function flushAlertGroup(
           .orderBy(asc(alertChannels.name))
       : [];
   // A notification-worthy set with nowhere to send it: the flush below still
-  // marks these members flushed, so without a
-  // terminal here their chains would read as delivered with no record of why
-  // nothing went out. Guarded on repo-level channel requirements today, but
-  // the invariant ("chains end in an outcome") must hold regardless.
+  // takes these members out of the group, so without a terminal here their
+  // chains would read as delivered with no record of why nothing went out.
+  // Guarded on repo-level channel requirements today, but the invariant
+  // ("chains end in an outcome") must hold regardless.
   const flushedBefore = new Set(
     members.filter((member) => member.flushedAt !== null).map(({ event }) => event.id),
   );
@@ -336,11 +336,16 @@ export async function flushAlertGroup(
           ),
         );
     }
-    if (active.length > 0) {
-      // `active` is always a subset of what was notified, so every row
-      // reinserted here has been through this flush.
+    // `active` is a subset of what was notified, so every row reinserted here
+    // has been through this flush. A fire dropped for lack of a channel was
+    // marked flushed but never paged, so it does not stay: kept as flushed,
+    // its resolve would read as following a page and announce a recovery
+    // nobody heard about.
+    const noChannelDropIds = new Set(noChannelDrops.map((event) => event.id));
+    const remaining = active.filter((event) => !noChannelDropIds.has(event.id));
+    if (remaining.length > 0) {
       await tx.insert(alertNotificationGroupEvents).values(
-        active.map((event) => ({
+        remaining.map((event) => ({
           organizationId: group.organizationId,
           groupId: group.id,
           eventId: event.id,
@@ -386,8 +391,8 @@ export async function flushAlertGroup(
         // was firing, so the resolve does not notify either. Its chain still
         // needs a terminal, or it reads as forever in flight.
         ...droppedUnannounced.map((event) => journalTerminalRow(event)),
-        // A rule or tier with no channels attached: nothing was sent, but
-        // the flush still marked these flushed.
+        // A rule or tier with no channels attached: nothing was sent, and
+        // these are not kept as announced.
         ...noChannelDrops.map((event) => journalTerminalRow(event, { reason: "no_channels" })),
       ],
       { convergesOnRetry: true },

@@ -220,7 +220,9 @@ describe("groupNotificationPlan", () => {
     expect(plan.notify).toHaveLength(1);
   });
 
-  it("trusts a flushed fire in the batch over the journal's unannounced episodes", () => {
+  it("drops a resolve whose flushed fire the journal shows no delivery carried", () => {
+    // A flush with no channel marks the fire flushed and pages nothing, so
+    // the flushed mark alone does not say anyone was told.
     const plan = planOf(
       [
         member({
@@ -237,7 +239,8 @@ describe("groupNotificationPlan", () => {
       ],
       ["episode-1"],
     );
-    expect(plan.notify.map((event) => event.eventType)).toEqual(["instance_resolved"]);
+    expect(plan.notify).toEqual([]);
+    expect(plan.droppedUnannounced.map((event) => event.eventType)).toEqual(["instance_resolved"]);
   });
 
   it("does not treat a lone deferred resolve as a flap", () => {
@@ -245,13 +248,17 @@ describe("groupNotificationPlan", () => {
     // fire went out through an earlier, separate flush whose membership row
     // is already gone. This is the deferred-silence case the module doc
     // above describes, not a flap.
-    const plan = planOf([
-      member({
-        eventType: "instance_resolved",
-        occurredAt: "2026-08-06T09:50:00Z",
-        flushedAt: null,
-      }),
-    ]);
+    const plan = planOf(
+      [
+        member({
+          eventType: "instance_resolved",
+          occurredAt: "2026-08-06T09:50:00Z",
+          flushedAt: null,
+          episodeId: "episode-1",
+        }),
+      ],
+      ["episode-2"],
+    );
     expect(plan.notify).toHaveLength(1);
     expect(plan.droppedUnannounced).toEqual([]);
   });
