@@ -59,15 +59,15 @@ function renderFilters(queryClient: QueryClient, props: Parameters<typeof Filter
   return { rerender: (next: Parameters<typeof Filters>[0]) => view.rerender(tree(next)) };
 }
 
-afterEach(() => {
-  clearPersistentLocalCache();
+afterEach(async () => {
+  await clearPersistentLocalCache();
 });
 
 describe("ExploreGlobalFilters last known options", () => {
   it("opens with the last known services after a reload, then shows the fresh list", async () => {
     await seedPersistentLocalCache([
       [
-        ["explore", "union-service-options"],
+        ["explore", "union-service-options", hourAgo],
         ["checkout", "web"],
       ],
     ]);

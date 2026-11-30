@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions } from "@everr/ui/lib/query-options";
 import type { QueryClient } from "@tanstack/react-query";
 import { findPage } from "./pages";
@@ -15,7 +16,7 @@ export const runbookListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...runbooksQueryKey, "list", preview ?? ""],
     queryFn: () => listRunbooks({ data: { preview } }),
-    persist: true,
+    persister: persistLocally,
   });
 
 /** From the cached document, else the cached list row (which has no page titles). */

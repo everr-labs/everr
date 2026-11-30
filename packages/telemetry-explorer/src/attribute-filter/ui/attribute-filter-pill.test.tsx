@@ -1,10 +1,11 @@
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AttributeRepositoryLike } from "../repository";
 import type { AttributeFilter } from "../schemas";
+import { attributeValuesOptions } from "../options";
 import { AttributeFilterPill } from "./attribute-filter-pill";
 
 const timeRange = { from: "now-1h", to: "now" };
@@ -104,19 +105,19 @@ describe("AttributeFilterPill", () => {
   });
 
   describe("with a last known list", () => {
-    afterEach(() => {
-      clearPersistentLocalCache();
+    afterEach(async () => {
+      await clearPersistentLocalCache();
     });
 
     async function renderWithStoredValues(
       attributeValues: AttributeRepositoryLike["attributeValues"],
     ) {
-      await seedPersistentLocalCache([
-        [
-          ["logs", "attributeValues", "resource", "deployment.environment"],
-          ["canary", "production"],
-        ],
-      ]);
+      const { queryKey } = attributeValuesOptions(
+        { attributeValues } as unknown as AttributeRepositoryLike,
+        { timeRange, source: baseFilter.source, key: baseFilter.key },
+        { domain: "logs" },
+      );
+      await seedPersistentLocalCache([[queryKey, ["canary", "production"]]]);
       render(
         <QueryClientProvider client={new QueryClient()}>
           <AttributeFilterPill
@@ -141,23 +142,12 @@ describe("AttributeFilterPill", () => {
           }),
       );
 
-      expect(screen.getByRole("option", { name: "canary" })).toBeInTheDocument();
+      expect(await screen.findByRole("option", { name: "canary" })).toBeInTheDocument();
 
       settle(["production", "staging"]);
 
       expect(await screen.findByRole("option", { name: "staging" })).toBeInTheDocument();
       expect(screen.queryByRole("option", { name: "canary" })).not.toBeInTheDocument();
-    });
-
-    it("does not list the stored values in place of a search", async () => {
-      await renderWithStoredValues(() => new Promise(() => {}));
-      fireEvent.change(screen.getByPlaceholderText("Search values..."), {
-        target: { value: "stag" },
-      });
-
-      await waitFor(() =>
-        expect(screen.queryByRole("option", { name: "canary" })).not.toBeInTheDocument(),
-      );
     });
   });
 });

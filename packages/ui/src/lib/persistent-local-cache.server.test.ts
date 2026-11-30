@@ -1,28 +1,26 @@
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vite-plus/test";
-import { clearPersistentLocalCache, scopePersistentLocalCache } from "./persistent-local-cache";
-import { appQueryOptions } from "./query-options";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+import { expect, it, vi } from "vite-plus/test";
+import {
+  clearPersistentLocalCache,
+  persistLocally,
+  scopePersistentLocalCache,
+} from "./persistent-local-cache";
 
 it("ignores a scope set on the server, where every request shares the module", async () => {
   expect(typeof window).toBe("undefined");
   scopePersistentLocalCache({ build: "build-1", userId: "user-1", organizationId: "org-a" });
-  // A storage to watch: with a scope, the fetch below would read and write it.
-  const localStorage = { getItem: vi.fn(() => null), setItem: vi.fn() };
-  vi.stubGlobal("window", { localStorage });
+  const queryFn = vi.fn(() => ["api"]);
 
-  const list = await new QueryClient().fetchQuery(
-    appQueryOptions({ queryKey: ["dashboards", "list"], queryFn: () => ["api"], persist: true }),
-  );
+  const list = await new QueryClient().fetchQuery({
+    queryKey: ["dashboards", "list"],
+    queryFn,
+    persister: persistLocally,
+  });
 
   expect(list).toEqual(["api"]);
-  expect(localStorage.getItem).not.toHaveBeenCalled();
-  expect(localStorage.setItem).not.toHaveBeenCalled();
+  expect(queryFn).toHaveBeenCalledTimes(1);
 });
 
-it("clears nothing, and does not throw, without a window", () => {
-  expect(() => clearPersistentLocalCache()).not.toThrow();
+it("clears nothing, and does not throw, without a window", async () => {
+  await expect(clearPersistentLocalCache()).resolves.toBeUndefined();
 });

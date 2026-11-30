@@ -1,4 +1,5 @@
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -18,24 +19,12 @@ import { alertRuleOptionsOptions } from "./alerting/triage/options";
 import { dashboardListOptions } from "./dashboards/options";
 import { runbookListOptions } from "./runbooks/options";
 
-function browser() {
-  const items = new Map<string, string>();
-  vi.stubGlobal("window", {
-    localStorage: {
-      get length() {
-        return items.size;
-      },
-      key: (index: number) => Array.from(items.keys())[index] ?? null,
-      getItem: (key: string) => items.get(key) ?? null,
-      setItem: (key: string, value: string) => void items.set(key, value),
-      removeItem: (key: string) => void items.delete(key),
-    },
-  });
-}
+/** A browser: the module checks for a window, and IndexedDB comes from fake-indexeddb. */
+const browser = () => vi.stubGlobal("window", {});
 
-afterEach(() => {
+afterEach(async () => {
   expectOrganization(undefined);
-  clearPersistentLocalCache();
+  await clearPersistentLocalCache();
   vi.unstubAllGlobals();
 });
 
@@ -45,15 +34,33 @@ const runbooks: Visit = (queryClient) => queryClient.ensureQueryData(runbookList
 const alertRules: Visit = (queryClient) => queryClient.ensureQueryData(alertRuleOptionsOptions());
 
 it.each([
-  { list: "dashboards list", read: server.listDashboards, visit: dashboards },
-  { list: "runbooks list", read: server.listRunbooks, visit: runbooks },
-  { list: "alert rules", read: server.getAlertRuleOptions, visit: alertRules },
+  {
+    list: "dashboards list",
+    read: server.listDashboards,
+    visit: dashboards,
+    key: dashboardListOptions().queryKey,
+  },
+  {
+    list: "runbooks list",
+    read: server.listRunbooks,
+    visit: runbooks,
+    key: runbookListOptions().queryKey,
+  },
+  {
+    list: "alert rules",
+    read: server.getAlertRuleOptions,
+    visit: alertRules,
+    key: alertRuleOptionsOptions().queryKey,
+  },
 ])("gives the next visit the $list of the last one, without a request", async (adopter) => {
   browser();
   expectOrganization({ organizationId: "org-a", userId: "user-1" });
   const rows = [{ project: "default", slug: "checkout" }];
   adopter.read.mockResolvedValueOnce(rows);
   await adopter.visit(new QueryClient());
+  await vi.waitFor(async () =>
+    expect(await readActivePersistentLocalCache(adopter.key)).toEqual(rows),
+  );
   adopter.read.mockRejectedValue(new Error("the next visit waited for the server"));
 
   const nextVisit = await adopter.visit(new QueryClient());

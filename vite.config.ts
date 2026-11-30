@@ -137,16 +137,6 @@ export default defineConfig({
                 "Use dataQueryOptions for the data the page shows (telemetry, CI, alerts) or appQueryOptions for app state, from @everr/ui/lib/query-options. The infinite forms are dataInfiniteQueryOptions and appInfiniteQueryOptions.",
             },
           ],
-          // A query keeps its last result in the browser only through
-          // `persist`, so the rules that keep it safe hold for every query.
-          patterns: [
-            {
-              group: ["**/persistent-local-cache", "**/persistent-local-cache.ts"],
-              importNames: ["lastKnownParts"],
-              message:
-                "Set persist on appQueryOptions, from @everr/ui/lib/query-options. Only that module compiles it.",
-            },
-          ],
         },
       ],
       "import/default": "off",
