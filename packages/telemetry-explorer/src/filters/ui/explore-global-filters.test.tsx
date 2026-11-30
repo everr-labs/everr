@@ -158,14 +158,19 @@ describe("ExploreGlobalFilters prefetch on intent", () => {
     expect(filterOptions).toHaveBeenCalledTimes(1);
   });
 
-  it("does not request the services on hover when a fresh list is stored", async () => {
+  it("refreshes a stored list of services on hover, so the dropdown opens with the current one", async () => {
     const { filterOptions, repos } = countingRepos();
     await seedPersistentLocalCache([[["explore", "union-service-options", hourAgo], ["web"]]]);
     renderPlain(repos);
+    const trigger = screen.getByRole("combobox", { name: /Service/ });
 
-    await userEvent.hover(screen.getByRole("combobox", { name: /Service/ }));
+    await userEvent.hover(trigger);
+    await vi.waitFor(() => expect(filterOptions).toHaveBeenCalledTimes(1));
+    await userEvent.click(trigger);
 
-    expect(filterOptions).not.toHaveBeenCalled();
+    expect(await screen.findByText("checkout")).toBeTruthy();
+    expect(screen.queryByText("web")).toBeNull();
+    expect(filterOptions).toHaveBeenCalledTimes(1);
   });
 
   it("does not request the services on hover when the list is already loaded", async () => {

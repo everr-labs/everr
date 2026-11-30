@@ -10,8 +10,8 @@ import {
  * trigger or it takes focus, but only when the dropdown would open with
  * nothing to show. Pass the options the dropdown opens with: a list in the
  * query cache or a placeholder counts as something to show, and then the
- * dropdown fetches on open instead. With a persister, the prefetch reads the
- * stored list first and requests a fresh one only if it is stale.
+ * dropdown fetches on open instead. With a persister, the prefetch shows the
+ * stored list first, then requests the current one.
  */
 export function usePrefetchOnIntent<TQueryFnData, TData, TQueryKey extends QueryKey>(
   options: UseQueryOptions<TQueryFnData, Error, TData, TQueryKey>,
