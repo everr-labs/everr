@@ -13,6 +13,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@everr/ui/components/sidebar";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import {
   ChevronsUpDown,
@@ -150,6 +151,7 @@ export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuPr
                   fetchOptions: {
                     onSuccess: () => {
                       clearFilterOptionsCache();
+                      clearPersistentLocalCache();
                       window.location.href = "/";
                     },
                   },
