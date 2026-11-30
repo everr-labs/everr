@@ -81,6 +81,8 @@ export function deliverableGroupMemberQuery(executor: DbExecutor, groupId: strin
   );
 }
 
+const EPISODE_CLOCK_SLACK_MS = 60 * 60 * 1_000;
+
 /**
  * Which of `episodeIds` opened with a fire that no delivery carries. A fire
  * can end with no page at all (`no_longer_firing`), and its resolve must not
@@ -99,10 +101,14 @@ export async function unannouncedFireEpisodes(
   if (episodeIds.length === 0) return new Set();
   // An episode id is its opening event's id, a v7 minted from the instant
   // stored as that event's `occurred_at`, and a fire comes at or after the
-  // opening. So nothing older than the earliest id can be one of these fires,
-  // and the bound keeps the scan off the rule's whole 90 days. Without a time
-  // to read, no bound.
-  const since = earliestUuidv7Time(episodeIds);
+  // opening. So nothing much older than the earliest id can be one of these
+  // fires, and the bound keeps the scan off the rule's whole 90 days. The
+  // opening and the fire can come from evaluations on two workers whose
+  // clocks disagree, so the bound gives an hour of slack: a missed fire would
+  // read as unannounced and drop its recovery page. Without a time to read,
+  // no bound.
+  const earliest = earliestUuidv7Time(episodeIds);
+  const since = earliest && new Date(earliest.getTime() - EPISODE_CLOCK_SLACK_MS);
   const rows = await db
     .select({ episodeId: alertEvents.episodeId })
     .from(alertEvents)
