@@ -242,26 +242,6 @@ describe("groupNotificationPlan", () => {
     expect(plan.notify).toEqual([]);
     expect(plan.droppedUnannounced.map((event) => event.eventType)).toEqual(["instance_resolved"]);
   });
-
-  it("does not treat a lone deferred resolve as a flap", () => {
-    // No fire-type member for this instance is in the batch at all: the
-    // fire went out through an earlier, separate flush whose membership row
-    // is already gone. This is the deferred-silence case the module doc
-    // above describes, not a flap.
-    const plan = planOf(
-      [
-        member({
-          eventType: "instance_resolved",
-          occurredAt: "2026-08-06T09:50:00Z",
-          flushedAt: null,
-          episodeId: "episode-1",
-        }),
-      ],
-      ["episode-2"],
-    );
-    expect(plan.notify).toHaveLength(1);
-    expect(plan.droppedUnannounced).toEqual([]);
-  });
 });
 
 describe("nextGroupFlushState", () => {

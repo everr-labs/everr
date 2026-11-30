@@ -54,13 +54,13 @@ export async function processAlertEvent(rawPayload: unknown): Promise<void> {
   // ends.
   const silences = await loadActiveSilences(event.organizationId, now);
   let silence = matchSilence(event, silences, now);
-  while (silence) {
-    if ((await deferSuppressedEvent(event, silence, now)) !== "lifted") {
-      setAlertSpanAttributes({ outcome: "silenced" });
-      return;
-    }
+  while (silence && (await deferSuppressedEvent(event, silence, now)) === "lifted") {
     silences.splice(silences.indexOf(silence), 1);
     silence = matchSilence(event, silences, now);
+  }
+  if (silence) {
+    setAlertSpanAttributes({ outcome: "silenced" });
+    return;
   }
   if (event.silenceId) {
     await db.update(alertEvents).set({ silenceId: null }).where(eq(alertEvents.id, event.id));

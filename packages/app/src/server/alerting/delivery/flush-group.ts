@@ -205,41 +205,40 @@ export async function flushAlertGroup(
   for (const row of candidateRows) {
     const { event, flushedAt } = row;
     let silence = matchSilence(event, silences, now);
-    let silenced = false;
+    // Already announced: deferring would write a terminal (or a second page
+    // later) for an alert someone was paged about, so it owes none and stays
+    // out of this notification. Its row stays only while the instance still
+    // fires with no resolve in this batch: the row is what a later flush
+    // pairs the resolve with. Otherwise nothing will ever claim it again, and
+    // a row left behind blocks retention and idle-group cleanup.
+    if (silence && flushedAt !== null) {
+      const key = instanceKey(event);
+      if (
+        event.eventType !== "instance_resolved" &&
+        firingKeys.has(key) &&
+        !resolvedKeys.has(key)
+      ) {
+        claimedEventIds.delete(event.id);
+      }
+      continue;
+    }
     // A silence the defer finds already lifted drops out of the list and the
     // member is weighed against the rest, so each pass shrinks it and the
     // loop ends.
-    while (silence && !silenced) {
-      // Already announced: deferring would write a terminal (or a second page
-      // later) for an alert someone was paged about, so it owes none and stays
-      // out of this notification. Its row stays only while the instance still
-      // fires with no resolve in this batch: the row is what a later flush
-      // pairs the resolve with. Otherwise nothing will ever claim it again, and
-      // a row left behind blocks retention and idle-group cleanup.
-      if (flushedAt !== null) {
-        const key = instanceKey(event);
-        if (
-          event.eventType !== "instance_resolved" &&
-          firingKeys.has(key) &&
-          !resolvedKeys.has(key)
-        ) {
-          claimedEventIds.delete(event.id);
-        }
-        silenced = true;
-        continue;
-      }
-      // Disown the id: deferral reschedules processing, which re-adds the
-      // membership, and this loop can outlast that. Still owning the id would
-      // make the commit below delete that fresh row.
-      if ((await deferSuppressedEvent(event, silence, now, { groupId: group.id })) !== "lifted") {
-        claimedEventIds.delete(event.id);
-        silenced = true;
-        continue;
-      }
+    while (
+      silence &&
+      (await deferSuppressedEvent(event, silence, now, { groupId: group.id })) === "lifted"
+    ) {
       silences.splice(silences.indexOf(silence), 1);
       silence = matchSilence(event, silences, now);
     }
-    if (silenced) continue;
+    if (silence) {
+      // Disown the id: deferral reschedules processing, which re-adds the
+      // membership, and this loop can outlast that. Still owning the id would
+      // make the commit below delete that fresh row.
+      claimedEventIds.delete(event.id);
+      continue;
+    }
     if (event.silenceId) {
       await db.update(alertEvents).set({ silenceId: null }).where(eq(alertEvents.id, event.id));
     }
