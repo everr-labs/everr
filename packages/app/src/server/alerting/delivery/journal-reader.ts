@@ -104,9 +104,9 @@ export async function unannouncedFireEpisodes(
   // opening. So nothing much older than the earliest id can be one of these
   // fires, and the bound keeps the scan off the rule's whole 90 days. The
   // opening and the fire can come from evaluations on two workers whose
-  // clocks disagree, so the bound gives an hour of slack: a missed fire would
-  // read as unannounced and drop its recovery page. Without a time to read,
-  // no bound.
+  // clocks disagree, so the bound gives an hour of slack: a fire the bound
+  // skips is absent from the result, reads as announced, and its recovery
+  // pages for an alert that never paged. Without a time to read, no bound.
   const earliest = earliestUuidv7Time(episodeIds);
   const since = earliest && new Date(earliest.getTime() - EPISODE_CLOCK_SLACK_MS);
   const rows = await db
