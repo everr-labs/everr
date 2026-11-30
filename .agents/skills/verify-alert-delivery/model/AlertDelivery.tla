@@ -28,10 +28,7 @@ CONSTANTS
                 \* FALSE: org default destination (group survives a delete)
     MaxT,       \* last clock tick explored
     W,          \* ALERTING_DEFAULT_GROUP_WAIT_SECS, in ticks
-    IV,         \* ALERTING_DEFAULT_GROUP_INTERVAL_SECS, in ticks
-    Fixes       \* proposed fixes for the open findings, switched on by name.
-                \* {} is the code as it is. Each name changes only the line
-                \* it marks; see "Findings" in ../SKILL.md.
+    IV          \* ALERTING_DEFAULT_GROUP_INTERVAL_SECS, in ticks
 
 IDLE == 1000            \* IDLE_GROUP_FLUSH_AT (year 9999)
 NONE == 1001            \* lastFlushedAt IS NULL
@@ -71,7 +68,7 @@ vars == <<rule, inst, created, stamp, seq, silence, gexists, gnext, glast, mem,
 FlIdle == [pc |-> "idle", rows |-> {}, flushed |-> {}, ruleActive |-> "active",
            rstamp |-> [e \in Ev |-> 0], cands |-> {}, drop |-> {}, todo |-> {},
            cur |-> Fire(CHOOSE i \in Inst : TRUE), retry |-> FALSE, members |-> {},
-           channels |-> TRUE]
+           channels |-> TRUE, unannounced |-> {}]
 
 Init ==
     /\ rule = "active"
@@ -348,12 +345,14 @@ FlushChecksFiring ==
 \* loadActiveSilences once, matchSilence per candidate.
 FlushChecksSilences ==
     /\ fl.pc = "silence"
-    /\ LET \* FIX skipFlushedInSilence: an already-announced member is not held.
-           holdable == IF "skipFlushedInSilence" \in Fixes THEN fl.cands \ fl.flushed
-                       ELSE fl.cands
-           held == IF silence = "active" THEN {e \in holdable : e[1] \in SIL} ELSE {}
+    /\ LET silenced == IF silence = "active" THEN {e \in fl.cands : e[1] \in SIL} ELSE {}
+           \* Already announced: not held and not listed. Dropping it from the
+           \* claimed rows leaves its membership row as it is.
+           kept == silenced \cap fl.flushed
+           held == silenced \ kept
        IN fl' = [fl EXCEPT !.pc = IF held = {} THEN "channels" ELSE "deferRead",
-                           !.todo = held, !.members = fl.cands \ held]
+                           !.todo = held, !.rows = fl.rows \ kept,
+                           !.members = fl.cands \ silenced]
     /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
 
 \* deferSuppressedEvent from the flush, first read: shouldRetry.
@@ -364,8 +363,9 @@ FlushDeferReads ==
                           !.retry = e[2] = "fire" /\ inst[e[1]] = "firing"]
     /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
 
-\* The defer transaction, guarded on processed_at = the dispatch stamp the
-\* claim read. Then the hold or terminal row.
+\* The defer transaction: the membership delete, then the stamp guarded on
+\* processed_at = the dispatch stamp the claim read. Then the hold or terminal
+\* row, and `claimedEventIds.delete(event.id)`.
 FlushDeferCommits ==
     LET e == fl.cur IN
     /\ fl.pc = "deferTx"
@@ -378,30 +378,22 @@ FlushDeferCommits ==
                      /\ term' = [term EXCEPT ![e] = TRUE]
                      /\ UNCHANGED q
          ELSE UNCHANGED <<q, stamp, seq, term>>
-    /\ IF "deleteInDeferTx" \in Fixes
-         \* FIX: the membership delete joins the defer transaction.
-         THEN /\ mem' = [mem EXCEPT ![e] = "none"]
-              /\ fl' = [fl EXCEPT !.todo = @ \ {e}, !.rows = @ \ {e},
-                         !.pc = IF fl.todo \ {e} = {} THEN "channels" ELSE "deferRead"]
-         ELSE /\ fl' = [fl EXCEPT !.pc = "deferDelete"]
-              /\ UNCHANGED mem
-    /\ UNCHANGED <<rule, inst, created, silence, gexists, gnext, glast, fq,
-                   now, pc, retry, delivered, superseded, repeatPage, lateResolve>>
-
-\* The membership delete right after the defer, outside any transaction, and
-\* `claimedEventIds.delete(event.id)`.
-FlushDropsDeferredMembership ==
-    LET e == fl.cur IN
-    /\ fl.pc = "deferDelete"
     /\ mem' = [mem EXCEPT ![e] = "none"]
     /\ fl' = [fl EXCEPT !.todo = @ \ {e}, !.rows = @ \ {e},
                         !.pc = IF fl.todo \ {e} = {} THEN "channels" ELSE "deferRead"]
-    /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, fq, term>> /\ FUnchanged
+    /\ UNCHANGED <<rule, inst, created, silence, gexists, gnext, glast, fq,
+                   now, pc, retry, delivered, superseded, repeatPage, lateResolve>>
 
-\* directRuleChannels (reads the definition) or the default tier's channels.
+\* The reads before the commit: directRuleChannels (the definition) or the
+\* default tier's channels, and the journal query for episodes whose fire
+\* exists with no delivery link. Only this group's flushes deliver this
+\* rule's fires, and they run one at a time, so the second read cannot go
+\* stale before the commit.
 FlushReadsChannels ==
     /\ fl.pc = "channels"
-    /\ fl' = [fl EXCEPT !.pc = "commit", !.channels = IF DIRECT THEN rule # "deleted" ELSE TRUE]
+    /\ fl' = [fl EXCEPT !.pc = "commit",
+                        !.channels = IF DIRECT THEN rule # "deleted" ELSE TRUE,
+                        !.unannounced = {i \in Inst : created[Fire(i)] /\ ~delivered[Fire(i)]}]
     /\ UNCHANGED <<stamp, seq, gexists, gnext, glast, mem, fq, term>> /\ FUnchanged
 
 \* groupNotificationPlan over `members`, with flushedAt from the claim.
@@ -411,13 +403,17 @@ PlanAnnounced(M, F) ==
     IF \E e \in M : e \notin F
       THEN {Latest(M, i) : i \in {e[1] : e \in M}}
       ELSE PlanActive(M)
-IsFlap(M, F, e) ==
-    IF "resolveNeedsAnnouncedFire" \in Fixes
-      \* FIX: a resolve is unannounced unless its fire went out in a delivery.
-      THEN e[2] = "resolve" /\ ~delivered[Fire(e[1])]
-      ELSE e[2] = "resolve" /\ Fire(e[1]) \in M /\ Fire(e[1]) \notin F
-PlanNotify(M, F) == {e \in PlanAnnounced(M, F) : ~IsFlap(M, F, e)}
-PlanDroppedUnannounced(M, F) == {e \in PlanAnnounced(M, F) : IsFlap(M, F, e)}
+\* A resolve is a flap when its fire is in the batch and was never flushed,
+\* or when its fire is not in the batch and the journal says it never went
+\* out (`unannouncedEpisodes`).
+IsFlap(M, F, U, e) ==
+    /\ e[2] = "resolve"
+    /\ IF Fire(e[1]) \in M THEN Fire(e[1]) \notin F ELSE e[1] \in U
+\* A notification needs news: one listed event not flushed before.
+PlanNotify(M, F, U) ==
+    LET n == {e \in PlanAnnounced(M, F) : ~IsFlap(M, F, U, e)}
+    IN IF \E e \in n : e \notin F THEN n ELSE {}
+PlanDroppedUnannounced(M, F, U) == {e \in PlanAnnounced(M, F) : IsFlap(M, F, U, e)}
 
 \* The commit transaction (re-lock; a vanished group skips it), then the
 \* terminals for dropped, droppedUnannounced and noChannelDrops.
@@ -425,15 +421,12 @@ FlushCommits ==
     /\ fl.pc = "commit"
     /\ LET M == fl.members
            F == fl.flushed
-           notify == PlanNotify(M, F)
+           U == fl.unannounced
+           notify == PlanNotify(M, F, U)
            active == PlanActive(M)
-           \* FIX sendOnlyNews: a notification needs one event not yet flushed.
-           news == IF "sendOnlyNews" \in Fixes THEN \E m \in notify : m \notin F ELSE TRUE
-           sends == notify # {} /\ fl.channels /\ news
-           \* FIX noChannelSkipsFlushed: an announced member owes no terminal.
-           noChannelDrops == IF ~fl.channels
-                               THEN IF "noChannelSkipsFlushed" \in Fixes THEN notify \ F ELSE notify
-                               ELSE {}
+           sends == notify # {} /\ fl.channels
+           \* Only a member never flushed owes a no_channels terminal.
+           noChannelDrops == IF ~fl.channels THEN notify \ F ELSE {}
            memAfter == [e \in Ev |-> IF e \in active THEN "flushed"
                                      ELSE IF e \in fl.rows THEN "none" ELSE mem[e]]
            st == NextFlushState(gnext, \E e \in Ev : memAfter[e] = "unflushed", now)
@@ -449,7 +442,7 @@ FlushCommits ==
                         (sends /\ \E e \in notify : e[2] = "resolve" /\ ~delivered[Fire(e[1])]))
             ELSE UNCHANGED <<mem, gnext, glast, fq, delivered, repeatPage, lateResolve>>
        /\ term' = [e \in Ev |-> term[e] \/ e \in fl.drop
-                                \/ e \in PlanDroppedUnannounced(M, F) \/ e \in noChannelDrops]
+                                \/ e \in PlanDroppedUnannounced(M, F, U) \/ e \in noChannelDrops]
        /\ superseded' = [e \in Ev |-> superseded[e] \/
                             (e \in M /\ e[2] = "fire" /\ Res(e[1]) \in M)]
     /\ fl' = FlIdle
@@ -477,7 +470,7 @@ Next ==
          \/ ProcessFindsTarget(k) \/ ProcessEndsChain(k) \/ ProcessDispatches(k)
     \/ \E t \in fq : FlushClaims(t)
     \/ FlushChecksFiring \/ FlushChecksSilences \/ FlushDeferReads
-    \/ FlushDeferCommits \/ FlushDropsDeferredMembership
+    \/ FlushDeferCommits
     \/ FlushReadsChannels \/ FlushCommits
 
 Spec == Init /\ [][Next]_vars
