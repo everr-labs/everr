@@ -1,0 +1,8 @@
+code default ChainsEnd FAIL (ChainsEnd)
+code default OneOutcome FAIL (OneOutcome)
+code default NeverRepeats FAIL (NeverRepeats)
+code default ResolveAfterFire FAIL (ResolveAfterFire)
+code direct ChainsEnd FAIL (ChainsEnd)
+code direct OneOutcome FAIL (OneOutcome)
+code direct NeverRepeats FAIL (NeverRepeats)
+code direct ResolveAfterFire FAIL (ResolveAfterFire)
