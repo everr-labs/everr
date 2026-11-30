@@ -160,7 +160,6 @@ export async function flushAlertGroup(
   // Only these memberships are this flush's to remove. Anything added while
   // suppression is evaluated below belongs to the next flush.
   const claimedEventIds = new Set(rows.map(({ event }) => event.id));
-  const members: GroupMember<(typeof rows)[number]["event"]>[] = [];
   // A member whose rule was paused or deleted, or whose instance has stopped
   // firing, must not notify. Its membership stays in the claimed set, so the
   // committing delete below removes it; a member that never made a
@@ -172,6 +171,7 @@ export async function flushAlertGroup(
     reason: NonNullable<ReturnType<typeof memberVerdict>["terminal"]>;
   }[] = [];
   const candidateRows: typeof rows = [];
+  const keptRows: typeof rows = [];
   const firingKeys = await loadFiringInstanceKeys(
     group.organizationId,
     rows.filter(({ event }) => event.eventType !== "instance_resolved").map(({ event }) => event),
@@ -242,7 +242,38 @@ export async function flushAlertGroup(
     if (event.silenceId) {
       await db.update(alertEvents).set({ silenceId: null }).where(eq(alertEvents.id, event.id));
     }
-    members.push({ event, flushedAt });
+    keptRows.push(row);
+  }
+  // A fire is let through for its resolve in the batch. When a silence took
+  // that resolve, nothing supersedes the fire any more, and a lone unflushed
+  // fire would page "Firing" for an instance that is no longer firing. So it
+  // is judged again without the resolve. Its row stays claimed either way.
+  const keptResolveKeys = new Set(
+    keptRows
+      .filter(({ event }) => event.eventType === "instance_resolved")
+      .map(({ event }) => instanceKey(event)),
+  );
+  const members: GroupMember<(typeof rows)[number]["event"]>[] = [];
+  for (const row of keptRows) {
+    const key = instanceKey(row.event);
+    if (
+      row.event.eventType !== "instance_resolved" &&
+      resolvedKeys.has(key) &&
+      !keptResolveKeys.has(key)
+    ) {
+      const verdict = memberVerdict({
+        ruleActive: row.ruleActive,
+        eventType: row.event.eventType,
+        flushedAt: row.flushedAt,
+        instanceFiring: firingKeys.has(key),
+        resolveInBatch: false,
+      });
+      if (!verdict.deliverable) {
+        if (verdict.terminal) droppedRows.push({ row, reason: verdict.terminal });
+        continue;
+      }
+    }
+    members.push({ event: row.event, flushedAt: row.flushedAt });
   }
   const claimedResolves = rows.flatMap(({ event }) =>
     event.eventType === "instance_resolved" && event.episodeId ? [event] : [],

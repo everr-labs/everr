@@ -290,6 +290,29 @@ describe("alert notification chains each end in exactly one outcome", () => {
     expect(pages()).toHaveLength(1);
   });
 
+  it("does not page a fire as firing when a silence takes only its resolve", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().runDueJobs(); // fires and dispatches; the flush is not due yet
+    harness().clickhouse.setSignal([]);
+    harness().advance(60_000);
+    await runOnly(ALERT_EVALUATE_TASK); // resolves
+    await runOnly(ALERT_PROCESS_EVENT_TASK); // the resolve joins the unflushed fire's group
+    // `status` is a label of the event, so this matches the resolve and not the fire.
+    await insertSilence(harness().db, {
+      matchers: [{ label: "status", op: "eq", value: "resolved" }],
+    });
+    await runOnly(ALERT_FLUSH_GROUP_TASK);
+    await runOnly(ALERT_SEND_DELIVERY_TASK);
+
+    const fired = await eventOf("instance_fired", "checkout");
+    const resolved = await eventOf("instance_resolved", "checkout");
+    expect(pages()).toHaveLength(0);
+    expect(historyFor(fired.id)).toEqual(["notification_suppressed"]);
+    expect(historyFor(resolved.id)).toEqual(["notification_suppressed"]);
+    expect(await harness().db.select().from(alertNotificationGroupEvents)).toEqual([]);
+  });
+
   it("gives only the unpaged member a no_channels terminal when the rule's channel is gone", async () => {
     await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
     harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
