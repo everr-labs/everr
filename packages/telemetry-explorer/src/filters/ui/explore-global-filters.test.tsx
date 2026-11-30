@@ -119,19 +119,24 @@ describe("ExploreGlobalFilters prefetch on intent", () => {
     };
   }
 
-  function renderPlain(repos: ReturnType<typeof countingRepos>["repos"]) {
+  function renderPlain(
+    repos: ReturnType<typeof countingRepos>["repos"],
+    cache = memoryFilterOptionsCache([]),
+  ) {
     // The app's default, so a just-prefetched list counts as fresh on open.
     const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <ExploreGlobalFilters
-          {...repos}
-          timeRange={hourAgo}
-          service={[]}
-          environment={[]}
-          onServiceChange={vi.fn()}
-          onEnvironmentChange={vi.fn()}
-        />
+        <FilterOptionsCacheProvider value={cache}>
+          <ExploreGlobalFilters
+            {...repos}
+            timeRange={hourAgo}
+            service={[]}
+            environment={[]}
+            onServiceChange={vi.fn()}
+            onEnvironmentChange={vi.fn()}
+          />
+        </FilterOptionsCacheProvider>
       </QueryClientProvider>,
     );
   }
@@ -157,6 +162,29 @@ describe("ExploreGlobalFilters prefetch on intent", () => {
 
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByText("checkout")).toBeTruthy();
+    expect(filterOptions).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not request the services on hover when a last known list is stored", async () => {
+    const { filterOptions, repos } = countingRepos();
+    renderPlain(repos, memoryFilterOptionsCache([[["explore", "union-service-options"], ["web"]]]));
+
+    await userEvent.hover(screen.getByRole("combobox", { name: /Service/ }));
+
+    expect(filterOptions).not.toHaveBeenCalled();
+  });
+
+  it("does not request the services on hover when the list is already loaded", async () => {
+    const { filterOptions, repos } = countingRepos();
+    renderPlain(repos);
+    const trigger = screen.getByRole("combobox", { name: /Service/ });
+    await userEvent.click(trigger);
+    expect(await screen.findByText("checkout")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.unhover(trigger);
+
+    await userEvent.hover(trigger);
+
     expect(filterOptions).toHaveBeenCalledTimes(1);
   });
 });

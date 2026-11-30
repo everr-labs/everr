@@ -185,14 +185,13 @@ export function AttributeFilterPill({
   const summary = opTakesValues(filter.op) ? valueSummary(filter.values) : null;
   const cache = useFilterOptionsCache();
   const prefetchProps = usePrefetchOnIntent(
-    opTakesValues(filter.op)
-      ? attributeValuesOptions(
-          repo,
-          { timeRange, source: filter.source, key: filter.key },
-          { domain },
-          cache,
-        )
-      : undefined,
+    attributeValuesOptions(
+      repo,
+      { timeRange, source: filter.source, key: filter.key },
+      { domain },
+      cache,
+    ),
+    opTakesValues(filter.op),
   );
 
   return (
