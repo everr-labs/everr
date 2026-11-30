@@ -19,9 +19,14 @@ import { CLIP_TRIGGERS, type ClipSubject, RECORDING_STREAM_ATTRIBUTE } from "../
  * A Clip is not stored as a row. It is read from the Segments in the
  * recordings table, by the rule of the app's replay reader (CLIP_GROUP in
  * packages/app/src/data/replay/session.ts): the Segments of one Stream with
- * the same clip_start. Its range runs from clip_start to the last segment_end.
+ * the same clip_start_ms. Its range runs from clip_start_ms to the last
+ * segment_end_ms. Both are client-sent Unix milliseconds, so a Clip is compared
+ * with records in milliseconds: converting an arbitrary client value to a
+ * DateTime64 can overflow.
  */
 const REACH = "INTERVAL 1 HOUR";
+const REACH_MS = 60 * 60 * 1000;
+const ms = (dateTime: string) => `toUnixTimestamp64Milli(${dateTime})`;
 
 /** SQL expressions (DateTime64(9)) that bound the records' start times. */
 type TimeBounds = { from: string; to: string };
@@ -36,7 +41,7 @@ type CoverageTables = { traces: string; recordings: string };
  * clip id.
  *
  * The inner query reads the Segments, which carry no Clip row. A run is the
- * Segments of one Stream with the same clip_start. The id, trigger and
+ * Segments of one Stream with the same clip_start_ms. The id, trigger and
  * truncated flag are those of the first Clip that opened in the run (the
  * lowest index among Segments with a clip id). A run whose opening Segment was
  * lost has an empty id and is not a Clip. The grouping also collapses rows
@@ -56,8 +61,8 @@ function clipsSql(recordings: string, bounds: TimeBounds): string {
       run_service AS clip_service,
       opened_trigger AS clip_trigger,
       opened_truncated AS clip_truncated,
-      run_start AS clip_start,
-      run_end AS clip_end
+      run_start AS clip_start_ms,
+      run_end AS clip_end_ms
     FROM (
       SELECT
         argMinIf(clip_id, segment_index, clip_id != '') AS opened_id,
@@ -66,21 +71,21 @@ function clipsSql(recordings: string, bounds: TimeBounds): string {
         any(ServiceName) AS run_service,
         argMinIf(trigger, segment_index, clip_id != '') AS opened_trigger,
         toUInt8(argMinIf(truncated, segment_index, clip_id != '')) AS opened_truncated,
-        toDateTime64(clip_start, 9) AS run_start,
-        toDateTime64(max(segment_end), 9) AS run_end
+        clip_start_ms AS run_start,
+        max(segment_end_ms) AS run_end
       FROM ${recordings}
       WHERE Timestamp BETWEEN (${bounds.from}) - ${REACH} AND (${bounds.to}) + ${REACH} + ${REACH}
-      GROUP BY stream_id, clip_start
+      GROUP BY stream_id, clip_start_ms
       HAVING opened_id != '' AND run_stream != '' AND run_session != '' AND run_service != ''
         AND opened_trigger IN (${CLIP_TRIGGERS.map((t) => `'${t}'`).join(", ")})
-        AND run_start BETWEEN (${bounds.from}) - ${REACH} AND (${bounds.to}) + ${REACH}
+        AND run_start BETWEEN ${ms(`(${bounds.from}) - ${REACH}`)} AND ${ms(`(${bounds.to}) + ${REACH}`)}
     )
-    ORDER BY clip_start ASC
+    ORDER BY clip_start_ms ASC
     LIMIT 1 BY clip_id`;
 }
 
 const CLIP_COLUMNS =
-  "c.clip_id, c.clip_stream, c.clip_session, c.clip_service, c.clip_trigger, c.clip_truncated, c.clip_start, c.clip_end";
+  "c.clip_id, c.clip_stream, c.clip_session, c.clip_service, c.clip_trigger, c.clip_truncated, c.clip_start_ms, c.clip_end_ms";
 
 /** (span, Clip) pairs. `spanWhere` picks the spans and keeps their starts within `bounds`. */
 function spanClipPairsSql(
@@ -92,21 +97,21 @@ function spanClipPairsSql(
     SELECT
       s.trace_id AS trace_id,
       ${CLIP_COLUMNS},
-      greatest(s.span_start, c.clip_start) AS focus_start,
-      least(s.span_end, c.clip_end) AS focus_end
+      greatest(s.span_start_ms, c.clip_start_ms) AS focus_start_ms,
+      least(s.span_end_ms, c.clip_end_ms) AS focus_end_ms
     FROM (
       SELECT
         TraceId AS trace_id,
         ${span(RECORDING_STREAM_ATTRIBUTE)} AS span_stream,
-        Timestamp AS span_start,
-        addNanoseconds(Timestamp, Duration) AS span_end
+        ${ms("Timestamp")} AS span_start_ms,
+        ${ms("addNanoseconds(Timestamp, Duration)")} AS span_end_ms
       FROM ${traces}
       WHERE ${spanWhere}
         AND ${attributeExists("SpanAttributes", RECORDING_STREAM_ATTRIBUTE)}
     ) AS s
     INNER JOIN (${clipsSql(recordings, bounds)}) AS c ON s.span_stream = c.clip_stream
-    WHERE s.span_start <= c.clip_end AND s.span_end >= c.clip_start
-      AND c.clip_start BETWEEN s.span_start - ${REACH} AND s.span_start + ${REACH}`;
+    WHERE s.span_start_ms <= c.clip_end_ms AND s.span_end_ms >= c.clip_start_ms
+      AND c.clip_start_ms BETWEEN s.span_start_ms - ${REACH_MS} AND s.span_start_ms + ${REACH_MS}`;
 }
 
 /** (log instant, Clip) pairs. `logsSql` yields `log_stream` and `log_ts` within `bounds`. */
@@ -116,12 +121,12 @@ function logClipPairsSql(recordings: string, logsSql: string, bounds: TimeBounds
       l.log_stream AS log_stream,
       l.log_ts AS log_ts,
       ${CLIP_COLUMNS},
-      l.log_ts AS focus_start,
-      l.log_ts AS focus_end
+      ${ms("l.log_ts")} AS focus_start_ms,
+      ${ms("l.log_ts")} AS focus_end_ms
     FROM (${logsSql}) AS l
     INNER JOIN (${clipsSql(recordings, bounds)}) AS c ON l.log_stream = c.clip_stream
-    WHERE l.log_ts BETWEEN c.clip_start AND c.clip_end
-      AND c.clip_start >= l.log_ts - ${REACH}`;
+    WHERE ${ms("l.log_ts")} BETWEEN c.clip_start_ms AND c.clip_end_ms
+      AND c.clip_start_ms >= ${ms("l.log_ts")} - ${REACH_MS}`;
 }
 
 /**
@@ -229,12 +234,12 @@ export function coveringClipsQuery(
         clip_service AS serviceName,
         clip_trigger AS trigger,
         clip_truncated AS truncated,
-        toUnixTimestamp64Milli(clip_start) AS startMs,
-        toUnixTimestamp64Milli(clip_end) AS endMs,
-        toUnixTimestamp64Milli(min(focus_start)) AS focusStartMs,
-        toUnixTimestamp64Milli(max(focus_end)) AS focusEndMs
+        clip_start_ms AS startMs,
+        clip_end_ms AS endMs,
+        min(focus_start_ms) AS focusStartMs,
+        max(focus_end_ms) AS focusEndMs
       FROM (${pairs})
-      GROUP BY clip_id, clip_stream, clip_session, clip_service, clip_trigger, clip_truncated, clip_start, clip_end
+      GROUP BY clip_id, clip_stream, clip_session, clip_service, clip_trigger, clip_truncated, clip_start_ms, clip_end_ms
       ORDER BY startMs ASC, clipId ASC
       LIMIT 10
     `,

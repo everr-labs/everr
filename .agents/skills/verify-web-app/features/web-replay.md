@@ -102,7 +102,7 @@ Preconditions:
 - **Badges against the data.** Run:
 
   ```bash
-  $V web-ch replay-clips "SELECT argMinIf(clip_id, segment_index, clip_id != '') AS clip, argMinIf(trigger, segment_index, clip_id != '') AS clip_trigger FROM app.recordings WHERE ServiceName = 'verify-sdk-web' GROUP BY stream_id, clip_start HAVING clip != ''"
+  $V web-ch replay-clips "SELECT argMinIf(clip_id, segment_index, clip_id != '') AS clip, argMinIf(trigger, segment_index, clip_id != '') AS clip_trigger FROM app.recordings WHERE ServiceName = 'verify-sdk-web' GROUP BY stream_id, clip_start_ms HAVING clip != ''"
   $V web-ch replay-segments "SELECT stream_id, arraySort(groupUniqArray(segment_index)) AS indexes FROM app.recordings WHERE ServiceName = 'verify-sdk-web' GROUP BY stream_id"
   agent-browser get text 'section[aria-label="Session recording"]'
   ```

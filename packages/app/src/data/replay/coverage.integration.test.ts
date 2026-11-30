@@ -44,6 +44,7 @@ const LONG_TRACE_STREAM = "f".repeat(16);
 const MANUAL_STREAM = "1".repeat(16);
 const RUN_STREAM = "2".repeat(16);
 const LOST_STREAM = "3".repeat(16);
+const FAR_STREAM = "4".repeat(16);
 const FROM_TS = "2026-11-15 06:00:00";
 const TO_TS = "2026-11-15 12:00:00";
 const ms = (civil: string) => Date.parse(`${civil.replace(" ", "T")}Z`);
@@ -213,7 +214,7 @@ beforeAll(() => {
     SpanAttributes: { "everr.recording.stream.id": MANUAL_STREAM },
   });
 
-  // Two Clips opened in one run: they share clip_start, and the first id wins.
+  // Two Clips opened in one run: they share clip_start_ms, and the first id wins.
   segment({
     stream: RUN_STREAM,
     index: 0,
@@ -650,6 +651,32 @@ describe("session recording coverage against ClickHouse", () => {
       false,
     );
     expect(await listedTraceIds()).not.toContain("t-lost");
+  });
+
+  it("reads a Clip whose client-sent end is past what DateTime64(9) holds", async () => {
+    segment({
+      stream: FAR_STREAM,
+      index: 0,
+      at: "2026-11-15 10:00:00",
+      end: "2026-11-15 10:00:00",
+      start: "2026-11-15 10:00:00",
+      clipId: "clip-far",
+    });
+    segment({
+      stream: FAR_STREAM,
+      index: 1,
+      at: "2026-11-15 10:00:10",
+      end: "2286-11-20 17:46:40",
+      start: "2026-11-15 10:00:00",
+    });
+
+    expect(
+      await recordings.coveringClips({
+        kind: "log",
+        streamId: FAR_STREAM,
+        at: "2026-11-15 10:00:05",
+      }),
+    ).toMatchObject([{ clipId: "clip-far", endMs: 10_000_000_000_000 }]);
   });
 
   it("covers up to the close time, which only the closing Segment says, and not past it", async () => {

@@ -61,7 +61,7 @@ describe("recording filter", () => {
 
     expect(off.sql).not.toMatch(/recording/);
     expect(exceptionLogs(on.sql)).toContain("FROM recordings");
-    expect(exceptionLogs(on.sql)).toContain("GROUP BY stream_id, clip_start");
+    expect(exceptionLogs(on.sql)).toContain("GROUP BY stream_id, clip_start_ms");
     expect(exceptionLogs(on.sql)).toContain("everr.recording.stream.id");
     expect(on.params).toEqual(off.params);
   });
