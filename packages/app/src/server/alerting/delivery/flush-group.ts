@@ -211,10 +211,20 @@ export async function flushAlertGroup(
     // loop ends.
     while (silence && !silenced) {
       // Already announced: deferring would write a terminal (or a second page
-      // later) for an alert someone was paged about. Leave the row as it is
-      // and keep it out of this notification.
+      // later) for an alert someone was paged about, so it owes none and stays
+      // out of this notification. Its row stays only while the instance still
+      // fires with no resolve in this batch: the row is what a later flush
+      // pairs the resolve with. Otherwise nothing will ever claim it again, and
+      // a row left behind blocks retention and idle-group cleanup.
       if (flushedAt !== null) {
-        claimedEventIds.delete(event.id);
+        const key = instanceKey(event);
+        if (
+          event.eventType !== "instance_resolved" &&
+          firingKeys.has(key) &&
+          !resolvedKeys.has(key)
+        ) {
+          claimedEventIds.delete(event.id);
+        }
         silenced = true;
         continue;
       }

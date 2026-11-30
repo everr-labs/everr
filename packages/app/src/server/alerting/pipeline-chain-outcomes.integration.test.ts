@@ -4,7 +4,12 @@ import { ALERTING_DEFAULT_GROUP_INTERVAL_SECS } from "#app/data/alerting/deliver
 import { ALERT_PROCESS_EVENT_TASK } from "#app/data/alerting/delivery/tasks.ts";
 import { ALERT_EVALUATE_TASK } from "#app/data/alerting/scheduling/evaluation-jobs.server.ts";
 import { expireSilence } from "#app/data/alerting/silences/repository.ts";
-import { alertChannels, alertDeliveries, alertEvents } from "#app/db/schema/index.ts";
+import {
+  alertChannels,
+  alertDeliveries,
+  alertEvents,
+  alertNotificationGroupEvents,
+} from "#app/db/schema/index.ts";
 import { alertTaskList } from "#app/server/alerting/runtime.ts";
 import {
   insertChannel,
@@ -232,6 +237,29 @@ describe("alert notification chains each end in exactly one outcome", () => {
 
     const fired = await eventOf("instance_fired", "checkout");
     expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
+    expect(pages()).toHaveLength(1);
+  });
+
+  it("leaves no membership behind when a silence takes the resolve of a paged fire", async () => {
+    await insertDirectRule(harness().db, { forSecs: 0, channelType: "slack" });
+    harness().clickhouse.setSignal([{ service: "checkout", value: 42 }]);
+    await harness().fireAndFlush();
+    expect(pages()).toHaveLength(1);
+
+    harness().clickhouse.setSignal([]);
+    harness().advance(60_000);
+    await harness().runDueJobs(); // the resolve joins the group; pacing holds the flush
+    await insertSilence(harness().db); // matches both the fire and its resolve
+    harness().advance(ALERTING_DEFAULT_GROUP_INTERVAL_SECS * 1_000);
+    await harness().runDueJobs();
+
+    const fired = await eventOf("instance_fired", "checkout");
+    const resolved = await eventOf("instance_resolved", "checkout");
+    expect(historyFor(fired.id)).toEqual(["delivery_succeeded"]);
+    expect(historyFor(resolved.id)).toEqual(["notification_suppressed"]);
+    // Nothing is left to claim the fire's row, so a row left behind would
+    // block retention and idle-group cleanup until some other event joined.
+    expect(await harness().db.select().from(alertNotificationGroupEvents)).toEqual([]);
     expect(pages()).toHaveLength(1);
   });
 
