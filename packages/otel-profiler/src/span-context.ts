@@ -71,7 +71,13 @@ export class ProfilingSpanProcessor {
   // fallow-ignore-next-line unused-class-member
   onStart(span: RecordingSpan, parentContext: Context): void {
     const parent = trace.getSpan(parentContext);
-    const isLocalRoot = !parent || parent.spanContext().isRemote === true;
+    const parentContextOf = parent?.spanContext();
+    // The SDK starts a new trace under an invalid parent, such as the no-op
+    // span of a suppressed or not yet registered tracer.
+    const isLocalRoot =
+      !parentContextOf ||
+      parentContextOf.isRemote === true ||
+      !trace.isSpanContextValid(parentContextOf);
     const root = isLocalRoot
       ? { span, name: span.name }
       : parent && sampleContexts.get(parent)?.root;
