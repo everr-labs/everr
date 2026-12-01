@@ -61,6 +61,8 @@ describe("time formatting", () => {
 
   it("reads a plain date as that calendar day, in any time zone", () => {
     expect(formatDay("2026-08-10")).toBe("Aug 10");
+    expect(formatDay("2026-13-10")).toBe("—");
+    expect(formatDay("2026-02-30")).toBe("—");
   });
 
   it("prints a window's end date only when it differs from the start's", () => {

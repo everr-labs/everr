@@ -32,11 +32,13 @@ function toDate(at: Instant): Date | null {
   // A plain date ("2026-08-10", from ClickHouse `toDate`) is a calendar day,
   // not UTC midnight, which is the day before anywhere west of UTC.
   const day = typeof at === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(at.trim()) : null;
-  const date = day
-    ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
-    : typeof at === "string"
-      ? parseTimestampAsUTC(at)
-      : new Date(at);
+  if (day) {
+    const [year, month, date] = day.slice(1).map(Number);
+    const local = new Date(year, month - 1, date);
+    // The constructor rolls "2026-13-10" over into January 2027.
+    return local.getMonth() === month - 1 && local.getDate() === date ? local : null;
+  }
+  const date = typeof at === "string" ? parseTimestampAsUTC(at) : new Date(at);
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
