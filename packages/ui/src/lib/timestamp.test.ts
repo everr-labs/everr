@@ -59,6 +59,10 @@ describe("time formatting", () => {
     expect(formatDay(new Date(2026, 10, 10), "always")).toBe("Nov 10, 2026");
   });
 
+  it("reads a plain date as that calendar day, in any time zone", () => {
+    expect(formatDay("2026-08-10")).toBe("Aug 10");
+  });
+
   it("prints a window's end date only when it differs from the start's", () => {
     const at = (d: number, h: number) => new Date(2026, 10, d, h);
     expect(formatWindowBounds(at(10, 14), at(10, 16), "minute")).toEqual([

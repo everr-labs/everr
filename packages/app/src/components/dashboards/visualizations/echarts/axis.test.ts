@@ -62,7 +62,7 @@ describe("valueAxisOption", () => {
 
 describe("timeLabelFormatter", () => {
   const start = new Date(2026, 10, 4).getTime();
-  const month = new Intl.DateTimeFormat(undefined, { month: "short" }).format(start);
+  const month = "Nov";
   const labels = (hours: number) => {
     const domain: [number, number] = [start + 2 * 3_600_000, start + (2 + hours) * 3_600_000];
     return generateTimeTicks(domain, 6).map(

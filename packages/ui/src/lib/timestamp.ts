@@ -21,55 +21,62 @@ export type ClockPrecision = "minute" | "second" | "millisecond";
 /** "auto" shows the year only when it is not the current one. */
 type YearDisplay = "auto" | "always" | "never";
 
-// Always a zero-padded 24h clock, whatever the locale's own: letting the
-// locale pick gave "14:54:11 PM" and rows of different widths.
-const clock = (extra: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    ...extra,
-  });
-const CLOCK: Record<ClockPrecision, Intl.DateTimeFormat> = {
-  minute: clock({}),
-  second: clock({ second: "2-digit" }),
-  millisecond: clock({ second: "2-digit", fractionalSecondDigits: 3 }),
-};
-const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const DAY_YEAR = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
+// Built by hand rather than with Intl: a locale still picks the separators,
+// digits and layout ("04.05.06", "04 h 05 min 06 s") even with a 24h cycle.
+// Times line up in fixed-width columns and read in an English UI, so they are
+// always "HH:MM:SS" and "Nov 10", in the viewer's time zone.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
 function toDate(at: Instant): Date | null {
-  const date = typeof at === "string" ? parseTimestampAsUTC(at) : new Date(at);
+  // A plain date ("2026-08-10", from ClickHouse `toDate`) is a calendar day,
+  // not UTC midnight, which is the day before anywhere west of UTC.
+  const day = typeof at === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(at.trim()) : null;
+  const date = day
+    ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
+    : typeof at === "string"
+      ? parseTimestampAsUTC(at)
+      : new Date(at);
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
+
+function clock(date: Date, precision: ClockPrecision): string {
+  const minutes = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (precision === "minute") return minutes;
+  const seconds = `${minutes}:${pad(date.getSeconds())}`;
+  return precision === "second" ? seconds : `${seconds}.${pad(date.getMilliseconds(), 3)}`;
+}
+
+function day(date: Date, year: YearDisplay): string {
+  const withYear =
+    year === "always" || (year === "auto" && date.getFullYear() !== new Date().getFullYear());
+  const text = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  return withYear ? `${text}, ${date.getFullYear()}` : text;
+}
+
+const dateTime = (date: Date, precision: ClockPrecision, year: YearDisplay) =>
+  `${day(date, year)}, ${clock(date, precision)}`;
 
 /** "14:54", "14:54:11" or "14:54:11.078". */
 export function formatClock(at: Instant, precision: ClockPrecision = "second"): string {
   const date = toDate(at);
-  return date ? CLOCK[precision].format(date) : "—";
+  return date ? clock(date, precision) : "—";
 }
 
 /** "Nov 10", or "Nov 10, 2025" with the year. */
 export function formatDay(at: Instant, year: YearDisplay = "auto"): string {
   const date = toDate(at);
-  if (!date) return "—";
-  const withYear =
-    year === "always" || (year === "auto" && date.getFullYear() !== new Date().getFullYear());
-  return (withYear ? DAY_YEAR : DAY).format(date);
+  return date ? day(date, year) : "—";
 }
 
-/** "Nov 10, 14:54:11". Joined by hand: Safari's combined format reads
- *  "Nov 21 at 20:46:35", too wide for the log column. */
+/** "Nov 10, 14:54:11". */
 export function formatDateTime(
   at: Instant,
   precision: ClockPrecision = "second",
   year: YearDisplay = "auto",
 ): string {
-  return toDate(at) ? `${formatDay(at, year)}, ${formatClock(at, precision)}` : "—";
+  const date = toDate(at);
+  return date ? dateTime(date, precision, year) : "—";
 }
 
 /** Both ends of a window, the end's date only when it is not the start's:
@@ -79,9 +86,14 @@ export function formatWindowBounds(
   to: Instant,
   precision: ClockPrecision = "second",
 ): [string, string] {
-  const sameDay = toDate(from)?.toDateString() === toDate(to)?.toDateString();
-  const end = sameDay ? formatClock(to, precision) : formatDateTime(to, precision);
-  return [formatDateTime(from, precision), end];
+  const start = toDate(from);
+  const end = toDate(to);
+  if (!start || !end) return ["—", "—"];
+  const sameDay = start.toDateString() === end.toDateString();
+  return [
+    dateTime(start, precision, "auto"),
+    sameDay ? clock(end, precision) : dateTime(end, precision, "auto"),
+  ];
 }
 
 /** A row's time: "14:54:11", or "Nov 10, 14:54:11" when the list spans days.
