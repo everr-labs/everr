@@ -1,4 +1,5 @@
 import { errors, interactions, network, pageviews, performance, WebSDK } from "@everr/otel-web";
+import { recorder, recording } from "@everr/otel-web/recording";
 import { readConsent } from "#app/telemetry/consent.ts";
 import { resolveBrowserTelemetryConfig } from "./config";
 
@@ -19,6 +20,10 @@ import { resolveBrowserTelemetryConfig } from "./config";
 // client with setAnonymized(). Refer to telemetry/consent-gate.tsx. This module
 // only selects the initial mode.
 //
+// The session recording is analytics, so it records only with consent. Without
+// consent it stays paused, and consent-gate.tsx resumes or pauses it when the
+// decision changes. The recorder masks all text and inputs by default.
+//
 // The WebSDK does nothing on the server. Without a key, and not in the
 // development mode, it makes no network request. In the development mode it
 // sends the data to the local collector. The TanStack adapter gives the route
@@ -29,8 +34,11 @@ const browserTelemetry = resolveBrowserTelemetryConfig({
   publicKey: import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY,
 });
 
+const consented = readConsent() === "granted";
+if (!consented) recorder.pause();
+
 new WebSDK({
-  anonymized: readConsent() !== "granted",
+  anonymized: !consented,
   serviceName: "everr-dev-app-web",
   // Without it the SDK reports its own version, not the app's. Development
   // matches the server's "local-dev".
@@ -51,5 +59,6 @@ new WebSDK({
     // The request route template comes from the `request` route resolver in
     // route-pattern.ts.
     network(),
+    recording(),
   ],
 });
