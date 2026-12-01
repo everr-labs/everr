@@ -9,6 +9,8 @@
     "writing-good-alerts",
     "link-alerts-to-runbooks",
     "set-up-notifications",
+    "---Frameworks---",
+    "laravel-rust",
     "---CI---",
     "setup-new-repo",
     "debug-ci",
