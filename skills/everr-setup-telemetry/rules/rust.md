@@ -2,7 +2,7 @@
 
 Use this rule for Rust services, CLIs, workers, schedulers, and Tauri backends that need OpenTelemetry.
 
-For a Laravel for Rust app (`laravel-rust` in `Cargo.toml`), use [Laravel for Rust](laravel-rust.md) instead: the framework owns the subscriber and tracer provider.
+For a Laravel Rust app (`laravel-rust` in `Cargo.toml`), use [Laravel Rust](laravel-rust.md) instead: the framework owns the subscriber and tracer provider.
 
 ## Contents
 

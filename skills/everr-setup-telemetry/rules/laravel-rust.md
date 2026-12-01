@@ -1,4 +1,4 @@
-# Laravel for Rust Instrumentation
+# Laravel Rust Instrumentation
 
 Use this rule when `Cargo.toml` depends on `laravel-rust`. It replaces the setup module in `rust.md`: Laravel installs the global `tracing` subscriber and its own tracer provider, so a second subscriber or provider fails or exports twice.
 
@@ -78,7 +78,7 @@ setRouteResolver({
 });
 ```
 
-The resolver reads `history.state.page`, because Inertia pushes the new page to history before `pageviews()` records the view, and its `navigate` event fires after. With Inertia's `encryptHistory` on, that state is encrypted and only the first page gets a pattern. A page rendered without Inertia gets none.
+Read `history.state.page` rather than listening for Inertia's `navigate` event, which fires after the page view. With Inertia's `encryptHistory` on, that state is encrypted and only the first page gets a pattern. A page rendered without Inertia gets none.
 
 ## Env vars
 
