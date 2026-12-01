@@ -70,7 +70,9 @@ CREATE TABLE IF NOT EXISTS app.recordings
     ScopeAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
     LogAttributes JSON(max_dynamic_paths = 256) CODEC(ZSTD(1)),
     LogAttributesKeys Array(LowCardinality(String)) CODEC(ZSTD(1)),
-    EventName String CODEC(ZSTD(1)),
+    -- A collector that started before this table existed leaves EventName
+    -- out of its inserts until it restarts. Only Segments land here.
+    EventName String DEFAULT 'everr.browser.recording.segment' CODEC(ZSTD(1)),
 
     tenant_id LowCardinality(String) MATERIALIZED toLowCardinality(toString(getSubcolumn(ResourceAttributes, 'everr.tenant.id'))),
     retention_days UInt16 MATERIALIZED everrRetentionDaysJson(ResourceAttributes),

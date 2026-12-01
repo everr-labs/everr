@@ -79,6 +79,15 @@ its first statement, so every statement must be safe to repeat (`IF NOT EXISTS`,
 `OR REPLACE`). Use `OR REPLACE` for a row policy, not `DROP` then `CREATE`: the
 table has no tenant filter between the two statements.
 
+The collector's `clickhouseexporter` reads a table's columns once, when it
+starts. If a column it can omit (`EventName`, the `*Keys` arrays) is not there
+yet, it leaves that column out of every insert until it restarts. A migration
+that adds such a column to a table the collector writes must run before the
+collector starts, or give the column a `DEFAULT` that is correct without the
+insert, as `EventName` in `0016-create-recordings.sql` does. Self-hosted
+`compose.yaml` starts the collector after the app is healthy. On Cloud, roll
+out the app first, or restart the collector after the migration has run.
+
 Startup applies them only when `CLICKHOUSE_MIGRATION_PASSWORD` is set, connecting
 as `CLICKHOUSE_MIGRATION_USERNAME` (default `default`) with a 10-minute request
 timeout. A timed-out statement can still be running on the server. The retry
