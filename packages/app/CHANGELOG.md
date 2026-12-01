@@ -1,5 +1,72 @@
 # @everr/app
 
+## 0.13.0
+
+### Minor Changes
+
+- f7c6638: Everr now accepts OpenTelemetry profiles, and Explore has a new **Profiles** page, in Everr and in the local explorer opened by `everr local start`.
+
+  - **Ingest:** send OTLP profiles to the same endpoint as your traces, logs and metrics. Profiles are kept for their own retention period.
+  - **Flame graph:** shows where your services spend CPU time, wall time or memory, for every sample type they send. Hover or pin a function to highlight its frames, and right-click a frame for more actions.
+  - **Top functions:** lists the functions with the most samples, with their callers and callees. The table follows the frame you zoom into.
+  - **Compare:** compare the range against the previous period, a custom window or an earlier `service.version`, to see which functions got slower.
+  - **Samples over time:** a histogram of samples, and drag across it to zoom. For Node.js services, event loop delay and GC time are charted alongside.
+  - **Traces:** a trace with linked samples shows a Profiles link, and a span with samples gets a Profile tab.
+  - **Filters:** Service and Environment carry over from the other Explore pages, and their menus now include services that send only profiles.
+
+- 156b94e: Self-hosted ClickHouse now gets its databases and users from the deployment, not from the app. The Compose bundle creates them with `deploy/clickhouse-init.sh` each time ClickHouse starts, from the passwords in `.env`. It never changes the password of a user that already exists. If you run your own ClickHouse, create the `otel` and `app` databases and the `collector_rw`, `app_ro`, `app_admin` and `sql_api` users before you start the app; it grants their access on startup.
+
+  The database and user names are now fixed: the app connects to `app` as `app_ro` and `app_admin`, and the SQL API uses `sql_api`. `CLICKHOUSE_DATABASE`, `CLICKHOUSE_USERNAME`, `CLICKHOUSE_ADMIN_USERNAME`, `CLICKHOUSE_SQL_API_USERNAME` and `CLICKHOUSE_COLLECTOR_PASSWORD` are no longer read, so remove them from your environment.
+
+- d7a87ee: Store browser session recordings on self-hosted installations in their own table, apart from logs. The SQL API can list them without the recording content (`Body`). A Clip is the Segments of one Stream with the same `clip_start_ms`, and the Segment that opens it carries its id and trigger. The app creates `app.recordings` on startup, and the collector routes the Segments that `@everr/otel-web` sends to it instead of `logs`. The trace view, the error detail, and `everr cloud recording show` read them as they do on Cloud. This release needs the new `deploy/collector.yaml` together with the new images. An old file keeps Segments in `logs`, and the new file fails to start on an older collector image (unknown component `routing`). Segments sent before the upgrade stay in `logs` and do not play.
+- e707ab8: Watch the browser session recording of a trace or an error. The trace page shows a Session recording row above the flamegraph, and the error detail shows the player below the stack trace. The player starts 10 seconds before the trace or the error, and keeps playing through an auto-refresh while a recording is still growing. On the trace page a recording downloads only when you open its row. A download stops when you leave the page.
+
+  The Traces and Errors lists have a With session recording switch in their filter rail. It keeps the traces and errors that a recording covers. A trace is kept when a recording covers any of its spans, even one that starts outside the time range, so every kept row opens a page that plays.
+
+- e02352b: TimeSeriesChart panels accept a `colors` map that pins a series to a fixed hex color by name, the same option BarChart and StatChart already have. Series it doesn't name keep their palette color. The Telemetry Usage dashboard uses it so each signal has the same color in "Usage by signal" and "Ingestion volume by signal".
+
+### Patch Changes
+
+- 33957f0: Alert notifications are more reliable in these cases:
+
+  - A firing alert no longer loses its page when a silence that holds it ends or is canceled at the moment it is reconsidered.
+  - Canceling a silence now releases every alert it was holding right away, also one it started holding a moment before the cancel. Before, such an alert waited for the silence's original end.
+  - An alert that was already announced no longer pages again when the only new alert in its group is silenced or dropped.
+  - A recovery no longer pages for an alert whose firing page never went out, including one that found no channel to go to.
+  - An alert that found no channel is no longer listed in a later notification once a channel exists again.
+  - Deleting a rule while its alerts are being grouped no longer records two outcomes for the same alert in its history.
+  - A silence that matches only recoveries (`status = resolved`) no longer lets an alert that already resolved page as firing.
+  - An alert that already paged is no longer marked as suppressed in its history when a later silence matches it or its rule loses its channels.
+
+- d32312a: When you accept analytics cookies, the app now records your session with all text and inputs masked, and sends a Clip of it to the app's own telemetry when an error or a failed request happens. Without consent it records nothing. A self-hosted app sends this only when you configure its own browser telemetry.
+- de18796: Dense time-series charts now draw exactly as if every point were plotted at browser zoom levels and display scales that are not a whole number, such as 125% or 150%. Before, a spike or a step could be drawn up to one screen pixel off its real position, or a little short of its full height.
+- 132ea8f: An Explore filter dropdown with no values to show yet starts loading them when you point at it or move focus to it, so the list is often ready when you open it.
+- 81118df: Going back from a trace, an error or a metric to its list now returns you to the same scroll position, with the rows you had already loaded. The row you opened gets focus back and shows a focus ring, so you can find where you left off and carry on with the keyboard. List rows also show that focus ring when you move through them with the keyboard.
+- dfa70b2: Pages respond faster. Opening a chart, a menu or a panel no longer makes the browser restyle the whole page, so expanding the chart above the profiles flamegraph no longer freezes the page for a moment.
+- c88872a: Zooming a trace or profile flamegraph with a trackpad pinch or Ctrl and the scroll wheel no longer jumps back and forth between two zoom levels. Fast scrolling now zooms smoothly in one direction, and each zoom step draws faster.
+- e6d521b: Times across the app now use one format: a 24-hour clock with zero-padded fields, such as `04:05:06` or `14:54`, with dates written as `Nov 10` (the year added when it is not the current one). This covers logs, traces, errors, chart axes and tooltips, the time range picker, alerts, cost analysis and settings. The format is the same whatever the browser's language, so times no longer mix a 24-hour hour with an AM/PM suffix or switch format from one page to the next. The repository duration and success rate charts also no longer label each day as the day before for viewers west of UTC.
+- 1b11f46: Dashboard and runbook panels load their data faster. A panel's query result now reaches the browser in a response about 3 times smaller, and the server prepares it in about half the time for large results.
+- b075a38: Auto-refresh on dashboards and Explore pages now pauses while the browser tab is in the background, so a tab you aren't looking at no longer keeps running queries. When you come back, the page refreshes once if at least one refresh interval has passed. With auto-refresh off, the page doesn't refresh when you come back.
+- fa5db1d: The dashboards list, the runbooks list, the rule picker of the Silence dialog, the built-in dashboards that need data, and the Service, Environment and attribute filters in Explore now show the last values they loaded right away, instead of waiting for a request. This holds after a page reload and in a new tab. Each list then always loads the latest values and updates when they arrive. Opening the dashboards or runbooks index still goes to an entry that exists now, not one from the kept list. When you change the time range, the Explore filters keep the previous list until the new one loads. The values are kept in your browser for each user and organization, for up to 7 days or until the next release, and are removed when you log out, when your session ends, or when you delete your account, in every open tab.
+- 2fb728b: The new PHP Runtime dashboard shows how much CPU your PHP workers use, where PHP memory peaks approach their configured limit, and how those peaks line up with HTTP traffic, OPcache capacity, and garbage collection time and frequency.
+- 613692f: The app's JavaScript and CSS files are now served compressed with brotli or gzip, prepared once when the app is built. Browsers download about a quarter of the bytes on a first visit, and self-hosted installations get this without configuring compression in their reverse proxy.
+- 69afc01: Profiles no longer link frames from installed dependencies, framework build output (Nitro, Next.js, SvelteKit, Vercel) or bundler virtual modules to GitHub, where those files don't exist. Frames from a module id with a query, such as a server function, now link to their source file.
+- 7de8f6d: Profiles are easier to read:
+
+  - CPU flame graphs hide `(idle)` by default. It holds the CPU from samples taken while the JavaScript thread was idle: short tasks and event loop work that finished between samples, which no stack explains. Turn on "Include idle" in the filters to see it.
+  - Hovering the runtime frames `Non JS threads activity`, `Garbage Collection` and `(idle)` explains what they measure, including why CPU time can exceed wall time.
+  - The samples histogram and the flame graph header name the sample type without its stored unit, such as "wall" instead of "wall (nanoseconds)", since every value shows its own unit, such as 12 ms. The histogram also counts `inuse_objects` in objects, not samples.
+  - Frames from the app's own server code now resolve to their TypeScript files, so their source links work.
+
+- 94fc719: Public browser keys now support wildcard origins such as `*.example.com` for one level of HTTPS subdomains. Use **Edit origins** in API key settings to update an existing key's allowlist and keep using the same key.
+- Updated dependencies [0693e57]
+- Updated dependencies [f7c6638]
+- Updated dependencies [0cad609]
+  - @everr/otel-profiler@0.13.0
+  - @everr/otel-web@0.13.0
+  - @everr/otel-errors@0.13.0
+  - @everr/tanstack-start-otel@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes
