@@ -69,6 +69,11 @@ if (initial) {
   remember(JSON.parse(json ?? "null"));
 }
 
+// Learn every page Inertia visits, even one that sends no record while it's current.
+document.addEventListener("inertia:navigate", (event) => {
+  remember((event as CustomEvent<{ page: InertiaPage }>).detail.page);
+});
+
 setRouteResolver({
   page: (url) => {
     // A visit pushes the new page to history before the SDK records its page view.
@@ -78,7 +83,7 @@ setRouteResolver({
 });
 ```
 
-Read `history.state.page` rather than listening for Inertia's `navigate` event, which fires after the page view. With Inertia's `encryptHistory` on, that state is encrypted and only the first page gets a pattern. A page rendered without Inertia gets none.
+The resolver needs both sources: Inertia's `navigate` event fires after the SDK records the page view, so the resolver also reads `history.state.page`, and the event catches pages that send no record while current, whose web vitals can arrive after the user has left. With Inertia's `encryptHistory` on, that state is encrypted, so page views after the first miss their pattern, while the page's other records get it from the event. A page rendered without Inertia gets none.
 
 ## Env vars
 
