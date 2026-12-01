@@ -1061,7 +1061,9 @@ describe("the mutation throttle", () => {
   it("charges SVG descendants inside a same-origin iframe to their svg too", async () => {
     const t = await start({ blockAllMedia: false });
     const frame = document.createElement("iframe");
-    const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+    const loaded = new Promise((resolve) =>
+      frame.addEventListener("load", resolve, { once: true }),
+    );
     document.body.append(frame);
     await loaded;
     const inside = frame.contentDocument!;
