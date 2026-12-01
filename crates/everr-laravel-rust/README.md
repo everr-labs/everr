@@ -13,13 +13,17 @@ Each failure is recorded once, from the line Laravel already logs.
 
 ## What is exported
 
-Every line that passes `LOG_LEVEL` is exported, except:
+Every line that passes `LOG_LEVEL` (or `RUST_LOG`) is exported, except:
 
 - Laravel's lines that quote message content (`to`, `from`, `subject`, `html`, ...), such as the `log` mailer's preview of an email. Laravel's own exporter keeps them local too.
 - Dependencies' lines below `WARN`. Their warnings and errors are exported, since they carry signals such as pool timeouts and reset connections.
 - SQLx's statement lines (`sqlx::query`), at any level, since they quote SQL with its literals.
 
-Your application's lines are exported as written, so keep secrets and personal data out of them. Each failure becomes one record, from Laravel's error line, with its causes in `exception.stacktrace`.
+Laravel's own lines are exported the way Laravel exports them as span events: only the fields on Laravel's allowlist, and for a failure caused by a framework error (a database, Redis, HTTP client, or JSON error), Laravel's summary, such as `database error 22P02`, in place of the error's text and causes. That text can quote bound values, URLs, or response bodies.
+
+Your application's own errors and log lines are exported as written, with their causes, so keep secrets and personal data out of them. Each failure becomes one record, from Laravel's error line. A task's panic that the caller awaits with `?` is recorded once, as the panic.
+
+The crate reads two internal parts of Laravel through `laravel-rust-core`: the error summaries, and the error Laravel builds from a panic. `laravel-rust` pins that crate to its own exact version, so both always resolve to the same copy.
 
 ## Install
 
