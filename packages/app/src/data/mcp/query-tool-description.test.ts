@@ -13,7 +13,7 @@ describe("QUERY_TOOL_DESCRIPTION", () => {
       const line = QUERY_TOOL_DESCRIPTION.split("\n").find((l) => l.startsWith(`- \`${table}\`:`));
       const names = columns.map((column) => `\`${column}\``).join(", ");
 
-      expect(line).toContain(`Every column but ${names}`);
+      expect(line).toContain(`every column but ${names} is readable`);
       expect(line).toContain("`SELECT *` and `DESCRIBE TABLE");
     },
   );
