@@ -132,6 +132,33 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
     expect(json).toContain('"isChecked":true');
   });
 
+  it("masks the values inside a same-origin iframe, whose nodes come from its own realm", async () => {
+    const t = await start();
+    running.push(t);
+    const frame = document.createElement("iframe");
+    const loaded = new Promise((resolve) =>
+      frame.addEventListener("load", resolve, { once: true }),
+    );
+    document.body.append(frame);
+    await loaded;
+    const inside = frame.contentDocument!;
+    inside.body.innerHTML = `<input type="hidden" name="csrf" value="frame-hidden-secret">
+       <input id="check" type="checkbox" value="frame-check-secret">`;
+    expect(inside.body.firstElementChild instanceof Element).toBe(false);
+    await mutations();
+    const check = inside.getElementById("check") as HTMLInputElement;
+    check.checked = true;
+    check.dispatchEvent(new Event("change", { bubbles: true }));
+    await mutations();
+    const clip = t.rec.recorder.startClip({ last: 5 * 60_000 });
+    clip.end();
+    const json = JSON.stringify(t.clipEvents(clip.id));
+    console.log("DBG", json);
+    expect(json).toContain('"name":"csrf"');
+    expect(json).not.toContain("frame-hidden-secret");
+    expect(json).not.toContain("frame-check-secret");
+  });
+
   it("masks a value attribute that a script changes later", async () => {
     const json = await recordPage(
       `<input id="h" type="hidden"><select><option id="o">o</option></select>`,
