@@ -9,7 +9,7 @@ import { Button } from "@everr/ui/components/button";
 import { ResizableHandle, ResizablePanel, usePanelRef } from "@everr/ui/components/resizable";
 import { easeSplit, fadeIn, fold, unfold } from "@everr/ui/lib/unfold";
 import { cn } from "@everr/ui/lib/utils";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Pause, Play } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -104,7 +104,6 @@ function ClipPlayer({
   focusLabel: string;
   picker: ReactNode;
 }) {
-  const queryClient = useQueryClient();
   const stageRef = useRef<ReplayHandle>(null);
   const panelRef = usePanelRef();
   const panelElement = useRef<HTMLDivElement>(null);
@@ -144,17 +143,23 @@ function ClipPlayer({
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
+  // The player shows the Clip as far as its events go. A refresh that shows the
+  // Clip longer leaves it so until the events to that end have arrived.
+  const loaded = useMemo(
+    () => (recording.data ? { ...clip, endMs: recording.data.endMs } : clip),
+    [clip, recording.data],
+  );
   const events = useMemo(
-    () => recording.data && throughClipEnd(recording.data.events, clip.endMs),
-    [recording.data, clip.endMs],
+    () => recording.data && throughClipEnd(recording.data.events, recording.data.endMs),
+    [recording.data],
   );
   const firstEventMs = events?.[0]?.timestamp;
   const lastEventMs = events?.at(-1)?.timestamp;
   const playable = events ? canDraw(events) : true;
   const blocked = recording.isError || !playable || playerFailed;
-  const startMs = firstEventMs === undefined ? 0 : startOffsetMs(clip, firstEventMs);
+  const startMs = firstEventMs === undefined ? 0 : startOffsetMs(loaded, firstEventMs);
   const offsetMs = positionMs ?? startMs;
-  const timeline = firstEventMs === undefined ? undefined : timelineModel(clip, firstEventMs);
+  const timeline = firstEventMs === undefined ? undefined : timelineModel(loaded, firstEventMs);
   const gaps = gapLabels(recording.data?.gaps ?? []);
 
   // Opens the player paused where playback starts, like the error detail's.
@@ -217,13 +222,6 @@ function ClipPlayer({
     [split],
   );
   const togglePlayback = playing ? pause : play;
-  // A failed query has no data, so it always counts as stale: Retry is the way to try again.
-  const prefetch = () => {
-    const options = clipEventsOptions(clip);
-    if (queryClient.getQueryState(options.queryKey)?.status === "error") return;
-    void queryClient.prefetchQuery(options);
-  };
-
   const facts = (
     <>
       <span className="font-medium">{LABEL}</span>
@@ -257,7 +255,6 @@ function ClipPlayer({
             type="button"
             className="hover:bg-muted/40 flex h-full min-w-0 flex-1 items-center gap-2 px-4"
             aria-expanded={open}
-            onPointerEnter={prefetch}
             onClick={open ? hide : show}
           >
             {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}

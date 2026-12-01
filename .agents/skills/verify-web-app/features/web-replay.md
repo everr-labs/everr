@@ -7,7 +7,7 @@ When a browser session recording (a Clip) covers a trace or an error, the trace 
 - `replay-filter-traces` on `/traces`, the `With session recording` switch adds `withRecording=true` and lists `GET /verify-api/checkout`; rows without a recording (the seeded `POST /checkout`) leave the list.
 - `replay-filter-errors` on `/errors`, the same switch lists `VerifySdkError: checkout exploded` and drops `VerifySeedPaymentError`.
 - `replay-invariant` every row of a filtered list opens a detail that shows the `Session recording` section.
-- `replay-lazy` opening a trace view calls `getCoveringClips` and never `getClipEvents` before the recording row is opened or hovered.
+- `replay-lazy` opening a trace view calls `getCoveringClips` and never `getClipEvents` before the recording row is opened. Hovering it loads nothing.
 - `replay-error-detail` the error detail draws the section below the stack trace, open and paused, and loads the Clip's events with the page.
 - `replay-play` `Play` in the control bar runs the player, the button turns into `Pause`, and the clock advances.
 - `replay-split` in the trace view the closed player is 32px tall with `aria-expanded=false`, the row opens it with an animation that keeps the picture at its open size, the handle resizes it, and the row returns it to 32px; opening it again restores the height it had.
@@ -63,7 +63,7 @@ Preconditions:
   ```
 
   The `test` exits `0`, and `replay-05-invariant.txt` lists at least one row per list and no `EMPTY` or `MISSING` line (`replay-invariant`).
-- **Lazy lookup.** Open the checkout trace from the filtered list without hovering the recording row, then measure a reload:
+- **Lazy lookup.** Open the checkout trace from the filtered list without opening the recording row, then measure a reload:
 
   ```bash
   agent-browser open "$WEB/traces?withRecording=true" && agent-browser wait --text "/verify-api/checkout"
@@ -134,7 +134,7 @@ Preconditions:
 
 ## Gotchas
 
-- `agent-browser click` moves the pointer over its target first, and hovering the trace view's recording row prefetches the events. Measure `replay-lazy` before any click or hover on that row.
+- The player's events are one request, stopped when the player goes away (its signal is passed to the server function) and dropped from the cache a few seconds later. A refresh that shows a Clip longer fetches it again and the open player keeps playing meanwhile, adding the new events.
 - A Clip lands about 10 s after the error that triggered it (60 s for a manual Clip). An empty lookup goes stale after 30 seconds, so a detail opened before the Clip landed shows the section after the next remount, window focus or auto refresh tick, without a full reload.
 - A trace is listed when any span in the selected range belongs to it. Its recorded span can start before or after the range, as in its detail.
 - When the error and the failed request share a Clip, both details show `ERROR TRIGGER`. Assert on `TRIGGER`.
