@@ -35,82 +35,81 @@ export function buildAttributeClauses(
     const index = startIndex + i;
     const column = columnFor(filter.source);
     const keyParam = `attrKey${index}`;
-    const valsParam = `attrVals${index}`;
-    const exists = `has(${attributeKeysColumn(column)}, {${keyParam}:String})`;
-    const text = attributeText(column, filter.key);
-
-    switch (filter.op) {
-      case "in":
-        if (filter.values.length === 0) return;
-        params[keyParam] = filter.key;
-        clauses.push(`${exists} AND ${text} IN {${valsParam}:Array(String)}`);
-        params[valsParam] = filter.values;
-        break;
-      case "not_in":
-        // Require the key to exist: "is not" means present with a different
-        // value, not absent. The dedicated `missing` op covers absence, which
-        // keeps the four operators a clean partition: in plus not_in equals
-        // exists.
-        if (filter.values.length === 0) return;
-        params[keyParam] = filter.key;
-        clauses.push(`(${exists} AND ${text} NOT IN {${valsParam}:Array(String)})`);
-        params[valsParam] = filter.values;
-        break;
-      case "contains":
-      case "not_contains": {
-        // Like not_in, "does not contain" means present with a value that
-        // lacks the text; `missing` covers absence.
-        const value = filter.values[0];
-        if (!value) return;
-        params[keyParam] = filter.key;
-        params[valsParam] = value;
-        const contains = `positionCaseInsensitiveUTF8(${text}, {${valsParam}:String}) > 0`;
-        clauses.push(
-          filter.op === "contains"
-            ? `${exists} AND ${contains}`
-            : `(${exists} AND NOT ${contains})`,
-        );
-        break;
-      }
-      case "matches": {
-        // RE2 syntax, as ClickHouse's match() reads it.
-        const value = filter.values[0];
-        if (!value) return;
-        params[keyParam] = filter.key;
-        params[valsParam] = value;
-        clauses.push(`${exists} AND match(${text}, {${valsParam}:String})`);
-        break;
-      }
-      case "gt":
-      case "gte":
-      case "lt":
-      case "lte": {
-        // Attribute values are read as text, so a value that is not a number
-        // never matches a comparison.
-        const value = Number(filter.values[0]);
-        if (
-          filter.values[0] === undefined ||
-          filter.values[0].trim() === "" ||
-          !Number.isFinite(value)
-        )
-          return;
-        params[keyParam] = filter.key;
-        params[valsParam] = value;
-        clauses.push(
-          `${exists} AND toFloat64OrNull(${text}) ${COMPARISONS[filter.op]} {${valsParam}:Float64}`,
-        );
-        break;
-      }
-      case "exists":
-        params[keyParam] = filter.key;
-        clauses.push(exists);
-        break;
-      case "missing":
-        params[keyParam] = filter.key;
-        clauses.push(`NOT ${exists}`);
-        break;
-    }
+    const clause = attributePredicate(filter, {
+      exists: `has(${attributeKeysColumn(column)}, {${keyParam}:String})`,
+      text: attributeText(column, filter.key),
+      valsParam: `attrVals${index}`,
+      params,
+    });
+    if (!clause) return;
+    params[keyParam] = filter.key;
+    clauses.push(clause);
   });
 
   return { clauses, params };
+}
+
+// One filter's predicate, given how a domain tests the key's presence
+// (`exists`) and reads its value as text (`text`). Binds the value under
+// `valsParam`; the caller binds the key. Undefined when the filter has no
+// value to apply.
+export function attributePredicate(
+  filter: { op: AttributeOp; values?: readonly string[] },
+  {
+    exists,
+    text,
+    valsParam,
+    params,
+  }: { exists: string; text: string; valsParam: string; params: Record<string, unknown> },
+): string | undefined {
+  const values = filter.values ?? [];
+  switch (filter.op) {
+    case "in":
+      if (values.length === 0) return undefined;
+      params[valsParam] = values;
+      return `${exists} AND ${text} IN {${valsParam}:Array(String)}`;
+    case "not_in":
+      // Require the key to exist: "is not" means present with a different
+      // value, not absent. The dedicated `missing` op covers absence, which
+      // keeps the four operators a clean partition: in plus not_in equals
+      // exists.
+      if (values.length === 0) return undefined;
+      params[valsParam] = values;
+      return `(${exists} AND ${text} NOT IN {${valsParam}:Array(String)})`;
+    case "contains":
+    case "not_contains": {
+      // Like not_in, "does not contain" means present with a value that
+      // lacks the text; `missing` covers absence.
+      const value = values[0];
+      if (!value) return undefined;
+      params[valsParam] = value;
+      const contains = `positionCaseInsensitiveUTF8(${text}, {${valsParam}:String}) > 0`;
+      return filter.op === "contains"
+        ? `${exists} AND ${contains}`
+        : `(${exists} AND NOT ${contains})`;
+    }
+    case "matches": {
+      // RE2 syntax, as ClickHouse's match() reads it.
+      const value = values[0];
+      if (!value) return undefined;
+      params[valsParam] = value;
+      return `${exists} AND match(${text}, {${valsParam}:String})`;
+    }
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte": {
+      // Attribute values are read as text, so a value that is not a number
+      // never matches a comparison.
+      const raw = values[0];
+      const value = Number(raw);
+      if (raw === undefined || raw.trim() === "" || !Number.isFinite(value)) return undefined;
+      params[valsParam] = value;
+      return `${exists} AND toFloat64OrNull(${text}) ${COMPARISONS[filter.op]} {${valsParam}:Float64}`;
+    }
+    case "exists":
+      return exists;
+    case "missing":
+      return `NOT ${exists}`;
+  }
 }

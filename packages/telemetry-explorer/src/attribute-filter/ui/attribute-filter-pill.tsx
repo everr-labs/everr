@@ -91,7 +91,9 @@ function OneValueInput({
   const numeric = opIsNumeric(op);
   const invalid = numeric && draft.trim() !== "" && !Number.isFinite(Number(draft));
   const commit = () => {
-    if (!invalid && draft.trim() !== value) onCommit(draft.trim());
+    // Spaces around a substring or pattern are part of what it matches.
+    const next = numeric ? draft.trim() : draft;
+    if (!invalid && next !== value) onCommit(next);
   };
   return (
     <div className="flex flex-col gap-1 border-t p-1.5">

@@ -1,5 +1,6 @@
 import { parseExactTimeRange } from "@everr/ui/lib/time-range";
 import type { AttributeSource } from "../../attribute-filter/schemas";
+import { attributePredicate } from "../../attribute-filter/sql/where";
 import type { ProfileFilterInput } from "./schemas";
 
 // The exporter writes profile attributes as maps, not the JSON columns of logs
@@ -88,28 +89,12 @@ export function attributeClause(
 ): string | undefined {
   const column = profileAttributeColumn(filter.source);
   const keyParam = `attrKey${index}`;
-  const valsParam = `attrVals${index}`;
-  const exists = `mapContains(${column}, {${keyParam}:String})`;
-  const value = `${column}[{${keyParam}:String}]`;
-  const values = filter.values ?? [];
-  switch (filter.op) {
-    case "in":
-      if (values.length === 0) return undefined;
-      params[keyParam] = filter.key;
-      params[valsParam] = values;
-      return `${exists} AND ${value} IN {${valsParam}:Array(String)}`;
-    case "not_in":
-      // Present with another value, as on the other Explore pages; `missing`
-      // covers absence.
-      if (values.length === 0) return undefined;
-      params[keyParam] = filter.key;
-      params[valsParam] = values;
-      return `(${exists} AND ${value} NOT IN {${valsParam}:Array(String)})`;
-    case "exists":
-      params[keyParam] = filter.key;
-      return exists;
-    case "missing":
-      params[keyParam] = filter.key;
-      return `NOT ${exists}`;
-  }
+  const clause = attributePredicate(filter, {
+    exists: `mapContains(${column}, {${keyParam}:String})`,
+    text: `${column}[{${keyParam}:String}]`,
+    valsParam: `attrVals${index}`,
+    params,
+  });
+  if (clause) params[keyParam] = filter.key;
+  return clause;
 }

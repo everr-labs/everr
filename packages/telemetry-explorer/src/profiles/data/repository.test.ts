@@ -41,6 +41,23 @@ describe("buildProfileWhere", () => {
     });
   });
 
+  it("applies text and number operators to attributes", () => {
+    const { clause, params } = buildProfileWhere({
+      timeRange,
+      attributes: [
+        { source: "resource", key: "host.name", op: "contains", values: ["web"] },
+        { source: "sample", key: "thread.id", op: "gte", values: ["10"] },
+      ],
+    });
+    expect(clause).toContain(
+      "positionCaseInsensitiveUTF8(ResourceAttributes[{attrKey0:String}], {attrVals0:String}) > 0",
+    );
+    expect(clause).toContain(
+      "toFloat64OrNull(SampleAttributes[{attrKey1:String}]) >= {attrVals1:Float64}",
+    );
+    expect(params).toMatchObject({ attrVals0: "web", attrVals1: 10 });
+  });
+
   it("leaves out idle samples unless they are asked for", () => {
     expect(buildProfileWhere({ timeRange, attributes: [] }).clause).toContain(
       "FunctionNames[-1] != '(idle)'",

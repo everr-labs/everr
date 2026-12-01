@@ -5,6 +5,7 @@ import type {
   AttributeSource,
 } from "../../attribute-filter/schemas";
 import { ATTRIBUTE_KEY_PER_SOURCE_LIMIT } from "../../attribute-filter/sql/keys";
+import { attributePredicate } from "../../attribute-filter/sql/where";
 import { ENVIRONMENT_ATTRIBUTE } from "../../filters/ui/dedicated-attributes";
 import { validateTableName } from "../../sql/table";
 import type { SqlClient } from "../../traces/data/client";
@@ -378,26 +379,15 @@ function attributeClauses(attributes: AttributeFilter[]) {
   attributes.forEach((filter, i) => {
     const column = attributeColumn(filter.source);
     const key = `attrKey${i}`;
-    const values = `attrVals${i}`;
-    const exists = `mapContains(${column}, {${key}:String})`;
-    const value = `${column}[{${key}:String}]`;
-    switch (filter.op) {
-      case "in":
-      case "not_in":
-        if (filter.values.length === 0) return;
-        clauses.push(
-          `${exists} AND ${value} ${filter.op === "in" ? "IN" : "NOT IN"} {${values}:Array(String)}`,
-        );
-        params[values] = filter.values;
-        break;
-      case "exists":
-        clauses.push(exists);
-        break;
-      case "missing":
-        clauses.push(`NOT ${exists}`);
-        break;
-    }
+    const clause = attributePredicate(filter, {
+      exists: `mapContains(${column}, {${key}:String})`,
+      text: `${column}[{${key}:String}]`,
+      valsParam: `attrVals${i}`,
+      params,
+    });
+    if (!clause) return;
     params[key] = filter.key;
+    clauses.push(clause);
   });
   return { clauses, params };
 }

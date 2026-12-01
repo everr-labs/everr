@@ -79,6 +79,14 @@ describe("AttributeFilterPill", () => {
     expect(onChange).toHaveBeenCalledWith({ ...baseFilter, op: "contains", values: ["prod"] });
   });
 
+  it("keeps the spaces around a text value", () => {
+    const { onChange } = renderPill({ ...baseFilter, op: "contains" }, { defaultOpen: true });
+    const input = screen.getByRole("textbox", { name: "Value" });
+    fireEvent.change(input, { target: { value: " prod " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith({ ...baseFilter, op: "contains", values: [" prod "] });
+  });
+
   it("does not apply a number operator's value that is not a number", () => {
     const { onChange } = renderPill({ ...baseFilter, op: "gt" }, { defaultOpen: true });
     const input = screen.getByRole("textbox", { name: "Value" });
