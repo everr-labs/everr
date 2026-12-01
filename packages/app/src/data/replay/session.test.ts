@@ -291,6 +291,49 @@ describe("clipEvents", () => {
     expect(gaps).toEqual([]);
   });
 
+  it("reports a gap for a Segment whose body is JSON but not a list of events", async () => {
+    plan({
+      clips: [clipRow({ startMs: T0, endMs: T0 + 5_000 })],
+      recordings: [
+        segRow(body([event(4, T0 + 100, { href: "/" })]), { segment_index: 0 }),
+        segRow("{}", { segment_index: 1 }),
+      ],
+    });
+
+    const { events, gaps } = await clipEvents(ORG, CLIP_ID, T0);
+
+    expect(events.map((e) => e.timestamp)).toEqual([T0 + 100]);
+    expect(gaps).toEqual([{ kind: "piece", streamId: STREAM, eventIndex: 1 }]);
+  });
+
+  it("reports a gap for a piece whose index or count cannot be a piece of the read", async () => {
+    plan({
+      clips: [clipRow({ startMs: T0, endMs: T0 + 5_000 })],
+      recordings: [
+        segRow(body([event(4, T0 + 100, { href: "/" })]), { segment_index: 0 }),
+        segRow("x", {
+          segment_index: 1,
+          event_index: "7",
+          piece: "4294967294",
+          pieces: "4294967295",
+        }),
+        segRow("x", { segment_index: 2, event_index: "8", piece: "2", pieces: "2" }),
+        segRow("x", { segment_index: 3, event_index: "9", piece: "0.5", pieces: "2" }),
+      ],
+    });
+
+    const started = performance.now();
+    const { events, gaps } = await clipEvents(ORG, CLIP_ID, T0);
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(events.map((e) => e.timestamp)).toEqual([T0 + 100]);
+    expect(gaps).toEqual([
+      { kind: "piece", streamId: STREAM, eventIndex: 7 },
+      { kind: "piece", streamId: STREAM, eventIndex: 8 },
+      { kind: "piece", streamId: STREAM, eventIndex: 9 },
+    ]);
+  });
+
   it("reads a Clip whose Segments are all [] as no events and no gap", async () => {
     plan({
       clips: [clipRow({ startMs: T0, endMs: T0 + 5_000 })],

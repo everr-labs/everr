@@ -437,22 +437,34 @@ function reassemble(
 
   for (const s of ordered) {
     if (!s.pieces) {
-      try {
-        const parsed: unknown = JSON.parse(s.body);
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            if (isRrwebEvent(item)) events.push(item);
-          }
+      const parsed = parseJson(s.body);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (isRrwebEvent(item)) events.push(item);
         }
-      } catch {
+      } else {
         gaps.push({ kind: "piece", streamId, eventIndex: s.segmentIndex });
       }
       continue;
     }
     const key = s.eventIndex;
     const count = Number(s.pieces);
+    const piece = Number(s.piece);
+    // The piece attributes are client-sent and index an array. An event in more
+    // pieces than the Segments read can never complete, so that bounds both.
+    if (
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > ordered.length ||
+      !Number.isInteger(piece) ||
+      piece < 0 ||
+      piece >= count
+    ) {
+      gaps.push({ kind: "piece", streamId, eventIndex: Number(key) || s.segmentIndex });
+      continue;
+    }
     const slot = open.get(key) ?? { parts: [], count };
-    slot.parts[Number(s.piece)] = s.body;
+    slot.parts[piece] = s.body;
     slot.count = count;
     open.set(key, slot);
     if (slot.parts.filter((p) => p !== undefined).length === count) {
@@ -469,6 +481,14 @@ function reassemble(
     gaps.push({ kind: "piece", streamId, eventIndex: Number(key) || 0 });
   }
   return { events, gaps };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 function isRrwebEvent(value: unknown): value is RrwebEvent {
