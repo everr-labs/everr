@@ -5,6 +5,13 @@ import type { RecordingOptions } from "../recording.js";
 type RecordOptions = NonNullable<Parameters<typeof record>[0]>;
 export type FormElement = Element & { type?: string; value?: string };
 
+/**
+ * An element of any realm. rrweb records same-origin iframes, and their nodes
+ * come from the window of the iframe, so `instanceof Element` is false for them.
+ */
+export const isElement = (node: Node | null | undefined): node is FormElement =>
+  node?.nodeType === 1;
+
 const MEDIA = 'img,svg,video,object,picture,embed,map,audio,link[rel*="icon"]';
 // The attributes that hold text for a person, or a second copy of masked text
 // that a machine reads, as content and datetime do. An aria-* key that holds a
@@ -125,7 +132,7 @@ const stripStyle = (value: unknown): unknown => {
 export function privacy(options: RecordingOptions, nodeOf: (id: number) => Node | null) {
   const element = (id: number): FormElement | null => {
     const node = nodeOf(id);
-    return node instanceof Element ? node : null;
+    return isElement(node) ? node : null;
   };
   const inStyle = (id: number) => nodeOf(id)?.parentElement?.tagName.toLowerCase() === "style";
   const list = (selectors: string[] | undefined, ...markers: string[]) =>

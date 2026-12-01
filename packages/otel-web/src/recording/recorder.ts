@@ -7,7 +7,7 @@ import type { InstrumentationContext } from "../instrumentations/runtime.js";
 import type { SegmentRequest, SendEvent } from "../pipeline/emitter.js";
 import type { RecordingClip, RecordingOptions, StartClipOptions } from "../recording.js";
 import { randomHex } from "../state/session.js";
-import { privacy } from "./privacy.js";
+import { isElement, privacy } from "./privacy.js";
 
 const WINDOW_MS = 5 * 60_000;
 const MAX_BYTES = 10_000_000;
@@ -293,8 +293,10 @@ export function startStream(
   // from the bucket of its nearest <svg>.
   const allowed = (id: number, now: number) => {
     const node = record.mirror.getNode(id);
-    // Only an SVG node walks up; an HTML node pays from its own bucket.
-    const svg = node instanceof SVGElement ? node.closest("svg") : null;
+    // Only an SVG node walks up; an HTML node pays from its own bucket. The
+    // namespace tells SVG in any realm, as a node of an iframe is not an SVGElement here.
+    const svg =
+      isElement(node) && node.namespaceURI === "http://www.w3.org/2000/svg" && node.closest("svg");
     const key = svg ? record.mirror.getId(svg) : id;
     const [tokens, time] = buckets.get(key) ?? [BUCKET_TOKENS, now];
     const refilled = Math.min(BUCKET_TOKENS, tokens + (now - time) * TOKENS_PER_MS);

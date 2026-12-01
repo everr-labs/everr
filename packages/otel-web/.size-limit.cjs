@@ -94,12 +94,12 @@ module.exports = [
     limit: "1.05 KB",
   },
   {
-    // rrweb record is most of it.
+    // rrweb record is most of it. Raised for the realm-independent element checks.
     name: "recording chunk",
     path: "dist/recording/recorder.js",
     import: "{ startStream }",
     gzip: true,
     ignore: ["@everr/otel-web"],
-    limit: "26.6 KB",
+    limit: "26.7 KB",
   },
 ];
