@@ -12,6 +12,7 @@ import { cn } from "@everr/ui/lib/utils";
 import { type QueryKey, type UseQueryOptions, useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { type ComponentType, useId, useState } from "react";
+import { usePrefetchOnIntent } from "./use-prefetch-on-intent";
 
 export interface ExploreFilterPillProps<TData, TQueryKey extends QueryKey> {
   /** Human label for the filter, e.g. "Service". Drives the clear control's name. */
@@ -66,6 +67,7 @@ export function ExploreFilterPill<TData, TQueryKey extends QueryKey>({
     ...options,
     enabled: open,
   });
+  const prefetchProps = usePrefetchOnIntent(options);
 
   const count = values.length;
   const isActive = count > 0;
@@ -92,6 +94,7 @@ export function ExploreFilterPill<TData, TQueryKey extends QueryKey>({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        {...prefetchProps}
         render={
           <Button
             id={id}
