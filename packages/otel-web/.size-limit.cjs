@@ -94,7 +94,7 @@ module.exports = [
     limit: "1.05 KB",
   },
   {
-    // rrweb record is most of it. Raised for the realm-independent element checks.
+    // rrweb record is most of it.
     name: "recording chunk",
     path: "dist/recording/recorder.js",
     import: "{ startStream }",

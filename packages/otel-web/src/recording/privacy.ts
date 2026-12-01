@@ -157,8 +157,6 @@ export function privacy(options: RecordingOptions, nodeOf: (id: number) => Node 
     patterns.some((pattern) =>
       pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : pattern === name,
     );
-  // maskAttributes adds to the defaults. A key that it lists is masked, also a
-  // UI state key.
   const maskAttribute = (name: string) =>
     listed(options.maskAttributes ?? [], name) ||
     (!UI_STATE.test(name) && listed(DEFAULT_ATTRIBUTES, name));
