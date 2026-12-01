@@ -55,3 +55,17 @@ func TestReadWireMarksTheRowsFromBeforeTheClip(t *testing.T) {
 		t.Fatalf("rows = %+v", w.rows)
 	}
 }
+
+func TestReadWireMarksTheRowsOfTheClipAfterTheRead(t *testing.T) {
+	w, err := readWire([]byte("{\"format\":1,\"read_ms\":5}\n" +
+		"{\"segment_index\":3,\"Body\":\"\",\"event_index\":\"\",\"piece\":\"\",\"pieces\":\"\",\"earlier\":1,\"later\":1}\n" +
+		"{\"segment_index\":4,\"Body\":\"\",\"event_index\":\"\",\"piece\":\"\",\"pieces\":\"\",\"earlier\":1,\"later\":0}\n" +
+		"{\"segment_index\":5,\"Body\":\"[]\",\"event_index\":\"\",\"piece\":\"\",\"pieces\":\"\",\"earlier\":0}\n" +
+		"{\"rows\":3}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.rows[0].earlier || !w.rows[0].later || !w.rows[1].earlier || w.rows[1].later || w.rows[2].later {
+		t.Fatalf("rows = %+v", w.rows)
+	}
+}

@@ -8,6 +8,7 @@ package recording
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -100,6 +101,86 @@ func quote(text string) string {
 	}
 	out.WriteByte('"')
 	return out.String()
+}
+
+// urlAttrs hold one URL (ping a list of them, srcset candidates), whatever the
+// tag; `data` only does on an <object>.
+var urlAttrs = []string{
+	"href", "src", "action", "formaction", "poster", "cite", "background", "manifest",
+	"longdesc", "usemap", "codebase", "icon", "xlink:href",
+}
+
+// urlValue is the attribute value `name` of `tag` as printed: a URL without
+// its query, fragment, or credentials, which can hold signed links, reset
+// tokens, and passwords. Other attributes pass through.
+func urlValue(tag, name, value string) string {
+	switch {
+	case name == "srcset" || name == "imagesrcset":
+		return srcsetWithoutQuery(value)
+	case name == "ping":
+		urls := strings.Fields(value)
+		for i, u := range urls {
+			urls[i] = bareURL(u)
+		}
+		return strings.Join(urls, " ")
+	case slices.Contains(urlAttrs, name), name == "data" && tag == "object":
+		return bareURL(value)
+	}
+	return value
+}
+
+// bareURL is a URL without its query, fragment, or credentials. A data: URL
+// keeps its media type and loses its payload, and a javascript: URL its code.
+func bareURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	lower := asciiLower(raw)
+	switch {
+	case strings.HasPrefix(lower, "data:"):
+		head, _, _ := strings.Cut(raw, ",")
+		return head + ","
+	case strings.HasPrefix(lower, "javascript:"):
+		return raw[:len("javascript:")]
+	}
+	if cut := strings.IndexAny(raw, "?#"); cut >= 0 {
+		raw = raw[:cut]
+	}
+	start := 0
+	if scheme := strings.Index(raw, "://"); scheme >= 0 {
+		start = scheme + 3
+	} else if strings.HasPrefix(raw, "//") {
+		start = 2
+	} else {
+		return raw
+	}
+	authority, _, _ := strings.Cut(raw[start:], "/")
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		raw = raw[:start] + raw[start+at+1:]
+	}
+	return raw
+}
+
+// srcsetWithoutQuery strips each candidate URL of a srcset: URLs are runs of
+// non-space characters (they may hold commas), and descriptors follow up to
+// the next comma.
+func srcsetWithoutQuery(value string) string {
+	var out []string
+	for rest := strings.TrimLeftFunc(value, func(c rune) bool { return jsSpace(c) || c == ',' }); rest != ""; {
+		end := strings.IndexFunc(rest, jsSpace)
+		if end < 0 {
+			end = len(rest)
+		}
+		candidate := rest[:end]
+		rest = rest[end:]
+		if trimmed := strings.TrimRight(candidate, ","); trimmed != candidate {
+			out = append(out, bareURL(trimmed))
+		} else {
+			descriptor, remainder, _ := strings.Cut(rest, ",")
+			rest = remainder
+			out = append(out, strings.TrimSpace(bareURL(candidate)+" "+collapse(descriptor)))
+		}
+		rest = strings.TrimLeftFunc(rest, func(c rune) bool { return jsSpace(c) || c == ',' })
+	}
+	return strings.Join(out, ", ")
 }
 
 // pathOf is the path of a page URL, quoted: no origin, query (reset tokens,

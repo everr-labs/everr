@@ -167,7 +167,13 @@ describe("segmentLines", () => {
     const lines = await segmentLines(ORG, clip(), new Date(T0 + 1_000));
     expect(await collect(lines)).toEqual(rows.map(segLine));
     expect(rowReads().map((c) => c.params)).toEqual([
-      { service: "verify-sdk-web", stream: STREAM, fromMs: T0, toMs: T0 + 1_000 },
+      {
+        service: "verify-sdk-web",
+        stream: STREAM,
+        fromMs: T0,
+        toMs: T0 + 1_000,
+        endMs: T0 + 5_000,
+      },
     ]);
     expect(rowReads()[0]?.sql).toContain("ORDER BY segment_index");
   });
@@ -180,8 +186,16 @@ describe("segmentLines", () => {
     plan({ recordings: rows });
     const lines = await collect(await segmentLines(ORG, clip(), new Date(T0 + 1_000)));
     expect(lines.map((l) => JSON.parse(l))).toEqual([
-      { segment_index: 0, Body: "[1]", event_index: "", piece: "", pieces: "", earlier: 0 },
-      { segment_index: 3, Body: "", event_index: "", piece: "", pieces: "", earlier: 1 },
+      {
+        segment_index: 0,
+        Body: "[1]",
+        event_index: "",
+        piece: "",
+        pieces: "",
+        earlier: 0,
+        later: 0,
+      },
+      { segment_index: 3, Body: "", event_index: "", piece: "", pieces: "", earlier: 1, later: 0 },
     ]);
     const [read] = rowReads();
     expect(read?.params).toEqual({
@@ -189,9 +203,33 @@ describe("segmentLines", () => {
       stream: STREAM,
       fromMs: T0,
       toMs: T0 + 1_000,
+      endMs: T0 + 5_000,
     });
     expect(read?.sql).toMatch(/ORDER BY segment_index\s*$/);
     expect(read?.sql).not.toContain("tenant_id");
+  });
+
+  it("adds the indexes of the Clip's Segments after `at` as body-less rows marked later", async () => {
+    const rows = [
+      segRow("[1]", { segment_index: 0, at: T0 + 100 }),
+      segRow("[2]", { segment_index: 2, at: T0 + 3_000 }),
+      segRow("[3]", { segment_index: 3, at: T0 + 6_000 }),
+    ];
+    plan({ recordings: rows });
+    const lines = await collect(await segmentLines(ORG, clip(), new Date(T0 + 1_000)));
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      {
+        segment_index: 0,
+        Body: "[1]",
+        event_index: "",
+        piece: "",
+        pieces: "",
+        earlier: 0,
+        later: 0,
+      },
+      { segment_index: 2, Body: "", event_index: "", piece: "", pieces: "", earlier: 1, later: 1 },
+    ]);
+    expect(rowReads()[0]?.params).toMatchObject({ toMs: T0 + 1_000, endMs: T0 + 5_000 });
   });
 
   it("refuses a read over 32 MiB of Segments before reading a row", async () => {
