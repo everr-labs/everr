@@ -61,10 +61,17 @@ const { program } = fc.letrec<{ step: Step; program: Step[] }>((tie) => {
 
 /**
  * What the program says is active where it runs, from its lexical structure:
- * the span to link samples to, the local root whose name they carry, and
- * whether the span is a local one a child inherits its root from.
+ * the span to link samples to, the local root whose name they carry, whether
+ * the span is a local one a child inherits its root from, and whether OTel
+ * holds an invalid span, which links nothing.
  */
-type Expected = { spanId?: string; traceId?: string; root?: string; local: boolean };
+type Expected = {
+  spanId?: string;
+  traceId?: string;
+  root?: string;
+  local: boolean;
+  invalid?: boolean;
+};
 
 const NOTHING: Expected = { local: false };
 
@@ -93,9 +100,14 @@ async function runStep(step: Step, expected: Expected, at: string, ctx: Run): Pr
     case "span":
       await runSpan(step.body, expected, at, ctx);
       return;
-    case "detachedSpan":
-      ctx.detached.push(runSpan(step.body, expected, at, ctx));
+    case "detachedSpan": {
+      const detached = runSpan(step.body, expected, at, ctx);
+      // Handled now, so a failure waits for runProgram to join it instead of
+      // surfacing as an unhandled rejection.
+      detached.catch(() => {});
+      ctx.detached.push(detached);
       return;
+    }
     case "enter": {
       const [entered, inner] = enter(step.target, expected);
       await context.with(entered, () => run(step.body, inner, at, ctx));
@@ -108,7 +120,7 @@ async function runStep(step: Step, expected: Expected, at: string, ctx: Run): Pr
       await runFrom(queueMicrotask, step.body, expected, at, ctx);
       return;
     case "all":
-      await Promise.all(
+      await settleAll(
         step.branches.map((branch, index) => run(branch, expected, `${at}[${index}]`, ctx)),
       );
       return;
@@ -154,8 +166,11 @@ function runSpan(body: Step[], expected: Expected, at: string, ctx: Run): Promis
   return tracer.startActiveSpan(name, async (span) => {
     const { traceId, spanId } = span.spanContext();
     const root = expected.local ? expected.root : name;
-    await run(body, { traceId, spanId, root, local: true }, `${at}<${name}>`, ctx);
-    span.end();
+    try {
+      await run(body, { traceId, spanId, root, local: true }, `${at}<${name}>`, ctx);
+    } finally {
+      span.end();
+    }
   });
 }
 
@@ -174,16 +189,24 @@ function enter(target: "same" | "root" | "remote" | "invalid", expected: Expecte
       ] as const;
     }
     case "invalid":
-      return [trace.setSpan(active, trace.wrapSpanContext(INVALID_SPAN_CONTEXT)), NOTHING] as const;
+      return [
+        trace.setSpan(active, trace.wrapSpanContext(INVALID_SPAN_CONTEXT)),
+        { local: false, invalid: true },
+      ] as const;
   }
 }
 
 /** The active span and root, as OTel and as the wall profiler see them, must match the program. */
 function check(expected: Expected, at: string) {
   const span = trace.getSpan(context.active())?.spanContext();
-  const otel = span && trace.isSpanContextValid(span) ? `${span.traceId}:${span.spanId}` : "none";
+  const otel = !span
+    ? "none"
+    : trace.isSpanContextValid(span)
+      ? `${span.traceId}:${span.spanId}`
+      : "invalid";
   const want = expected.spanId ? `${expected.traceId}:${expected.spanId}` : "none";
-  if (otel !== want) throw new Error(`${at}: OTel has ${otel}, expected ${want}`);
+  const wantOtel = expected.invalid ? "invalid" : want;
+  if (otel !== wantOtel) throw new Error(`${at}: OTel has ${otel}, expected ${wantOtel}`);
 
   const held: unknown = time.getContext();
   const labels = sampleLabels({
@@ -198,15 +221,30 @@ function check(expected: Expected, at: string) {
   }
 }
 
+/**
+ * Like `Promise.all`, but waits for every promise to settle before it rethrows
+ * the first failure, so no branch keeps running into the next case.
+ */
+async function settleAll(promises: Promise<void>[]) {
+  const failed = (await Promise.allSettled(promises)).find(
+    (result) => result.status === "rejected",
+  );
+  if (failed) throw failed.reason;
+}
+
 async function runProgram(steps: Step[], scheduler: fc.Scheduler) {
   const ctx: Run = { scheduler, detached: [] };
-  await scheduler.waitFor(context.with(ROOT_CONTEXT, () => run(steps, NOTHING, "", ctx)));
-  // Detached spans can start more detached spans; wait until none are left.
+  const failures: unknown[] = [];
+  const main = context.with(ROOT_CONTEXT, () => run(steps, NOTHING, "", ctx));
+  await scheduler.waitFor(main).catch((error: unknown) => failures.push(error));
+  // Detached spans can start more detached spans; wait until none are left,
+  // even after a failure, so none outlives the case.
   for (let done = 0; done < ctx.detached.length;) {
     const batch = ctx.detached.slice(done);
     done = ctx.detached.length;
-    await scheduler.waitFor(Promise.all(batch));
+    await scheduler.waitFor(settleAll(batch)).catch((error: unknown) => failures.push(error));
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 describe("profiler context", () => {
