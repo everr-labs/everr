@@ -728,11 +728,7 @@ func (m *mirror) outline(id, depth int, masked *bool) []viewItem {
 	}
 	add("label", label, textCap)
 	if tag == "a" {
-		href := m.stringAttr(id, "href")
-		if cut := strings.IndexAny(href, "?#"); cut >= 0 {
-			href = href[:cut]
-		}
-		add("href", href, urlCap)
+		add("href", bareURL(m.stringAttr(id, "href")), urlCap)
 	}
 	if value := m.stringAttr(id, "value"); value != "" && (tag == "input" || tag == "textarea" || tag == "select") {
 		parts = append(parts, "value="+q(value, textCap))
@@ -834,7 +830,7 @@ func (m *mirror) html(id, depth int) []viewItem {
 			continue
 		}
 		shown++
-		value := escapeHTML(capText(n.attrs.items[i].value.jsString(), htmlValueCap))
+		value := escapeHTML(capText(urlValue(tag, name, n.attrs.items[i].value.jsString()), htmlValueCap))
 		value = strings.NewReplacer("\r", "&#10;", "\n", "&#10;").Replace(value)
 		fmt.Fprintf(&attrs, " %s=\"%s\"", escapeHTML(capText(name, htmlNameCap)), value)
 	}
