@@ -48,6 +48,7 @@ import { Route as WelcomeGuestAuthSignInRouteImport } from './../../app/src/rout
 import { Route as WelcomeGuestAuthSignUpRouteImport } from './../../app/src/routes/_welcome/_guest/auth/sign-up'
 import { Route as DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationPendingRouteImport } from './routes/_welcome/_signedIn/_organization/organization-pending'
 import { Route as DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRouteImport } from './routes/_welcome/_signedIn/_organization/organization-setup'
+import { Route as ApiCliRecordingsSegmentsRouteImport } from './../../app/src/routes/api/cli/recordings/segments'
 import { Route as ApiGithubInstallCallbackRouteImport } from './../../app/src/routes/api/github/install/callback'
 import { Route as ApiGithubInstallStartRouteImport } from './../../app/src/routes/api/github/install/start'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRouteImport } from './../../app/src/routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
@@ -317,6 +318,12 @@ const DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRout
         DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationRoute,
     } as any,
   )
+const ApiCliRecordingsSegmentsRoute =
+  ApiCliRecordingsSegmentsRouteImport.update({
+    id: '/recordings/segments',
+    path: '/recordings/segments',
+    getParentRoute: () => ApiCliRoute,
+  } as any)
 const ApiGithubInstallCallbackRoute =
   ApiGithubInstallCallbackRouteImport.update({
     id: '/api/github/install/callback',
@@ -800,6 +807,7 @@ export interface FileRoutesByFullPath {
   '/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
   '/organization-pending': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationPendingRoute
   '/organization-setup': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/organizations/checkout/success': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationsDotcheckoutDotsuccessRoute
@@ -877,6 +885,7 @@ export interface FileRoutesByTo {
   '/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
   '/organization-pending': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationPendingRoute
   '/organization-setup': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/organizations/checkout/success': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationsDotcheckoutDotsuccessRoute
@@ -958,6 +967,7 @@ export interface FileRoutesById {
   '/_welcome/_guest/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
   '/_welcome/_signedIn/_organization/organization-pending': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationPendingRoute
   '/_welcome/_signedIn/_organization/organization-setup': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRouteWithChildren
@@ -1044,6 +1054,7 @@ export interface FileRouteTypes {
     | '/auth/sign-up'
     | '/organization-pending'
     | '/organization-setup'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/organizations/checkout/success'
@@ -1121,6 +1132,7 @@ export interface FileRouteTypes {
     | '/auth/sign-up'
     | '/organization-pending'
     | '/organization-setup'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/organizations/checkout/success'
@@ -1201,6 +1213,7 @@ export interface FileRouteTypes {
     | '/_welcome/_guest/auth/sign-up'
     | '/_welcome/_signedIn/_organization/organization-pending'
     | '/_welcome/_signedIn/_organization/organization-setup'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
@@ -1549,6 +1562,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/organization-setup'
       preLoaderRoute: typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationOrganizationSetupRouteImport
       parentRoute: typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationRoute
+    }
+    '/api/cli/recordings/segments': {
+      id: '/api/cli/recordings/segments'
+      path: '/recordings/segments'
+      fullPath: '/api/cli/recordings/segments'
+      preLoaderRoute: typeof ApiCliRecordingsSegmentsRouteImport
+      parentRoute: typeof ApiCliRoute
     }
     '/api/github/install/callback': {
       id: '/api/github/install/callback'
@@ -2477,12 +2497,14 @@ interface ApiCliRouteChildren {
   ApiCliMeRoute: typeof ApiCliMeRoute
   ApiCliResourcesRoute: typeof ApiCliResourcesRouteWithChildren
   ApiCliSqlRoute: typeof ApiCliSqlRoute
+  ApiCliRecordingsSegmentsRoute: typeof ApiCliRecordingsSegmentsRoute
 }
 
 const ApiCliRouteChildren: ApiCliRouteChildren = {
   ApiCliMeRoute: ApiCliMeRoute,
   ApiCliResourcesRoute: ApiCliResourcesRouteWithChildren,
   ApiCliSqlRoute: ApiCliSqlRoute,
+  ApiCliRecordingsSegmentsRoute: ApiCliRecordingsSegmentsRoute,
 }
 
 const ApiCliRouteWithChildren =

@@ -1,6 +1,6 @@
 # Browser Events From @everr/otel-web
 
-Use this rule when investigating web-app behavior: page views, clicks, web vitals, frontend errors, or browser-issued requests. It catalogs everything the `@everr/otel-web` SDK emits so you can filter by real names instead of guessing.
+Use this rule when investigating web-app behavior: page views, clicks, web vitals, frontend errors, browser-issued requests, or session recordings. It catalogs everything the `@everr/otel-web` SDK emits so you can filter by real names instead of guessing.
 
 ## Where Browser Data Lands
 
@@ -55,6 +55,43 @@ The INP vital does not use that prefix. It carries the same attribution as the `
 ### Exceptions
 
 `exception.type`, `exception.message`, `exception.stacktrace`, `everr.error.mechanism` (`onerror`, `unhandledrejection`, `react`; a manual `captureError` record carries no mechanism), `everr.react.component_stack` (React boundaries only). These are error logs (`SeverityNumber >= 17`), so the fingerprint grouping in SKILL.md applies to them unchanged.
+
+### Recording Segments
+
+Only with `recording()` from `@everr/otel-web/recording`. A page's buffer (the Stream) is sent as `everr.browser.recording.segment` logs, each event at most once, while a Clip needs it. The `Body` is a JSON array of rrweb events that is already masked. A Segment holds at most 950 KB and never spans two full snapshots, and its `Timestamp` is that of its first event. A Clip is a time range of the Stream. Clips that overlap form a run, and the Segments of a Stream with the same `everr.recording.clip.start` are one recording: group by it. A Clip that opens inside a run and reaches back further moves the start earlier for the Segments sent after it, so such a run is two recordings that overlap. Each Segment says that the Stream is complete from `everr.recording.clip.start` through `everr.recording.segment.end`, and the first Segment of the range starts with a Meta event and a full snapshot. The opening Segment of a Clip carries its id. Two Clips can share Segments, also ones sent before the opening Segment of the later Clip. The close of a Clip always sends a Segment, an empty one (`[]`) when nothing changed, so the range reaches the close time. A page unload sends nothing, so the last seconds before an unload can be missing. Order the events by their timestamps. The index is the send order: it joins the pieces of one event and shows gaps, and a Clip from the buffer can send older events after newer ones. A gap in the index is a request that was lost or dropped at page exit. `clearIdentity()` ends the Stream and starts a new one: a new `everr.recording.stream.id`, index 0, a full snapshot, and the Session of its first Clip. A Clip that was open at the call sends nothing more.
+
+| Attribute                       | Meaning                                                                                                                                                                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `everr.recording.stream.id`     | Random id per Stream; on every record of the page while it buffers                                                                                                                                                      |
+| `everr.recording.segment.index` | Int from 0 per Stream                                                                                                                                                                                                   |
+| `everr.recording.segment.end`   | Unix milliseconds when the Segment was built: every event of the Stream from `everr.recording.clip.start` up to that time is in a Segment with this index or a lower one                                                |
+| `everr.recording.clip.start`    | Unix milliseconds of the start of the run of overlapping Clips: the earliest start of the Clips opened since no Clip was last open. It moves earlier when a later Clip of the run reaches further back, and never later |
+| `session.id`                    | The Session at page load, or of the Stream's first Clip, not a fresh read                                                                                                                                               |
+
+Each Clip opens with exactly one Segment, the first one built after it opened. A Clip that starts at the call takes a full snapshot first, so its opening Segment leaves at the call. When nothing is unsent, the opening Segment has the body `[]` and the time of the call. Two Clips never share an opening Segment. It carries three more attributes:
+
+| Attribute                        | Meaning                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------- |
+| `everr.recording.clip.id`        | Random id of the Clip                                                   |
+| `everr.recording.trigger`        | `error`, `network` for a 5xx or a request with no response, or `manual` |
+| `everr.recording.clip.truncated` | `true` only when the buffer did not reach back to the requested start   |
+
+An event larger than one Segment, in practice a full snapshot with big text or inline images, goes in pieces: consecutive Segments whose `Body` is a slice of that one event's JSON text, not an array. Each piece is cut between characters and holds at most 950 KB of UTF-8, and it carries three more attributes:
+
+| Attribute                      | Meaning                                                        |
+| ------------------------------ | -------------------------------------------------------------- |
+| `everr.recording.event.index`  | The `everr.recording.segment.index` of the event's first piece |
+| `everr.recording.event.piece`  | Int from 0: the place of this piece in the event               |
+| `everr.recording.event.pieces` | The count of pieces of the event                               |
+
+A remote installation stores Segments in `app.recordings`, outside `logs`. The SQL API reads every column of it except `Body` (`SELECT *` is refused): the columns `stream_id`, `segment_index`, `segment_end_ms`, `clip_start_ms`, `clip_id`, `trigger`, and `truncated` hold the attributes above, and Find Clips in `rules/recordings.md` reads them. `everr cloud recording show` reads the page at a moment from the Segments: it handles Piece layout, time order, and shared Segments, and marks the page `coverage incomplete` when a Segment is lost.
+
+Segments carry the rest of the context envelope, but no `TraceId` or `SpanId`: join a Clip to other signals by `session.id`, `everr.recording.stream.id`, and time. Inside the body, rrweb custom events (type 5) mark gaps in the recording by `data.tag`:
+
+| Tag                      | Meaning                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `everr.recording.pause`  | The app called `recorder.pause()`; nothing is recorded until the resume marker |
+| `everr.recording.resume` | The app called `recorder.resume()`; a full snapshot follows                    |
 
 ## Spans (in `traces`)
 
@@ -111,16 +148,31 @@ ORDER BY errors DESC
 LIMIT 20
 ```
 
-What one user session did, in order (events and requests interleaved):
+Recordings (Clips) of the last day: Find Clips in `rules/recordings.md`.
+
+What one user session did, in order: events and requests interleaved, each with its stream id for `everr cloud recording show --stream <stream_id> --at <at_ms>` (`rules/recordings.md`). `detail` is the clicked element, the exception type, the vital and its rating, or a request's status; `ms` is a span's duration.
 
 ```sql
 SELECT * FROM (
-  SELECT Timestamp, EventName AS what, toString(LogAttributes.`url.path`) AS path
+  SELECT Timestamp, toUnixTimestamp64Milli(Timestamp) AS at_ms,
+    toString(LogAttributes.`everr.recording.stream.id`) AS stream_id,
+    EventName AS what,
+    multiIf(EventName = 'exception', toString(LogAttributes.`exception.type`),
+      EventName = 'browser.web_vital', concat(toString(LogAttributes.`browser.web_vital.name`), ' ', toString(LogAttributes.`everr.browser.web_vital.rating`)),
+      toString(LogAttributes.`everr.element.selector`)) AS detail,
+    toString(LogAttributes.`url.path`) AS url,
+    toUInt64(0) AS ms
   FROM logs
   WHERE Timestamp > now() - INTERVAL 24 HOUR
     AND toString(LogAttributes.`session.id`) = '<session-id>'
+    AND EventName != 'everr.browser.recording.segment'
   UNION ALL
-  SELECT Timestamp, SpanName, toString(SpanAttributes.`url.full`)
+  SELECT Timestamp, toUnixTimestamp64Milli(Timestamp),
+    toString(SpanAttributes.`everr.recording.stream.id`),
+    SpanName,
+    toString(SpanAttributes.`http.response.status_code`),
+    toString(SpanAttributes.`url.full`),
+    intDiv(Duration, 1000000)
   FROM traces
   WHERE Timestamp > now() - INTERVAL 24 HOUR
     AND toString(SpanAttributes.`session.id`) = '<session-id>'

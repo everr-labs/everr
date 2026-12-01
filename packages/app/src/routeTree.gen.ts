@@ -44,6 +44,7 @@ import { Route as WelcomeGuestAuthForgotPasswordRouteImport } from './routes/_we
 import { Route as WelcomeGuestAuthResetPasswordRouteImport } from './routes/_welcome/_guest/auth/reset-password'
 import { Route as WelcomeGuestAuthSignInRouteImport } from './routes/_welcome/_guest/auth/sign-in'
 import { Route as WelcomeGuestAuthSignUpRouteImport } from './routes/_welcome/_guest/auth/sign-up'
+import { Route as ApiCliRecordingsSegmentsRouteImport } from './routes/api/cli/recordings/segments'
 import { Route as ApiGithubInstallCallbackRouteImport } from './routes/api/github/install/callback'
 import { Route as ApiGithubInstallStartRouteImport } from './routes/api/github/install/start'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
@@ -273,6 +274,12 @@ const WelcomeGuestAuthSignUpRoute = WelcomeGuestAuthSignUpRouteImport.update({
   path: '/auth/sign-up',
   getParentRoute: () => WelcomeGuestRoute,
 } as any)
+const ApiCliRecordingsSegmentsRoute =
+  ApiCliRecordingsSegmentsRouteImport.update({
+    id: '/recordings/segments',
+    path: '/recordings/segments',
+    getParentRoute: () => ApiCliRoute,
+  } as any)
 const ApiGithubInstallCallbackRoute =
   ApiGithubInstallCallbackRouteImport.update({
     id: '/api/github/install/callback',
@@ -711,6 +718,7 @@ export interface FileRoutesByFullPath {
   '/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
   '/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
@@ -782,6 +790,7 @@ export interface FileRoutesByTo {
   '/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
   '/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
@@ -855,6 +864,7 @@ export interface FileRoutesById {
   '/_welcome/_guest/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/_welcome/_guest/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
   '/_welcome/_guest/auth/sign-up': typeof WelcomeGuestAuthSignUpRoute
+  '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRouteWithChildren
@@ -934,6 +944,7 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/sign-in'
     | '/auth/sign-up'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/runs'
@@ -1005,6 +1016,7 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/sign-in'
     | '/auth/sign-up'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/api/cli/resources/$kind/$project/$slug'
@@ -1077,6 +1089,7 @@ export interface FileRouteTypes {
     | '/_welcome/_guest/auth/reset-password'
     | '/_welcome/_guest/auth/sign-in'
     | '/_welcome/_guest/auth/sign-up'
+    | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
@@ -1392,6 +1405,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/auth/sign-up'
       preLoaderRoute: typeof WelcomeGuestAuthSignUpRouteImport
       parentRoute: typeof WelcomeGuestRoute
+    }
+    '/api/cli/recordings/segments': {
+      id: '/api/cli/recordings/segments'
+      path: '/recordings/segments'
+      fullPath: '/api/cli/recordings/segments'
+      preLoaderRoute: typeof ApiCliRecordingsSegmentsRouteImport
+      parentRoute: typeof ApiCliRoute
     }
     '/api/github/install/callback': {
       id: '/api/github/install/callback'
@@ -2221,12 +2241,14 @@ interface ApiCliRouteChildren {
   ApiCliMeRoute: typeof ApiCliMeRoute
   ApiCliResourcesRoute: typeof ApiCliResourcesRouteWithChildren
   ApiCliSqlRoute: typeof ApiCliSqlRoute
+  ApiCliRecordingsSegmentsRoute: typeof ApiCliRecordingsSegmentsRoute
 }
 
 const ApiCliRouteChildren: ApiCliRouteChildren = {
   ApiCliMeRoute: ApiCliMeRoute,
   ApiCliResourcesRoute: ApiCliResourcesRouteWithChildren,
   ApiCliSqlRoute: ApiCliSqlRoute,
+  ApiCliRecordingsSegmentsRoute: ApiCliRecordingsSegmentsRoute,
 }
 
 const ApiCliRouteWithChildren =
