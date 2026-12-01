@@ -35,7 +35,7 @@ everr local status
 
 Use the returned `otlp:` URL as your SDK's OTLP/HTTP base endpoint and the `ui:` URL to open the local UI. Endpoint ports can vary, so use the values from your own status output.
 
-If your app already emits OpenTelemetry, point its development exporter at that endpoint. Otherwise, configure the [OpenTelemetry SDK and instrumentation for your language](https://opentelemetry.io/docs/languages/). Set `service.name` to a stable name for each service and `deployment.environment.name` to `development`. Enable the signals you need, such as request spans and structured logs. An existing logger needs an OpenTelemetry integration to export its output.
+If your app already emits OpenTelemetry, point its development exporter at that endpoint. Otherwise, configure the [OpenTelemetry SDK and instrumentation for your language](https://opentelemetry.io/docs/languages/). Some frameworks need more than the standard SDK, so check the framework guides first, such as [Laravel Rust](/docs/guides/laravel-rust). Set `service.name` to a stable name for each service and `deployment.environment.name` to `development`. Enable the signals you need, such as request spans and structured logs. An existing logger needs an OpenTelemetry integration to export its output.
 
 Keep local export in development and test configuration. Restart the app after changing its telemetry setup, then exercise the path you chose.
 
