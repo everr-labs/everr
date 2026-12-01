@@ -1,6 +1,6 @@
 id: php-runtime
 name: PHP Runtime
-description: CPU cores used by PHP, reporting workers and script memory peaks, with per-worker memory pressure, HTTP traffic, OPcache and garbage collection.
+description: Track PHP CPU and worker activity, observed memory peaks by host, HTTP traffic, OPcache capacity, and time spent collecting garbage.
 category: Runtime
 requires:
   - signal: metrics
@@ -177,8 +177,8 @@ document:
         kind: Panel
         spec:
           display:
-            name: Script peak memory (P95)
-            description: 95th percentile of observed script peaks in the last complete bucket with data. Includes PHP allocator overhead.
+            name: Observed peak memory (P95)
+            description: 95th percentile of observed PHP memory peaks, including allocator overhead, in the last complete interval with data. PHP tracks the peak since execution began or the last explicit reset. A persistent worker can serve many requests in that time.
           plugin:
             kind: StatChart
             spec:
@@ -220,7 +220,7 @@ document:
         spec:
           display:
             name: Highest memory pressure
-            description: Highest observed script peak as a percentage of its configured memory limit in the last complete bucket with data.
+            description: Highest observed PHP memory peak relative to its configured limit in the last complete interval with data. A persistent worker can retain a peak from an earlier request.
           plugin:
             kind: StatChart
             spec:
@@ -338,8 +338,8 @@ document:
         kind: Panel
         spec:
           display:
-            name: Script peak memory
-            description: Compare the median, 95th percentile and maximum script peak per interval. A widening gap reveals occasional memory-heavy executions.
+            name: Observed peak memory
+            description: Median, P95 and maximum of the observed PHP memory peaks per interval. In classic PHP-FPM a peak normally covers one request. In a long-running script or worker it covers execution since startup or the last explicit peak reset.
           plugin:
             kind: TimeSeriesChart
             spec:
@@ -382,12 +382,12 @@ document:
         kind: Panel
         spec:
           display:
-            name: Peak memory by worker (% of PHP limit)
-            description: Each worker contributes its highest script peak per interval as a percentage of its PHP memory limit. For ranges of 2 days or more, compare the median, P95 and highest worker peaks. Zoom in to see up to 12 individual PIDs ranked by their peaks. Blank cells have no usable sample.
+            name: Peak PHP memory by host (% of limit)
+            description: Each row is a service on a host. Each cell shows the highest observed PHP memory peak as a percentage of its matching limit. Up to 12 service and host pairs are ranked by their highest percentage over the selected range.
           plugin:
             kind: Heatmap
             spec:
-              yColumn: process
+              yColumn: service_host
               valueColumn: pressure
               colorScheme: greenYellowRed
               min: 0
@@ -412,13 +412,13 @@ document:
                           FROM (
                             SELECT TimeUnix, worker_id AS worker, Attributes['memory.type'] AS component, Value
                             FROM metrics_sum
-                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
                               AND AggregationTemporality = 2 AND component IN ('emalloc', 'overhead')
                               AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
                             UNION ALL
                             SELECT TimeUnix, worker_id AS worker, 'limit' AS component, Value
                             FROM metrics_gauge
-                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.limit'
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.limit'
                               AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
                           )
                           WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
@@ -426,32 +426,19 @@ document:
                           HAVING uniqExactIf(Value, component = 'emalloc') = 1
                              AND uniqExactIf(Value, component = 'overhead') = 1
                              AND uniqExactIf(Value, component = 'limit') = 1 AND memory_limit > 0
-                      ), parseDateTimeBestEffort({from:String}) AS range_start,
-                      parseDateTimeBestEffort({to:String}) >= range_start + INTERVAL 2 DAY AS overview,
-                      cells AS (
-                        SELECT if(overview,
-                                  toStartOfInterval(TimeUnix, toIntervalSecond(6 * {step:UInt32}), range_start),
-                                  toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND)) AS ts,
-                               worker, max(100 * peak / memory_limit) AS pressure
-                        FROM samples GROUP BY ts, worker
+                      ), cells AS (
+                        SELECT toStartOfInterval(TimeUnix, toIntervalSecond(6 * {step:UInt32}), parseDateTimeBestEffort({from:String})) AS ts,
+                               tuple(worker.1, worker.2, worker.3) AS location,
+                               max(100 * peak / memory_limit) AS pressure
+                        FROM samples WHERE worker.3 != '(none)'
+                        GROUP BY ts, location
                       ), ranked AS (
-                        SELECT *, max(pressure) OVER (PARTITION BY worker) AS worst FROM cells WHERE NOT overview
-                      ), worker_rows AS (
-                        SELECT ts, if(uniqExact(worker) OVER (PARTITION BY worker.6) = 1, concat('PID ', worker.6),
-                                      arrayStringConcat(arrayFilter(x -> x != '', [concat('PID ', worker.6), worker.2, worker.3, worker.4, worker.5, worker.1]), ' / ')) AS process,
-                               pressure, dense_rank() OVER (ORDER BY worst DESC, worker) AS row_order
-                        FROM ranked QUALIFY row_order <= 12
-                      ), population AS (
-                        SELECT ts, quantilesExact(0.5, 0.95)(pressure) AS percentiles, max(pressure) AS highest
-                        FROM cells WHERE overview GROUP BY ts
+                        SELECT *, max(pressure) OVER (PARTITION BY location) AS worst FROM cells
                       )
-                      SELECT ts, process, pressure FROM (
-                        SELECT ts, process, pressure, row_order FROM worker_rows
-                        UNION ALL
-                        SELECT ts, row.2 AS process, row.3 AS pressure, row.1 AS row_order
-                        FROM population
-                        ARRAY JOIN [(1, 'Highest', highest), (2, 'P95', percentiles[2]), (3, 'Median', percentiles[1])] AS row
-                      ) ORDER BY ts, row_order
+                      SELECT ts, arrayStringConcat([location.1, location.2, location.3], ' / ') AS service_host, pressure
+                      FROM ranked
+                      QUALIFY dense_rank() OVER (ORDER BY worst DESC, location) <= 12
+                      ORDER BY ts, worst DESC, location
       requests:
         kind: Panel
         spec:
@@ -551,14 +538,14 @@ document:
         kind: Panel
         spec:
           display:
-            name: GC root buffer pressure
-            description: Highest observed root count as a percentage of its collection threshold. Approaching 100% indicates a collection may be near.
+            name: GC time per second
+            description: Observed milliseconds spent collecting garbage across selected PHP workers per second of wall time. Increments are assigned to their export interval. Available with PHP 8.3 and later.
           plugin:
             kind: TimeSeriesChart
             spec:
               curveType: linear
               yAxis: { min: 0 }
-              valueFormat: { unit: "%", decimals: 1 }
+              valueFormat: { unit: "ms/s", decimals: 3 }
           queries:
             - kind: ClickHouseSQL
               spec:
@@ -571,18 +558,96 @@ document:
                         coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
                         tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
                               ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
-                        snapshots AS (
-                          SELECT TimeUnix, worker_id AS worker,
-                                 anyIf(Value, MetricName = 'php.gc.roots') AS roots,
-                                 anyIf(Value, MetricName = 'php.gc.threshold') AS threshold
-                          FROM metrics_gauge
-                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
-                            AND MetricName IN ('php.gc.roots', 'php.gc.threshold')
-                          GROUP BY worker, TimeUnix
-                          HAVING uniqExact(tuple(MetricName, Value)) = 2 AND uniqExact(MetricName) = 2 AND threshold > 0
-                      )
-                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts, max(100 * roots / threshold) AS highest
-                      FROM snapshots GROUP BY ts ORDER BY ts
+                        readings AS (
+                          SELECT worker_id AS worker, TimeUnix, StartTimeUnix, AggregationTemporality AS temporality,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE
+                            AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.gc.collector_time'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            AND IsMonotonic AND temporality IN (1, 2)
+                            AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY worker, TimeUnix, StartTimeUnix, temporality
+                        ), samples AS (
+                          SELECT *, lagInFrame(toNullable(TimeUnix)) OVER series AS prev_time,
+                                 lagInFrame(toNullable(reading)) OVER series AS prev_value
+                          FROM readings
+                          WINDOW series AS (PARTITION BY worker, temporality ORDER BY TimeUnix, StartTimeUnix)
+                        ), increments AS (
+                          SELECT TimeUnix, multiIf(
+                            temporality = 1, reading,
+                            StartTimeUnix > 0 AND StartTimeUnix < TimeUnix
+                              AND StartTimeUnix >= parseDateTimeBestEffort({from:String})
+                              AND (prev_time IS NULL OR StartTimeUnix > prev_time), reading,
+                            prev_value IS NULL, NULL,
+                            reading < prev_value, reading,
+                            reading - prev_value) AS increment
+                          FROM samples
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String})
+                        )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             sum(increment) * 1000 / {step:UInt32} AS ms_per_second
+                      FROM increments
+                      WHERE increment IS NOT NULL AND ts >= parseDateTimeBestEffort({from:String})
+                        AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      gc-runs:
+        kind: Panel
+        spec:
+          display:
+            name: GC cycles per second
+            description: Observed garbage collection cycles across selected PHP workers per second of wall time. Compare collection frequency with GC time where timing is available.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              valueFormat: { unit: "{run}/s", decimals: 3 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        readings AS (
+                          SELECT worker_id AS worker, TimeUnix, StartTimeUnix, AggregationTemporality AS temporality,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE
+                            AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.gc.runs'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            AND IsMonotonic AND temporality IN (1, 2)
+                            AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY worker, TimeUnix, StartTimeUnix, temporality
+                        ), samples AS (
+                          SELECT *, lagInFrame(toNullable(TimeUnix)) OVER series AS prev_time,
+                                 lagInFrame(toNullable(reading)) OVER series AS prev_value
+                          FROM readings
+                          WINDOW series AS (PARTITION BY worker, temporality ORDER BY TimeUnix, StartTimeUnix)
+                        ), increments AS (
+                          SELECT TimeUnix, multiIf(
+                            temporality = 1, reading,
+                            StartTimeUnix > 0 AND StartTimeUnix < TimeUnix
+                              AND StartTimeUnix >= parseDateTimeBestEffort({from:String})
+                              AND (prev_time IS NULL OR StartTimeUnix > prev_time), reading,
+                            prev_value IS NULL, NULL,
+                            reading < prev_value, reading,
+                            reading - prev_value) AS increment
+                          FROM samples
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String})
+                        )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             sum(increment) / {step:UInt32} AS runs_per_second
+                      FROM increments
+                      WHERE increment IS NOT NULL AND ts >= parseDateTimeBestEffort({from:String})
+                        AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
     layouts:
       - kind: Grid
         spec:
@@ -634,11 +699,16 @@ document:
               content: { $ref: "#/spec/panels/heatmap" }
             - x: 0
               y: 31
-              width: 12
+              width: 8
               height: 8
               content: { $ref: "#/spec/panels/opcache" }
-            - x: 12
+            - x: 8
               y: 31
-              width: 12
+              width: 8
               height: 8
               content: { $ref: "#/spec/panels/gc" }
+            - x: 16
+              y: 31
+              width: 8
+              height: 8
+              content: { $ref: "#/spec/panels/gc-runs" }
