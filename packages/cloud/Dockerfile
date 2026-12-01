@@ -69,7 +69,7 @@ RUN set -eu; \
     done; \
     for file in packages/app/clickhouse/self-hosted/*.sql; do \
       [ -e "$file" ] || continue; \
-      ! grep -rqF "self-hosted/${file##*/}" packages/cloud/.output/server || { echo "self-hosted ClickHouse migration ${file} in the Cloud image" >&2; exit 1; }; \
+      ! grep -rqF "clickhouse/self-hosted/${file##*/}" packages/cloud/.output/server || { echo "self-hosted ClickHouse migration ${file} in the Cloud image" >&2; exit 1; }; \
     done
 
 # Stage 3: production
