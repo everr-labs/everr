@@ -240,7 +240,7 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
       expect(json, kept).toContain(kept);
   });
 
-  it("keeps the data-* keys of component state, unless maskAttributes is set", async () => {
+  it("keeps the data-* keys of component state, unless maskAttributes lists them", async () => {
     const html = `<div data-state="open" data-side="bottom" data-user="data-secret">x</div>`;
     const kept = await recordPage(html, {}, () => {
       document.querySelector("div")!.setAttribute("data-state", "closed");
