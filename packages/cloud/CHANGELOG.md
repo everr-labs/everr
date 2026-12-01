@@ -1,5 +1,43 @@
 # @everr/app-cloud
 
+## 0.13.0
+
+### Minor Changes
+
+- e707ab8: Watch the browser session recording of a trace or an error. The trace page shows a Session recording row above the flamegraph, and the error detail shows the player below the stack trace. The player starts 10 seconds before the trace or the error, and keeps playing through an auto-refresh while a recording is still growing. On the trace page a recording downloads only when you open its row. A download stops when you leave the page.
+
+  The Traces and Errors lists have a With session recording switch in their filter rail. It keeps the traces and errors that a recording covers. A trace is kept when a recording covers any of its spans, even one that starts outside the time range, so every kept row opens a page that plays.
+
+### Patch Changes
+
+- d32312a: When you accept analytics cookies, the app now records your session with all text and inputs masked, and sends a Clip of it to the app's own telemetry when an error or a failed request happens. Without consent it records nothing. A self-hosted app sends this only when you configure its own browser telemetry.
+- c88872a: Zooming a trace or profile flamegraph with a trackpad pinch or Ctrl and the scroll wheel no longer jumps back and forth between two zoom levels. Fast scrolling now zooms smoothly in one direction, and each zoom step draws faster.
+- e6d521b: Times across the app now use one format: a 24-hour clock with zero-padded fields, such as `04:05:06` or `14:54`, with dates written as `Nov 10` (the year added when it is not the current one). This covers logs, traces, errors, chart axes and tooltips, the time range picker, alerts, cost analysis and settings. The format is the same whatever the browser's language, so times no longer mix a 24-hour hour with an AM/PM suffix or switch format from one page to the next. The repository duration and success rate charts also no longer label each day as the day before for viewers west of UTC.
+- e02352b: TimeSeriesChart panels accept a `colors` map that pins a series to a fixed hex color by name, the same option BarChart and StatChart already have. Series it doesn't name keep their palette color. The Telemetry Usage dashboard uses it so each signal has the same color in "Usage by signal" and "Ingestion volume by signal".
+- 893189f: The Telemetry Usage dashboard now counts profiles. Profiles get their own series in "Usage by signal" and "Ingestion volume by signal", and their volume is included in the usage summary and the cumulative chart.
+- Updated dependencies [33957f0]
+- Updated dependencies [d32312a]
+- Updated dependencies [de18796]
+- Updated dependencies [132ea8f]
+- Updated dependencies [81118df]
+- Updated dependencies [dfa70b2]
+- Updated dependencies [c88872a]
+- Updated dependencies [e6d521b]
+- Updated dependencies [1b11f46]
+- Updated dependencies [b075a38]
+- Updated dependencies [fa5db1d]
+- Updated dependencies [2fb728b]
+- Updated dependencies [613692f]
+- Updated dependencies [69afc01]
+- Updated dependencies [7de8f6d]
+- Updated dependencies [f7c6638]
+- Updated dependencies [94fc719]
+- Updated dependencies [156b94e]
+- Updated dependencies [d7a87ee]
+- Updated dependencies [e707ab8]
+- Updated dependencies [e02352b]
+  - @everr/app@0.13.0
+
 ## 0.12.0
 
 ### Patch Changes
