@@ -5,6 +5,7 @@
     "self-hosting",
     "production-telemetry",
     "browser-telemetry",
+    "laravel-rust",
     "publishing-resources",
     "writing-good-alerts",
     "link-alerts-to-runbooks",
