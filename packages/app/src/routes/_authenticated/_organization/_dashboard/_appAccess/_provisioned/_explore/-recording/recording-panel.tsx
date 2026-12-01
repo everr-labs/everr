@@ -1,3 +1,4 @@
+import { formatClock } from "@everr/ui/lib/timestamp";
 import type {
   ClipSubject,
   CoveringClip,
@@ -82,7 +83,7 @@ export function RecordingPanel({
           >
             {clips.map((option, index) => (
               <option key={option.clipId} value={option.clipId}>
-                Clip {index + 1} of {clips.length}, {new Date(option.startMs).toLocaleTimeString()}
+                Clip {index + 1} of {clips.length}, {formatClock(option.startMs)}
               </option>
             ))}
           </select>
@@ -228,7 +229,7 @@ function ClipPlayer({
       <span className="font-medium">{LABEL}</span>
       <span className="text-muted-foreground font-mono">{clock(clip.endMs - clip.startMs)}</span>
       <time className="text-muted-foreground" dateTime={new Date(clip.startMs).toISOString()}>
-        {new Date(clip.startMs).toLocaleTimeString()}
+        {formatClock(clip.startMs)}
       </time>
       <Badge variant={clip.trigger === "error" ? "destructive" : "secondary"} className="uppercase">
         {clip.trigger} trigger
