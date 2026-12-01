@@ -49,7 +49,7 @@ fn main() -> ExitCode {
 }
 ```
 
-`run` exports the log lines still buffered when the application stops. Laravel has no shutdown hook for log exporters yet.
+`run` exports the log lines still buffered when the application stops, since Laravel has no shutdown hook for log exporters yet. It also records the panics Laravel doesn't catch, such as one in a task spawned with `tokio::spawn`, as fatal errors with `exception.type` set to `panic`. They still print as before.
 
 If you already have a `with_logging` callback, such as for Sentry, call `everr_laravel_rust::logs(logging, config)` inside it.
 
