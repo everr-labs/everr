@@ -1,6 +1,6 @@
 # everr-laravel-rust
 
-OpenTelemetry logs and errors for [Laravel for Rust](https://laravel.com/rust).
+OpenTelemetry logs and errors for [Laravel Rust](https://laravel.com/rust).
 
 Laravel exports traces when the `OTEL_*` variables set an endpoint, but its log lines stay local. This crate sends them to the same endpoint, with the same headers and service resource, so logs and traces line up. Every failure Laravel reports, whether a request, job, or command error or a caught panic, becomes an OTel exception log record:
 
@@ -21,7 +21,7 @@ Every line that passes `LOG_LEVEL` (or `RUST_LOG`) is exported, except:
 
 Laravel's own lines are exported the way Laravel exports them as span events: only the fields on Laravel's allowlist, and for a failure caused by a framework error (a database, Redis, HTTP client, or JSON error), Laravel's summary, such as `database error 22P02`, in place of the error's text and causes. That text can quote bound values, URLs, or response bodies.
 
-Your application's own errors and log lines are exported as written, with their causes, so keep secrets and personal data out of them. Each failure becomes one record, from Laravel's error line. A task's panic that the caller awaits with `?` is recorded once, as the panic.
+Your application's own errors and log lines are exported as written, with their causes, so keep secrets and personal data out of them. A task's panic that the caller awaits with `?` is recorded once, as the panic.
 
 The crate reads two internal parts of Laravel through `laravel-rust-core`: the error summaries, and the error Laravel builds from a panic. `laravel-rust` pins that crate to its own exact version, so both always resolve to the same copy.
 
@@ -53,7 +53,7 @@ fn main() -> ExitCode {
 }
 ```
 
-`run` exports the log lines still buffered when the application stops, since Laravel has no shutdown hook for log exporters yet. It also records the panics Laravel doesn't catch, such as one in a task spawned with `tokio::spawn`, as fatal errors with `exception.type` set to `panic`. They still print as before.
+`run` exports the log lines still buffered when the application stops, since Laravel has no shutdown hook for log exporters yet. It also records the panics Laravel doesn't catch, such as one in a task spawned with `tokio::spawn`, as fatal errors with the same type Laravel gives the panics it catches. They still print as before.
 
 If you already have a `with_logging` callback, such as for Sentry, call `everr_laravel_rust::logs(logging, config)` inside it.
 
@@ -92,4 +92,4 @@ Logs go to `<endpoint>/v1/logs`. Without an endpoint, or with an `OTEL_EXPORTER_
 | ------------------ | ------------ | -------------------- |
 | 0.1                | 0.1          | 0.33                 |
 
-Requires Rust 1.99, as Laravel for Rust does.
+Requires Rust 1.99, as Laravel Rust does.
