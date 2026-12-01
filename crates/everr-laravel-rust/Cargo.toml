@@ -3,7 +3,7 @@ name = "everr-laravel-rust"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Export Laravel for Rust logs and errors over OpenTelemetry, next to the traces Laravel already exports."
+description = "Export Laravel Rust logs and errors over OpenTelemetry, next to the traces Laravel already exports."
 license = "Apache-2.0"
 repository = "https://github.com/everr-labs/everr"
 keywords = ["laravel", "opentelemetry", "otlp", "logging", "errors"]
@@ -22,6 +22,5 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [dev-dependencies]
-laravel-rust = { version = "0.1", default-features = false, features = ["opentelemetry"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "testing"] }
 tokio = { version = "1", features = ["macros", "rt"] }
