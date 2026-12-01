@@ -59,7 +59,7 @@ func ResolveInstant(raw string, now time.Time) (time.Time, error) {
 // Resolve evaluates a date math expression: `now` or an ISO-8601 date (before
 // `||` when math follows), then operators `+`, `-`, and `/` (round down)
 // with an optional amount and a unit (s, m, h, d, w, M, y). The anchor keeps
-// its milliseconds. A result before year 1 or after year 9999 is an error.
+// its milliseconds. A result outside years 1900 to 2299 (what the server stores) is an error.
 func Resolve(expression string, now time.Time) (time.Time, error) {
 	input := strings.Map(func(c rune) rune {
 		if unicode.IsSpace(c) {
@@ -123,8 +123,8 @@ func Resolve(expression string, now time.Time) (time.Time, error) {
 				amount = -amount
 			}
 			at = add(at, amount, unit)
-			if year := at.Year(); year < 1 || year > 9999 {
-				return time.Time{}, errors.New("Result is out of range: years 1 to 9999")
+			if year := at.Year(); year < 1900 || year > 2299 {
+				return time.Time{}, errors.New("Result is out of range: years 1900 to 2299")
 			}
 			pos++
 		default:

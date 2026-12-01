@@ -98,19 +98,22 @@ func TestInstantKeepsTheMillisecondsOfNow(t *testing.T) {
 	}
 }
 
-func TestInstantRefusesDateMathOutOfRange(t *testing.T) {
-	for _, raw := range []string{"now+3000000000h", "now+4294967295m", "now+4294967295d", "now+4294967295w", "now+4294967295M", "now+4294967295y", "now-4294967295y", "now+9000y"} {
+func TestInstantRefusesDateMathOutsideWhatTheServerStores(t *testing.T) {
+	for _, raw := range []string{
+		"now+3000000h", "now-3000000h", "now+3000000000h", "now+4294967295m", "now+4294967295d",
+		"now+4294967295w", "now+4294967295M", "now+4294967295y", "now-4294967295y", "now+300y", "now-200y",
+		"now+4294967295y+4294967295y",
+	} {
 		got, err := instant(t, raw)
 		if err == nil || !strings.Contains(err.Error(), "out of range") {
 			t.Errorf("%s = %s, %v", raw, got, err)
 		}
 	}
-}
-
-func TestInstantDoesNotWrapLargeHourAmounts(t *testing.T) {
 	for raw, want := range map[string]string{
-		"now+3000000h": "2369-02-09T10:21:41.000Z",
-		"now-3000000h": "1684-08-18T10:21:41.000Z",
+		"now+200y":      "2226-11-14T10:21:41.000Z",
+		"now-100y":      "1926-11-14T10:21:41.000Z",
+		"now+1000000h":  "2140-12-13T02:21:41.000Z",
+		"now+200y-190y": "2036-11-14T10:21:41.000Z",
 	} {
 		if got, err := instant(t, raw); err != nil || got != want {
 			t.Errorf("%s = %s, %v; want %s", raw, got, err, want)
