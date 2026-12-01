@@ -740,6 +740,7 @@ name = "everr-laravel-rust"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "laravel-rust-core",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",

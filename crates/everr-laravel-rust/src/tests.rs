@@ -18,6 +18,30 @@ fn routes(route: &mut Router) {
         let _ = tokio::spawn(async { panic!("worker lost its queue") }).await;
         "ok"
     });
+    route.get(
+        "/awaited-panic",
+        async || -> laravel::Result<&'static str> {
+            laravel::task::spawn(async { panic!("hash worker died") }).await?;
+            Ok("ok")
+        },
+    );
+    route.get("/json", async || -> laravel::Result<&'static str> {
+        // A framework error whose text quotes its input: serde_json echoes the value it rejected.
+        let _: u32 = serde_json::from_str("\"sk-live-secret-123\"")?;
+        Ok("ok")
+    });
+    route.get(
+        "/json-context",
+        async || -> laravel::Result<&'static str> {
+            let _: u32 = serde_json::from_str("\"sk-live-secret-123\"")
+                .context("couldn't read the webhook")?;
+            Ok("ok")
+        },
+    );
+    route.get("/framework-fields", async || {
+        tracing::warn!(target: "laravel::http::client", url = "https://api.test/v1?api_key=sk-live-secret-123", status = 503, "Request failed");
+        "ok"
+    });
     route.get("/upstream", async || -> laravel::Result<&'static str> {
         Err(std::io::Error::other("connection reset")).context("payment gateway timeout")?
     });
@@ -185,6 +209,78 @@ async fn a_panic_laravel_does_not_catch_is_exported_as_a_fatal_exception() {
         attribute(panic, "exception.message").as_deref(),
         panic.record.body().map(super::text).as_deref()
     );
-    let stack = attribute(panic, "exception.stacktrace").unwrap();
-    assert!(stack.contains("src/tests.rs:"), "{stack}");
+    // The same type and shortened location Laravel gives a panic it catches.
+    let kind = attribute(panic, "exception.type").unwrap();
+    assert!(kind.ends_with("::Panic"), "{kind}");
+    let fingerprint = attribute(panic, "error.fingerprint").unwrap();
+    assert!(fingerprint.contains("@src/tests.rs:"), "{fingerprint}");
+}
+
+fn exceptions(
+    logs: &[opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource],
+) -> Vec<&opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource> {
+    logs.iter()
+        .filter(|log| attribute(log, "exception.type").is_some())
+        .collect()
+}
+
+fn exported_text(
+    logs: &[opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource],
+) -> String {
+    logs.iter()
+        .map(|log| format!("{:?}", log.record))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn a_framework_error_exports_laravels_summary_instead_of_its_text() {
+    let logs = export("/json").await;
+    let [error] = exceptions(&logs)[..] else {
+        panic!("expected one exception record");
+    };
+
+    assert_eq!(
+        attribute(error, "exception.message").as_deref(),
+        Some("JSON error")
+    );
+    assert_eq!(attribute(error, "error.type").as_deref(), Some("json"));
+    let exported = exported_text(&logs);
+    assert!(!exported.contains("sk-live-secret-123"), "{exported}");
+}
+
+#[tokio::test]
+async fn laravel_lines_export_only_the_fields_laravel_exports() {
+    let logs = export("/framework-fields").await;
+    let line = logs
+        .iter()
+        .find(|log| log.record.body().map(super::text).as_deref() == Some("Request failed"))
+        .expect("the framework line");
+
+    assert!(attribute(line, "status").is_some());
+    assert!(attribute(line, "url").is_none());
+}
+
+#[tokio::test]
+async fn a_task_panic_awaited_with_the_question_mark_is_recorded_once() {
+    let logs = export("/awaited-panic").await;
+    let exceptions = exceptions(&logs);
+
+    assert_eq!(exceptions.len(), 1, "{}", exported_text(&logs));
+    assert_eq!(
+        exceptions[0].record.severity_number(),
+        Some(Severity::Fatal)
+    );
+}
+
+#[tokio::test]
+async fn a_wrapped_framework_error_still_exports_only_the_summary() {
+    let logs = export("/json-context").await;
+    let [error] = exceptions(&logs)[..] else {
+        panic!("expected one exception record");
+    };
+
+    assert_eq!(attribute(error, "error.type").as_deref(), Some("json"));
+    let exported = exported_text(&logs);
+    assert!(!exported.contains("sk-live-secret-123"), "{exported}");
 }

@@ -22,16 +22,23 @@
 use std::cell::Cell;
 use std::process::ExitCode;
 use std::sync::{Once, OnceLock};
+use std::time::SystemTime;
 
 use laravel::config::Config;
 use laravel::foundation::{ApplicationBuilder, LogLayers};
+// Laravel's own crate, for what `laravel-rust` keeps internal: the summary its exporter sends in
+// place of a framework error's text, and the error it builds from a panic. `laravel-rust` pins it
+// to its own exact version, so this resolves to the same copy.
+use laravel_core::errors::panic::Panic;
+use laravel_core::foundation::telemetry::{self, Logged};
 use opentelemetry::InstrumentationScope;
-use opentelemetry::logs::{AnyValue, LogRecord as _, Severity};
+use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{WithExportConfig as _, WithHttpConfig as _};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::error::OTelSdkResult;
-use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLoggerProvider};
+use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLogger, SdkLoggerProvider};
+use opentelemetry_sdk::resource::TelemetryResourceDetector;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{FilterExt as _, filter_fn};
 
@@ -60,7 +67,14 @@ pub fn logs(logging: &mut LogLayers, config: &Config) {
     let exporter = match opentelemetry_otlp::LogExporter::builder()
         .with_http()
         .with_endpoint(endpoint)
-        .with_headers(otel.headers.clone().into_iter().collect())
+        // The config holds decoded values, and `with_headers` decodes them again, as Laravel's
+        // own exporter accounts for.
+        .with_headers(
+            otel.headers
+                .iter()
+                .map(|(name, value)| (name.clone(), value.replace('%', "%25")))
+                .collect(),
+        )
         .build()
     {
         Ok(exporter) => exporter,
@@ -99,26 +113,32 @@ pub fn run(app: ApplicationBuilder) -> ExitCode {
 /// only for panics it doesn't catch and report itself. Installing this one first, from [`run`],
 /// therefore records exactly the panics that would otherwise only be printed.
 fn report_unhandled_panics() {
-    static INSTALLED: Once = Once::new();
     thread_local! {
         static PANICKING: Cell<bool> = const { Cell::new(false) };
     }
 
-    INSTALLED.call_once(|| {
+    PANIC_HOOK.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             // A panic while exporting this one would re-enter the hook.
             if !PANICKING.replace(true) {
-                let location = info
-                    .location()
-                    .map(|at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
-                let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
-                match &location {
-                    Some(at) => tracing::error!(target: PANIC_TARGET, location = %at, "panic at {at}: {message}"),
-                    None => tracing::error!(target: PANIC_TARGET, "panic: {message}"),
-                }
-                // The panic may end the process before `run` flushes.
-                if let Some(provider) = PROVIDER.get() {
+                // Laravel's own error for a panic, so a panic site gets the same type and
+                // location whether or not Laravel catches it.
+                let error = laravel_core::errors::panic::into_error(info.payload());
+                let location = error
+                    .downcast_ref::<Panic>()
+                    .and_then(Panic::location)
+                    .map(ToString::to_string);
+                tracing::error!(
+                    target: PANIC_TARGET,
+                    r#type = error.type_name(),
+                    location = location.map(tracing::field::display),
+                    "{error}"
+                );
+                // Waiting for the export blocks the thread, so do it only when the panic ends
+                // the process: on the main thread, or with `panic = "abort"`.
+                let fatal = cfg!(panic = "abort") || std::thread::current().name() == Some("main");
+                if let Some(provider) = PROVIDER.get().filter(|_| fatal) {
                     let _ = provider.force_flush();
                 }
                 PANICKING.set(false);
@@ -127,6 +147,8 @@ fn report_unhandled_panics() {
         }));
     });
 }
+
+static PANIC_HOOK: Once = Once::new();
 
 /// The same resource Laravel gives its spans, so logs and traces land on the same service.
 fn resource(config: &Config) -> Resource {
@@ -143,6 +165,7 @@ fn resource(config: &Config) -> Resource {
         .unwrap_or_else(|| config.app.name.clone());
 
     Resource::builder_empty()
+        .with_detector(Box::new(TelemetryResourceDetector))
         .with_attributes(
             otel.resource_attributes
                 .iter()
@@ -156,13 +179,196 @@ fn bridge(
     provider: &SdkLoggerProvider,
     config: &Config,
 ) -> impl Layer<tracing_subscriber::Registry> + Send + Sync + 'static {
+    let framework = FrameworkLines(provider.logger("laravel"));
     OpenTelemetryTracingBridge::new(provider)
-        .with_filter(config.logging.level.filter().and(filter_fn(exported)))
+        .with_filter(config.logging.level.filter().and(filter_fn(|metadata| {
+            !is_framework(metadata.target()) && exported(metadata)
+        })))
+        .and_then(
+            framework.with_filter(config.logging.level.filter().and(filter_fn(|metadata| {
+                is_framework(metadata.target()) && exported(metadata)
+            }))),
+        )
+}
+
+fn is_framework(target: &str) -> bool {
+    target == "laravel" || target.starts_with("laravel::")
 }
 
 /// The fields of Laravel's lines that quote a message's content, such as the `log` mailer's
 /// recipients and subject, which Laravel's own exporter also keeps local.
 const CONTENT_FIELDS: [&str; 7] = ["to", "from", "cc", "bcc", "subject", "html", "text"];
+
+/// The only fields of Laravel's lines that leave the process, the same list Laravel's own
+/// exporter uses for span events (`EXPORTED_FIELDS` in `foundation/opentelemetry.rs`).
+const EXPORTED_FIELDS: [&str; 34] = [
+    "action",
+    "asset",
+    "attachments",
+    "attempt",
+    "batch",
+    "callback",
+    "channel",
+    "channels",
+    "dialect",
+    "duration_ms",
+    "error",
+    "event",
+    "exit_code",
+    "id",
+    "job",
+    "key",
+    "location",
+    "mailable",
+    "mailer",
+    "method",
+    "path",
+    "program",
+    "queue",
+    "reason",
+    "route",
+    "sender",
+    "socket",
+    "socket_id",
+    "spans",
+    "sql",
+    "stack",
+    "status",
+    "step",
+    "store",
+];
+
+/// The `summary.error_type` Laravel gives an application's own error, whose text the
+/// application wrote. Any other type names the framework error in the chain.
+const APPLICATION_ERROR: &str = "_OTHER";
+
+/// Exports Laravel's own lines the way Laravel exports them as span events: only the
+/// [`EXPORTED_FIELDS`], and for a line about a failure, the failure's summary in place of its text,
+/// since a framework error's text can quote bound values, URLs, or response bodies. An
+/// application's own error keeps its text and causes.
+struct FrameworkLines(SdkLogger);
+
+impl<S: tracing::Subscriber> Layer<S> for FrameworkLines {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        let metadata = event.metadata();
+        let logged = telemetry::logged();
+        let mut fields = FrameworkFields {
+            message: String::new(),
+            attributes: Vec::new(),
+            logged: logged.as_ref(),
+        };
+        event.record(&mut fields);
+        if is_awaited_panic(&fields) {
+            return;
+        }
+
+        let mut message = fields.message;
+        if let Some(logged) = &logged {
+            for text in logged.texts.iter().filter(|text| !text.is_empty()) {
+                message = message.replace(text.as_str(), &logged.summary.description);
+            }
+        }
+        let mut record = self.0.create_log_record();
+        record.set_target(metadata.target());
+        record.set_timestamp(SystemTime::now());
+        record.set_severity_number(severity(metadata.level()));
+        record.set_severity_text(metadata.level().as_str());
+        record.set_body(message.into());
+        record.add_attributes(fields.attributes);
+        if let Some(logged) = logged.filter(|logged| logged.summary.error_type != APPLICATION_ERROR)
+        {
+            record.add_attribute("error.type", logged.summary.error_type);
+        }
+        self.0.emit(record);
+    }
+}
+
+/// A task's panic that comes back through its `JoinHandle` as a `JoinError`, which the
+/// application awaited with `?`. The panic hook recorded the panic already, with its location.
+fn is_awaited_panic(fields: &FrameworkFields<'_>) -> bool {
+    let attribute = |key: &str| {
+        fields
+            .attributes
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| text(value))
+    };
+    PANIC_HOOK.is_completed()
+        && attribute("type").is_some_and(|kind| kind.ends_with("JoinError"))
+        && (fields.message.contains(" panicked")
+            || attribute("causes").is_some_and(|causes| causes.contains(" panicked")))
+}
+
+struct FrameworkFields<'a> {
+    message: String,
+    attributes: Vec<(&'static str, AnyValue)>,
+    logged: Option<&'a Logged>,
+}
+
+impl FrameworkFields<'_> {
+    fn push(&mut self, field: &tracing::field::Field, value: impl Into<AnyValue>) {
+        let application_error = self
+            .logged
+            .is_none_or(|logged| logged.summary.error_type == APPLICATION_ERROR);
+        let exported = match field.name() {
+            // The error's type name, which holds no data, for `exception.type`.
+            "type" => true,
+            // Causes quote a framework error's text, unless the whole chain is the application's.
+            "causes" => application_error,
+            name => EXPORTED_FIELDS.contains(&name),
+        };
+        if exported {
+            self.attributes.push((field.name(), value.into()));
+        }
+    }
+}
+
+impl tracing::field::Visit for FrameworkFields<'_> {
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        self.push(field, value);
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        self.push(field, i64::try_from(value).unwrap_or(i64::MAX));
+    }
+
+    fn record_f64(&mut self, field: &tracing::field::Field, value: f64) {
+        self.push(field, value);
+    }
+
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        self.push(field, value);
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        self.record_debug(field, &format_args!("{value}"));
+    }
+
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        match field.name() {
+            "message" => self.message = format!("{value:?}"),
+            // Only an error's summary leaves the process, as in Laravel's own exporter.
+            "error" => {
+                if let Some(description) =
+                    self.logged.map(|logged| logged.summary.description.clone())
+                {
+                    self.push(field, description);
+                }
+            }
+            _ => self.push(field, format!("{value:?}")),
+        }
+    }
+}
+
+fn severity(level: &tracing::Level) -> Severity {
+    match *level {
+        tracing::Level::TRACE => Severity::Trace,
+        tracing::Level::DEBUG => Severity::Debug,
+        tracing::Level::INFO => Severity::Info,
+        tracing::Level::WARN => Severity::Warn,
+        tracing::Level::ERROR => Severity::Error,
+    }
+}
 
 /// Which lines that pass `LOG_LEVEL` leave the process.
 ///
@@ -178,7 +384,7 @@ fn exported(metadata: &tracing::Metadata<'_>) -> bool {
     if target == "sqlx::query" {
         return false;
     }
-    if target == "laravel" || target.starts_with("laravel::") {
+    if is_framework(target) {
         return !metadata
             .fields()
             .iter()
@@ -229,11 +435,7 @@ impl LogProcessor for LaravelErrors {
                 .find(|(name, _)| name.as_str() == key)
                 .map(|(_, value)| text(value))
         };
-        let kind = match field("type") {
-            Some(kind) => kind,
-            None if unhandled => "panic".to_owned(),
-            None => "Error".to_owned(),
-        };
+        let kind = field("type").unwrap_or_else(|| "Error".to_owned());
         let location = field("location");
         let causes = field("causes");
         let message = record.body().map(text).unwrap_or_default();

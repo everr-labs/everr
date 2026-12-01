@@ -63,7 +63,7 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 
 - Add spans with `#[tracing::instrument(skip_all, fields(order.id = %order.id))]` or `tracing::info_span!(...)`. Laravel's layer exports them.
 - Log with `tracing::info!` and friends, using an operation-oriented message such as `order.charge.failed`. Lines inside a request or job carry its trace. The crate exports the application's lines as written, so redact them per [Sensitive data](sensitive-data.md). Laravel's lines that quote mail or SMS content, dependencies' lines below `WARN`, and SQLx statement lines stay local by design: do not add a layer to export them.
-- Return errors with `?` or report them with `laravel::report(error)`. The crate turns Laravel's report into the exception record, so do not log the same error again.
+- Return errors with `?` or report them with `laravel::report(error)`. The crate turns Laravel's report into the exception record, so do not log the same error again. A framework error (database, Redis, HTTP client, JSON) is exported as Laravel's summary, not its text, even when wrapped with `.context(...)`. To keep safe detail, log it yourself with `tracing` at the failure site.
 - Spawn with `laravel::task::spawn`, not `tokio::spawn`, so the work stays in the request's trace.
 
 ## Validation
