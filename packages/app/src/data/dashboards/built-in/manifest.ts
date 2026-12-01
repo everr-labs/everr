@@ -16,6 +16,7 @@ const serviceDashboards = [
   { id: "metric-overview", name: "Metric Overview" },
   { id: "jvm-runtime", name: "JVM Runtime" },
   { id: "nodejs-runtime", name: "Node.js Runtime" },
+  { id: "php-runtime", name: "PHP Runtime" },
   { id: "postgres-overview", name: "Postgres Overview" },
   { id: "mysql-overview", name: "MySQL Overview" },
   { id: "redis-overview", name: "Redis Overview" },

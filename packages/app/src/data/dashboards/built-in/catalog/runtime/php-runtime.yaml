@@ -1,0 +1,714 @@
+id: php-runtime
+name: PHP Runtime
+description: Track PHP CPU and worker activity, observed memory peaks by host, HTTP traffic, OPcache capacity, and time spent collecting garbage.
+category: Runtime
+requires:
+  - signal: metrics
+    match: php.
+    label: no php.* metrics
+document:
+  kind: Dashboard
+  metadata:
+    name: php-runtime
+  spec:
+    display:
+      name: PHP Runtime
+    timeRange:
+      from: now-6h
+      to: now
+    refreshInterval: 1m
+    variables:
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display: { name: Namespace }
+          allowMultiple: true
+          allowAllValue: true
+          defaultValue: __all
+          sort: alphabetical-asc
+          plugin:
+            kind: ClickHouseSQLVariable
+            spec:
+              query: |-
+                SELECT DISTINCT option FROM (
+                  SELECT coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS option FROM metrics_gauge
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                  UNION ALL
+                  SELECT coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS option FROM metrics_sum
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                ) ORDER BY option
+      - kind: ListVariable
+        spec:
+          name: service
+          display: { name: Service }
+          allowMultiple: true
+          allowAllValue: true
+          defaultValue: __all
+          sort: alphabetical-asc
+          plugin:
+            kind: ClickHouseSQLVariable
+            spec:
+              query: |-
+                SELECT DISTINCT option FROM (
+                  SELECT ServiceName AS option FROM metrics_gauge
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                  UNION ALL
+                  SELECT ServiceName AS option FROM metrics_sum
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                ) ORDER BY option
+      - kind: ListVariable
+        spec:
+          name: host
+          display: { name: Host }
+          allowMultiple: true
+          allowAllValue: true
+          defaultValue: __all
+          sort: alphabetical-asc
+          plugin:
+            kind: ClickHouseSQLVariable
+            spec:
+              query: |-
+                SELECT DISTINCT option FROM (
+                  SELECT coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS option FROM metrics_gauge
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                  UNION ALL
+                  SELECT coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS option FROM metrics_sum
+                  WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                ) ORDER BY option
+    panels:
+      cpu:
+        kind: Panel
+        spec:
+          display:
+            name: PHP CPU cores
+            description: Estimated CPU consumed by reporting workers in the last complete bucket with data. One core is one second of CPU per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              sparkline: true
+              valueFormat: { unit: "{core}", decimals: 3 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        toUInt32(parseDateTimeBestEffort({from:String})) AS range_start,
+                        toUInt32(parseDateTimeBestEffort({to:String})) AS range_end,
+                        samples AS (
+                          SELECT worker_id AS worker, Attributes['cpu.mode'] AS mode,
+                                 AggregationTemporality AS temporality, toUInt32(TimeUnix) AS finish,
+                                 min(toUInt32(StartTimeUnix)) AS stream_start,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE AND TimeUnix <= parseDateTimeBestEffort({to:String})
+                            AND MetricName = 'process.cpu.time' AND ScopeName = 'io.opentelemetry.contrib.php.runtime.cpu'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                            AND mode IN ('user', 'system') AND temporality IN (1, 2) AND IsMonotonic
+                          GROUP BY worker, mode, temporality, finish
+                        ), pairs AS (
+                          SELECT *, lagInFrame(finish) OVER series AS prev_time,
+                                 lagInFrame(reading) OVER series AS prev_value
+                          FROM samples
+                          WINDOW series AS (PARTITION BY worker, mode, temporality ORDER BY finish)
+                        ), intervals AS (
+                          SELECT mode, finish,
+                                 if(temporality = 1, least(stream_start, finish - 1), prev_time) AS begin_time,
+                                 if(temporality = 1, reading, reading - prev_value) AS seconds
+                          FROM pairs
+                          WHERE finish > range_start AND seconds >= 0
+                            AND if(temporality = 1, stream_start > 0 AND stream_start <= finish, prev_time > 0)
+                        ), buckets AS (
+                          SELECT *, arrayJoin(range(intDiv(greatest(begin_time, range_start), {step:UInt32}),
+                                                    intDiv(finish - 1, {step:UInt32}) + 1)) * {step:UInt32} AS bucket_start,
+                                 seconds * (least(finish, bucket_start + {step:UInt32}) - greatest(begin_time, bucket_start, range_start))
+                                   / (finish - begin_time) AS cpu_seconds
+                          FROM intervals
+                        )
+                      SELECT toDateTime(bucket_start) AS ts,
+                             sum(cpu_seconds) / {step:UInt32} AS cores
+                      FROM buckets
+                      WHERE bucket_start >= range_start AND bucket_start + {step:UInt32} <= range_end
+                      GROUP BY ts ORDER BY ts
+      workers:
+        kind: Panel
+        spec:
+          display:
+            name: Reporting workers
+            description: Distinct PHP processes that emitted runtime metrics in the last complete bucket with data. Idle workers can go unobserved.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              sparkline: true
+              valueFormat: { unit: "1", decimals: 0 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts, uniqExact(worker) AS workers
+                      FROM (
+                        SELECT TimeUnix, worker_id AS worker FROM metrics_sum
+                        WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                          AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                        UNION ALL
+                        SELECT TimeUnix, worker_id AS worker FROM metrics_gauge
+                        WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND startsWith(MetricName, 'php.')
+                          AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                      )
+                      WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '') AND ts >= parseDateTimeBestEffort({from:String}) AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      peak:
+        kind: Panel
+        spec:
+          display:
+            name: Observed peak memory (P95)
+            description: 95th percentile of observed PHP memory peaks, including allocator overhead, in the last complete interval with data. PHP tracks the peak since execution began or the last explicit reset. A persistent worker can serve many requests in that time.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              sparkline: true
+              valueFormat: { unit: "MiBy", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        samples AS (
+                          SELECT TimeUnix, worker,
+                                 anyIf(Value, component = 'emalloc') + anyIf(Value, component = 'overhead') AS peak
+                          FROM (
+                            SELECT TimeUnix, worker_id AS worker, Attributes['memory.type'] AS component, Value
+                            FROM metrics_sum
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
+                              AND AggregationTemporality = 2 AND component IN ('emalloc', 'overhead')
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                          )
+                          WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY TimeUnix, worker
+                          HAVING uniqExactIf(Value, component = 'emalloc') = 1
+                             AND uniqExactIf(Value, component = 'overhead') = 1
+                      )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts, quantileExact(0.95)(peak) / 1048576 AS p95
+                      FROM samples WHERE ts >= parseDateTimeBestEffort({from:String}) AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      pressure:
+        kind: Panel
+        spec:
+          display:
+            name: Highest memory pressure
+            description: Highest observed PHP memory peak relative to its configured limit in the last complete interval with data. A persistent worker can retain a peak from an earlier request.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              sparkline: true
+              thresholds:
+                mode: absolute
+                defaultColor: "#05df72"
+                steps:
+                  - { value: 80, color: "#f0b100" }
+                  - { value: 95, color: "#ff6467" }
+              valueFormat: { unit: "%", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        samples AS (
+                          SELECT TimeUnix, worker,
+                                 anyIf(Value, component = 'emalloc') + anyIf(Value, component = 'overhead') AS peak,
+                                 anyIf(Value, component = 'limit') AS memory_limit
+                          FROM (
+                            SELECT TimeUnix, worker_id AS worker, Attributes['memory.type'] AS component, Value
+                            FROM metrics_sum
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
+                              AND AggregationTemporality = 2 AND component IN ('emalloc', 'overhead')
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            UNION ALL
+                            SELECT TimeUnix, worker_id AS worker, 'limit' AS component, Value
+                            FROM metrics_gauge
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.limit'
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                          )
+                          WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY TimeUnix, worker
+                          HAVING uniqExactIf(Value, component = 'emalloc') = 1
+                             AND uniqExactIf(Value, component = 'overhead') = 1
+                             AND uniqExactIf(Value, component = 'limit') = 1 AND memory_limit > 0
+                      )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts, max(100 * peak / memory_limit) AS pressure
+                      FROM samples WHERE ts >= parseDateTimeBestEffort({from:String}) AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      cpu-modes:
+        kind: Panel
+        spec:
+          display:
+            name: PHP CPU by mode
+            description: CPU seconds per wall-clock second, split into user and kernel time. Increments are spread across the interval between samples.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              showLegend: true
+              stacked: true
+              valueFormat: { unit: "{core}", decimals: 3 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        toUInt32(parseDateTimeBestEffort({from:String})) AS range_start,
+                        toUInt32(parseDateTimeBestEffort({to:String})) AS range_end,
+                        samples AS (
+                          SELECT worker_id AS worker, Attributes['cpu.mode'] AS mode,
+                                 AggregationTemporality AS temporality, toUInt32(TimeUnix) AS finish,
+                                 min(toUInt32(StartTimeUnix)) AS stream_start,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE AND TimeUnix <= parseDateTimeBestEffort({to:String})
+                            AND MetricName = 'process.cpu.time' AND ScopeName = 'io.opentelemetry.contrib.php.runtime.cpu'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                            AND mode IN ('user', 'system') AND temporality IN (1, 2) AND IsMonotonic
+                          GROUP BY worker, mode, temporality, finish
+                        ), pairs AS (
+                          SELECT *, lagInFrame(finish) OVER series AS prev_time,
+                                 lagInFrame(reading) OVER series AS prev_value
+                          FROM samples
+                          WINDOW series AS (PARTITION BY worker, mode, temporality ORDER BY finish)
+                        ), intervals AS (
+                          SELECT mode, finish,
+                                 if(temporality = 1, least(stream_start, finish - 1), prev_time) AS begin_time,
+                                 if(temporality = 1, reading, reading - prev_value) AS seconds
+                          FROM pairs
+                          WHERE finish > range_start AND seconds >= 0
+                            AND if(temporality = 1, stream_start > 0 AND stream_start <= finish, prev_time > 0)
+                        ), buckets AS (
+                          SELECT *, arrayJoin(range(intDiv(greatest(begin_time, range_start), {step:UInt32}),
+                                                    intDiv(finish - 1, {step:UInt32}) + 1)) * {step:UInt32} AS bucket_start,
+                                 seconds * (least(finish, bucket_start + {step:UInt32}) - greatest(begin_time, bucket_start, range_start))
+                                   / (finish - begin_time) AS cpu_seconds
+                          FROM intervals
+                        )
+                      SELECT toDateTime(bucket_start) AS ts,
+                             sumIf(cpu_seconds, mode = 'user') / {step:UInt32} AS user,
+                             sumIf(cpu_seconds, mode = 'system') / {step:UInt32} AS system
+                      FROM buckets
+                      WHERE bucket_start >= range_start AND bucket_start + {step:UInt32} <= range_end
+                      GROUP BY ts ORDER BY ts
+      peaks:
+        kind: Panel
+        spec:
+          display:
+            name: Observed peak memory
+            description: Median, P95 and maximum of the observed PHP memory peaks per interval. In classic PHP-FPM a peak normally covers one request. In a long-running script or worker it covers execution since startup or the last explicit peak reset.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              showLegend: true
+              valueFormat: { unit: "MiBy", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        samples AS (
+                          SELECT TimeUnix, worker,
+                                 anyIf(Value, component = 'emalloc') + anyIf(Value, component = 'overhead') AS peak
+                          FROM (
+                            SELECT TimeUnix, worker_id AS worker, Attributes['memory.type'] AS component, Value
+                            FROM metrics_sum
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
+                              AND AggregationTemporality = 2 AND component IN ('emalloc', 'overhead')
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                          )
+                          WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY TimeUnix, worker
+                          HAVING uniqExactIf(Value, component = 'emalloc') = 1
+                             AND uniqExactIf(Value, component = 'overhead') = 1
+                      )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             quantileExact(0.50)(peak) / 1048576 AS p50, quantileExact(0.95)(peak) / 1048576 AS p95,
+                             max(peak) / 1048576 AS maximum
+                      FROM samples GROUP BY ts ORDER BY ts
+      heatmap:
+        kind: Panel
+        spec:
+          display:
+            name: Peak PHP memory by host (% of limit)
+            description: Each row is a service on a host. Each cell shows the highest observed PHP memory peak as a percentage of its matching limit. Up to 12 service and host pairs are ranked by their highest percentage over the selected range.
+          plugin:
+            kind: Heatmap
+            spec:
+              yColumn: service_host
+              valueColumn: pressure
+              colorScheme: greenYellowRed
+              min: 0
+              max: 100
+              valueFormat: { unit: "%", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        samples AS (
+                          SELECT TimeUnix, worker,
+                                 anyIf(Value, component = 'emalloc') + anyIf(Value, component = 'overhead') AS peak,
+                                 anyIf(Value, component = 'limit') AS memory_limit
+                          FROM (
+                            SELECT TimeUnix, worker_id AS worker, Attributes['memory.type'] AS component, Value
+                            FROM metrics_sum
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.peak_usage'
+                              AND AggregationTemporality = 2 AND component IN ('emalloc', 'overhead')
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            UNION ALL
+                            SELECT TimeUnix, worker_id AS worker, 'limit' AS component, Value
+                            FROM metrics_gauge
+                            WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.memory.limit'
+                              AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                          )
+                          WHERE worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY TimeUnix, worker
+                          HAVING uniqExactIf(Value, component = 'emalloc') = 1
+                             AND uniqExactIf(Value, component = 'overhead') = 1
+                             AND uniqExactIf(Value, component = 'limit') = 1 AND memory_limit > 0
+                      ), cells AS (
+                        SELECT toStartOfInterval(TimeUnix, toIntervalSecond(6 * {step:UInt32}), parseDateTimeBestEffort({from:String})) AS ts,
+                               tuple(worker.1, worker.2, worker.3) AS location,
+                               max(100 * peak / memory_limit) AS pressure
+                        FROM samples WHERE worker.3 != '(none)'
+                        GROUP BY ts, location
+                      ), ranked AS (
+                        SELECT *, max(pressure) OVER (PARTITION BY location) AS worst FROM cells
+                      )
+                      SELECT ts, arrayStringConcat([location.1, location.2, location.3], ' / ') AS service_host, pressure
+                      FROM ranked
+                      QUALIFY dense_rank() OVER (ORDER BY worst DESC, location) <= 12
+                      ORDER BY ts, worst DESC, location
+      requests:
+        kind: Panel
+        spec:
+          display:
+            name: Observed HTTP requests per second
+            description: Inbound PHP server spans per second in each complete interval. Trace sampling affects the observed volume.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              valueFormat: { unit: "{request}/s", decimals: 2 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      SELECT toStartOfInterval(Timestamp, INTERVAL {step:UInt32} SECOND) AS ts, count() / {step:UInt32} AS requests_per_second
+                      FROM traces
+                      WHERE Timestamp >= parseDateTime64BestEffort({from:String}, 9) AND Timestamp <= parseDateTime64BestEffort({to:String}, 9)
+                        AND SpanKind = 'Server' AND (has(SpanAttributesKeys, 'http.request.method') OR has(SpanAttributesKeys, 'http.method'))
+                        AND toString(ResourceAttributes.`telemetry.sdk.language`) = 'php'
+                        AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace
+                        AND coalesce(nullIf(toString(ResourceAttributes.`host.name`), ''), nullIf(toString(ResourceAttributes.`host.id`), ''), nullIf(toString(ResourceAttributes.`container.id`), ''), '(none)') IN $host
+                        AND ts >= parseDateTimeBestEffort({from:String}) AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      latency:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP server latency (P95)
+            description: 95th percentile of observed inbound PHP server span durations. Compare with traffic and CPU over the same period.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              valueFormat: { unit: "ms", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      SELECT toStartOfInterval(Timestamp, INTERVAL {step:UInt32} SECOND) AS ts, quantile(0.95)(Duration) / 1e6 AS p95_ms
+                      FROM traces
+                      WHERE Timestamp >= parseDateTime64BestEffort({from:String}, 9) AND Timestamp <= parseDateTime64BestEffort({to:String}, 9)
+                        AND SpanKind = 'Server' AND (has(SpanAttributesKeys, 'http.request.method') OR has(SpanAttributesKeys, 'http.method'))
+                        AND toString(ResourceAttributes.`telemetry.sdk.language`) = 'php'
+                        AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace
+                        AND coalesce(nullIf(toString(ResourceAttributes.`host.name`), ''), nullIf(toString(ResourceAttributes.`host.id`), ''), nullIf(toString(ResourceAttributes.`container.id`), ''), '(none)') IN $host
+                      GROUP BY ts ORDER BY ts
+      opcache:
+        kind: Panel
+        spec:
+          display:
+            name: OPcache free and wasted memory
+            description: Lowest free share and highest wasted share across observed cache snapshots. Wasted memory is unavailable for new scripts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              showLegend: true
+              valueFormat: { unit: "%", decimals: 1 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        snapshots AS (
+                          SELECT TimeUnix, worker_id AS worker,
+                                 anyIf(Value, MetricName = 'php.opcache.memory_used') AS used,
+                                 anyIf(Value, MetricName = 'php.opcache.memory_free') AS free,
+                                 anyIf(Value, MetricName = 'php.opcache.memory_wasted') AS wasted,
+                                 used + free + wasted AS capacity
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) AND TimeUnix <= parseDateTimeBestEffort({to:String}) AND AggregationTemporality = 2 AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            AND MetricName IN ('php.opcache.memory_used', 'php.opcache.memory_free', 'php.opcache.memory_wasted')
+                          GROUP BY worker, TimeUnix
+                          HAVING uniqExact(tuple(MetricName, Value)) = 3 AND uniqExact(MetricName) = 3 AND capacity > 0
+                      )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             min(100 * free / capacity) AS least_free, max(100 * wasted / capacity) AS most_wasted
+                      FROM snapshots GROUP BY ts ORDER BY ts
+      gc:
+        kind: Panel
+        spec:
+          display:
+            name: GC time per second
+            description: Observed milliseconds spent collecting garbage across selected PHP workers per second of wall time. Increments are assigned to their export interval. Available with PHP 8.3 and later.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              valueFormat: { unit: "ms/s", decimals: 3 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        readings AS (
+                          SELECT worker_id AS worker, TimeUnix, StartTimeUnix, AggregationTemporality AS temporality,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE
+                            AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.gc.collector_time'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            AND IsMonotonic AND temporality IN (1, 2)
+                            AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY worker, TimeUnix, StartTimeUnix, temporality
+                        ), samples AS (
+                          SELECT *, lagInFrame(toNullable(TimeUnix)) OVER series AS prev_time,
+                                 lagInFrame(toNullable(reading)) OVER series AS prev_value
+                          FROM readings
+                          WINDOW series AS (PARTITION BY worker, temporality ORDER BY TimeUnix, StartTimeUnix)
+                        ), increments AS (
+                          SELECT TimeUnix, multiIf(
+                            temporality = 1, reading,
+                            StartTimeUnix > 0 AND StartTimeUnix < TimeUnix
+                              AND StartTimeUnix >= parseDateTimeBestEffort({from:String})
+                              AND (prev_time IS NULL OR StartTimeUnix > prev_time), reading,
+                            prev_value IS NULL, NULL,
+                            reading < prev_value, reading,
+                            reading - prev_value) AS increment
+                          FROM samples
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String})
+                        )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             sum(increment) * 1000 / {step:UInt32} AS ms_per_second
+                      FROM increments
+                      WHERE increment IS NOT NULL AND ts >= parseDateTimeBestEffort({from:String})
+                        AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+      gc-runs:
+        kind: Panel
+        spec:
+          display:
+            name: GC cycles per second
+            description: Observed garbage collection cycles across selected PHP workers per second of wall time. Compare collection frequency with GC time where timing is available.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              curveType: linear
+              yAxis: { min: 0 }
+              valueFormat: { unit: "{run}/s", decimals: 3 }
+          queries:
+            - kind: ClickHouseSQL
+              spec:
+                plugin:
+                  kind: ClickHouseSQL
+                  spec:
+                    query: |-
+                      WITH
+                        coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') AS php_namespace,
+                        coalesce(nullIf(ResourceAttributes['host.name'], ''), nullIf(ResourceAttributes['host.id'], ''), nullIf(ResourceAttributes['container.id'], ''), '(none)') AS php_host,
+                        tuple(php_namespace, ServiceName, php_host, ResourceAttributes['container.id'],
+                              ResourceAttributes['service.instance.id'], ResourceAttributes['process.pid']) AS worker_id,
+                        readings AS (
+                          SELECT worker_id AS worker, TimeUnix, StartTimeUnix, AggregationTemporality AS temporality,
+                                 if(temporality = 1, sum(Value), max(Value)) AS reading
+                          FROM metrics_sum
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String}) - INTERVAL 5 MINUTE
+                            AND TimeUnix < parseDateTimeBestEffort({to:String}) AND MetricName = 'php.gc.runs'
+                            AND ServiceName IN $service AND php_namespace IN $namespace AND php_host IN $host
+                            AND IsMonotonic AND temporality IN (1, 2)
+                            AND worker.6 != '' AND (worker.3 != '(none)' OR worker.5 != '')
+                          GROUP BY worker, TimeUnix, StartTimeUnix, temporality
+                        ), samples AS (
+                          SELECT *, lagInFrame(toNullable(TimeUnix)) OVER series AS prev_time,
+                                 lagInFrame(toNullable(reading)) OVER series AS prev_value
+                          FROM readings
+                          WINDOW series AS (PARTITION BY worker, temporality ORDER BY TimeUnix, StartTimeUnix)
+                        ), increments AS (
+                          SELECT TimeUnix, multiIf(
+                            temporality = 1, reading,
+                            StartTimeUnix > 0 AND StartTimeUnix < TimeUnix
+                              AND StartTimeUnix >= parseDateTimeBestEffort({from:String})
+                              AND (prev_time IS NULL OR StartTimeUnix > prev_time), reading,
+                            prev_value IS NULL, NULL,
+                            reading < prev_value, reading,
+                            reading - prev_value) AS increment
+                          FROM samples
+                          WHERE TimeUnix >= parseDateTimeBestEffort({from:String})
+                        )
+                      SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} SECOND) AS ts,
+                             sum(increment) / {step:UInt32} AS runs_per_second
+                      FROM increments
+                      WHERE increment IS NOT NULL AND ts >= parseDateTimeBestEffort({from:String})
+                        AND ts + toIntervalSecond({step:UInt32}) <= parseDateTimeBestEffort({to:String})
+                      GROUP BY ts ORDER BY ts
+    layouts:
+      - kind: Grid
+        spec:
+          items:
+            - x: 0
+              y: 0
+              width: 6
+              height: 5
+              content: { $ref: "#/spec/panels/cpu" }
+            - x: 6
+              y: 0
+              width: 6
+              height: 5
+              content: { $ref: "#/spec/panels/workers" }
+            - x: 12
+              y: 0
+              width: 6
+              height: 5
+              content: { $ref: "#/spec/panels/peak" }
+            - x: 18
+              y: 0
+              width: 6
+              height: 5
+              content: { $ref: "#/spec/panels/pressure" }
+            - x: 0
+              y: 5
+              width: 12
+              height: 8
+              content: { $ref: "#/spec/panels/requests" }
+            - x: 12
+              y: 5
+              width: 12
+              height: 8
+              content: { $ref: "#/spec/panels/latency" }
+            - x: 0
+              y: 13
+              width: 12
+              height: 8
+              content: { $ref: "#/spec/panels/cpu-modes" }
+            - x: 12
+              y: 13
+              width: 12
+              height: 8
+              content: { $ref: "#/spec/panels/peaks" }
+            - x: 0
+              y: 21
+              width: 24
+              height: 10
+              content: { $ref: "#/spec/panels/heatmap" }
+            - x: 0
+              y: 31
+              width: 8
+              height: 8
+              content: { $ref: "#/spec/panels/opcache" }
+            - x: 8
+              y: 31
+              width: 8
+              height: 8
+              content: { $ref: "#/spec/panels/gc" }
+            - x: 16
+              y: 31
+              width: 8
+              height: 8
+              content: { $ref: "#/spec/panels/gc-runs" }
