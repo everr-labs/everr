@@ -428,15 +428,19 @@ afterAll(() => {
 
 const window = { fromTs: FROM_TS, toTs: TO_TS };
 
-const searchTraces = (page: { limit: number; cursorStartTs?: string; cursorTraceId?: string }) =>
+const searchTraces = (
+  page: { limit: number; cursorStartTs?: string; cursorTraceId?: string },
+  range: { fromTs: string; toTs: string } = window,
+  withRecording = true,
+) =>
   traces.search({
-    ...window,
+    ...range,
     namespace: [],
     service: [],
     name: "",
     status: "all",
     attributes: [],
-    withRecording: true,
+    withRecording,
     ...page,
   });
 
@@ -522,6 +526,31 @@ describe("session recording coverage against ClickHouse", () => {
       "t-overlap",
       "t-run",
     ]);
+  });
+
+  it("lists a trace whose only recorded span starts outside the searched window, as its detail plays", async () => {
+    // "paged" has a span at 10:10:00 and its recorded span at 10:10:04.
+    const after = { fromTs: "2026-11-15 10:10:00", toTs: "2026-11-15 10:10:02" };
+    // "long" has its recorded span at 08:00:10 and a long span from 08:00:11.
+    const before = { fromTs: "2026-11-15 08:00:11", toTs: "2026-11-15 08:00:12" };
+
+    for (const [range, traceId] of [
+      [after, "paged"],
+      [before, "long"],
+    ] as const) {
+      const unfiltered = await searchTraces({ limit: 500 }, range, false);
+      expect(unfiltered.map((row) => row.traceId)).toContain(traceId);
+      const listed = (await searchTraces({ limit: 500 }, range)).map((row) => row.traceId);
+      const playable = (
+        await Promise.all(
+          unfiltered.map(async (row) =>
+            (await covered({ kind: "trace", traceId: row.traceId })) ? row.traceId : undefined,
+          ),
+        )
+      ).filter((id) => id !== undefined);
+      expect(listed.sort(), traceId).toEqual(playable.sort());
+      expect(listed).toContain(traceId);
+    }
   });
 
   it("pages the recorded traces to the same list as one unpaged search", async () => {
