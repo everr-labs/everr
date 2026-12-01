@@ -1058,6 +1058,33 @@ describe("the mutation throttle", () => {
     expect(events.length - count).toBe(50);
   });
 
+  it("charges SVG descendants inside a same-origin iframe to their svg too", async () => {
+    const t = await start({ blockAllMedia: false });
+    const frame = document.createElement("iframe");
+    const loaded = new Promise((resolve) =>
+      frame.addEventListener("load", resolve, { once: true }),
+    );
+    document.body.append(frame);
+    await loaded;
+    const inside = frame.contentDocument!;
+    inside.body.innerHTML = `<svg><g><rect id="a"></rect><rect id="b"></rect></g></svg>`;
+    expect(inside.getElementById("a") instanceof SVGElement).toBe(false);
+    await mutations();
+    const before = t.rec.recorder.startClip({ last: 300_000 });
+    before.end();
+    const count = t.clipEvents(before.id).length;
+    for (let i = 0; i < 60; i++) {
+      inside.getElementById("a")!.setAttribute("x", String(i));
+      inside.getElementById("b")!.setAttribute("x", String(i));
+      await mutations();
+    }
+    const clip = t.rec.recorder.startClip({ last: 300_000 });
+    clip.end();
+    const events = t.clipEvents(clip.id);
+    expect(attributeChanges(events)).toBe(100);
+    expect(events.length - count).toBe(50);
+  });
+
   it("lets adds, removes, and texts through with an empty bucket", async () => {
     const t = await start();
     for (let i = 0; i < 120; i++) {

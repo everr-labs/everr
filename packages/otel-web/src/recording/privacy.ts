@@ -5,6 +5,13 @@ import type { RecordingOptions } from "../recording.js";
 type RecordOptions = NonNullable<Parameters<typeof record>[0]>;
 export type FormElement = Element & { type?: string; value?: string };
 
+/**
+ * An element of any realm. rrweb records same-origin iframes, and their nodes
+ * come from the window of the iframe, so `instanceof Element` is false for them.
+ */
+export const isElement = (node: Node | null | undefined): node is FormElement =>
+  node?.nodeType === 1;
+
 const MEDIA = 'img,svg,video,object,picture,embed,map,audio,link[rel*="icon"]';
 // The attributes that hold text for a person, or a second copy of masked text
 // that a machine reads, as content and datetime do. An aria-* key that holds a
@@ -31,7 +38,7 @@ const DEFAULT_ATTRIBUTES = [
 // shadcn selectors like [data-state=open]. Their values are a small vocabulary,
 // and a masked value makes the replay show the wrong state. A boolean key such
 // as data-disabled is empty, and a mask keeps it as it is. Only the default
-// list keeps these; a maskAttributes list masks as it says.
+// list keeps these; a key that maskAttributes lists is masked.
 const UI_STATE = /^data-(state|side|align|orientation|slot|variant|size|motion|swipe)$/;
 // A reference to an element of the page, as in <use href="#icon"> or a
 // url(#clip) that rrweb keeps relative. It holds an id, not data.
@@ -125,7 +132,7 @@ const stripStyle = (value: unknown): unknown => {
 export function privacy(options: RecordingOptions, nodeOf: (id: number) => Node | null) {
   const element = (id: number): FormElement | null => {
     const node = nodeOf(id);
-    return node instanceof Element ? node : null;
+    return isElement(node) ? node : null;
   };
   const inStyle = (id: number) => nodeOf(id)?.parentElement?.tagName.toLowerCase() === "style";
   const list = (selectors: string[] | undefined, ...markers: string[]) =>
@@ -146,11 +153,13 @@ export function privacy(options: RecordingOptions, nodeOf: (id: number) => Node 
     return mask(text);
   };
   const maskText = (text: string, el: HTMLElement | null) => (unmasked(el) ? text : mask(text));
-  const maskAttribute = (name: string) =>
-    !(options.maskAttributes === undefined && UI_STATE.test(name)) &&
-    (options.maskAttributes ?? DEFAULT_ATTRIBUTES).some((pattern) =>
+  const listed = (patterns: string[], name: string) =>
+    patterns.some((pattern) =>
       pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : pattern === name,
     );
+  const maskAttribute = (name: string) =>
+    listed(options.maskAttributes ?? [], name) ||
+    (!UI_STATE.test(name) && listed(DEFAULT_ATTRIBUTES, name));
   // A value that rrweb did not mask: a type it skips, or an empty current value,
   // for which rrweb keeps the value attribute of the HTML. The value of a data
   // element is one more: it is a second copy of the text. The value of li,

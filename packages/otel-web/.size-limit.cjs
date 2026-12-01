@@ -100,6 +100,6 @@ module.exports = [
     import: "{ startStream }",
     gzip: true,
     ignore: ["@everr/otel-web"],
-    limit: "26.6 KB",
+    limit: "26.7 KB",
   },
 ];

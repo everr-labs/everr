@@ -132,6 +132,33 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
     expect(json).toContain('"isChecked":true');
   });
 
+  it("masks the values inside a same-origin iframe, whose nodes come from its own realm", async () => {
+    const t = await start();
+    running.push(t);
+    const frame = document.createElement("iframe");
+    const loaded = new Promise((resolve) =>
+      frame.addEventListener("load", resolve, { once: true }),
+    );
+    document.body.append(frame);
+    await loaded;
+    const inside = frame.contentDocument!;
+    inside.body.innerHTML = `<input type="hidden" name="csrf" value="frame-hidden-secret">
+       <input id="check" type="checkbox" value="frame-check-secret">`;
+    expect(inside.body.firstElementChild instanceof Element).toBe(false);
+    await mutations();
+    const check = inside.getElementById("check") as HTMLInputElement;
+    check.checked = true;
+    check.dispatchEvent(new Event("change", { bubbles: true }));
+    await mutations();
+    const clip = t.rec.recorder.startClip({ last: 5 * 60_000 });
+    clip.end();
+    const json = JSON.stringify(t.clipEvents(clip.id));
+    console.log("DBG", json);
+    expect(json).toContain('"name":"csrf"');
+    expect(json).not.toContain("frame-hidden-secret");
+    expect(json).not.toContain("frame-check-secret");
+  });
+
   it("masks a value attribute that a script changes later", async () => {
     const json = await recordPage(
       `<input id="h" type="hidden"><select><option id="o">o</option></select>`,
@@ -213,7 +240,7 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
       expect(json, kept).toContain(kept);
   });
 
-  it("keeps the data-* keys of component state, unless maskAttributes is set", async () => {
+  it("keeps the data-* keys of component state, unless maskAttributes lists them", async () => {
     const html = `<div data-state="open" data-side="bottom" data-user="data-secret">x</div>`;
     const kept = await recordPage(html, {}, () => {
       document.querySelector("div")!.setAttribute("data-state", "closed");
@@ -510,15 +537,17 @@ describe("the options", () => {
     expect(json).toContain('"text":"****"');
   });
 
-  it("replaces the attribute list with maskAttributes, and an empty list masks none", async () => {
-    const html = `<div title="kept-title" data-x="kept-data" alt="alt-secret">x</div>`;
-    const custom = await recordPage(html, { maskAttributes: ["alt"] });
-    expect(custom).toContain("kept-title");
-    expect(custom).not.toContain("alt-secret");
+  it("adds maskAttributes to the default list, and an empty list changes nothing", async () => {
+    const html = `<div title="title-secret" data-state="open" data-email="email-secret" alt="alt-secret" aria-label="label-secret">x</div>`;
+    const custom = await recordPage(html, { maskAttributes: ["data-email"] });
+    for (const secret of ["title-secret", "email-secret", "alt-secret", "label-secret"])
+      expect(custom, secret).not.toContain(secret);
+    expect(custom).toContain('"data-state":"open"');
     document.body.innerHTML = "";
     const none = await recordPage(html, { maskAttributes: [] });
-    expect(none).toContain("kept-data");
-    expect(none).toContain("alt-secret");
+    for (const secret of ["title-secret", "email-secret", "alt-secret", "label-secret"])
+      expect(none, secret).not.toContain(secret);
+    expect(none).toContain('"data-state":"open"');
   });
 
   it("masks a URL attribute that maskAttributes lists, path and all", async () => {

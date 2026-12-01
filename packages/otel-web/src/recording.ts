@@ -17,6 +17,13 @@ export type RecordingOptions = {
   block?: string[];
   ignore?: string[];
   maskFn?: (text: string) => string;
+  /**
+   * Attributes to mask in addition to the default list (`title`, `placeholder`,
+   * `alt`, `label`, `aria-label`, `data-*` and the others the README names).
+   * The defaults always apply. An entry ending in `*` is a prefix, as in
+   * `"data-*"`. A key that the defaults keep, such as `data-state`, is masked
+   * when an entry lists it.
+   */
   maskAttributes?: string[];
 };
 
