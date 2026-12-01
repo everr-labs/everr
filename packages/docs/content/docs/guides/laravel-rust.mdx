@@ -101,6 +101,11 @@ if (initial) {
   remember(JSON.parse(json ?? "null"));
 }
 
+// Learn every page Inertia visits, even one that sends no record while it's current.
+document.addEventListener("inertia:navigate", (event) => {
+  remember((event as CustomEvent<{ page: InertiaPage }>).detail.page);
+});
+
 setRouteResolver({
   page: (url) => {
     // A visit pushes the new page to history before the SDK records its page view.
@@ -110,7 +115,7 @@ setRouteResolver({
 });
 ```
 
-Page views, page leaves, errors, and web vitals then carry the page's route as `everr.route.pattern`. With Inertia's `encryptHistory` option on, only the first page of a visit gets one.
+Page views, page leaves, errors, and web vitals then carry the page's route as `everr.route.pattern`. With Inertia's `encryptHistory` option on, page views after the first miss it, because the SDK records them before Inertia's `navigate` event, but each page's other records still carry it.
 
 ## Configure the endpoint
 
