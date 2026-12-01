@@ -423,6 +423,50 @@ describe("the Clip of an id, as the player asks for it", () => {
     await expect(clipEvents(ORG, "dup", AT)).rejects.toMatchObject({ code: "outside_clip" });
   });
 
+  it("counts the bytes of a Segment delivered several times once", async () => {
+    const stream = streamOf("bigdup");
+    const big = { type: 3, timestamp: AT + 5, data: { text: "x".repeat(12 * 1024 * 1024) } };
+    for (let i = 0; i < 3; i++) {
+      segment({
+        stream,
+        index: 0,
+        at: AT,
+        end: AT + SECOND,
+        start: AT,
+        clipId: "bigdup",
+        events: [big],
+      });
+    }
+    const { events, gaps } = await clipEvents(ORG, "bigdup", AT);
+    expect(gaps).toEqual([]);
+    expect(events).toHaveLength(1);
+  });
+
+  it("reports a conflict for one index delivered with two different bodies, and keeps one", async () => {
+    const stream = streamOf("conflict");
+    segment({
+      stream,
+      index: 0,
+      at: AT,
+      end: AT + SECOND,
+      start: AT,
+      clipId: "conflict",
+      events: [event(AT + 1)],
+    });
+    segment({
+      stream,
+      index: 0,
+      at: AT,
+      end: AT + SECOND,
+      start: AT,
+      clipId: "conflict",
+      events: [event(AT + 2)],
+    });
+    const { events, gaps } = await clipEvents(ORG, "conflict", AT);
+    expect(gaps).toEqual([{ kind: "conflict", streamId: stream, segmentIndex: 0 }]);
+    expect(events).toHaveLength(1);
+  });
+
   it("looks for the opening Segment an hour either side of --at", async () => {
     const stream = streamOf("hour");
     segment({ stream, index: 0, at: AT, start: AT, clipId: "hour" });

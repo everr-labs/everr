@@ -274,6 +274,18 @@ describe("clipEvents", () => {
     });
   });
 
+  it("refuses a Clip over 32 MiB of Segments before reading a row", async () => {
+    plan({
+      clips: [clipRow({ startMs: T0, endMs: T0 + 5_000 })],
+      recordings: [segRow("[]")],
+      bytes: 33 * 1024 * 1024,
+    });
+    const failure = await clipEvents(ORG, CLIP_ID, T0).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "too_large" });
+    expect(replayHttpError(failure).status).toBe(413);
+    expect(calls((sql) => isSegmentQuery(sql) && !sql.includes("AS bytes"))).toEqual([]);
+  });
+
   it("reads a Segment with the body [] as no events, with no gap and no error", async () => {
     plan({
       clips: [clipRow({ startMs: T0, endMs: T0 + 5_000 })],
