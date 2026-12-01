@@ -1,5 +1,6 @@
 import { Button } from "@everr/ui/components/button";
 import { EverrLogo } from "@everr/ui/components/everr-logo";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
@@ -24,7 +25,8 @@ export function WelcomeLayout({ signedIn, actions, children }: WelcomeLayoutProp
             onClick={() =>
               void authClient.signOut({
                 fetchOptions: {
-                  onSuccess: () => {
+                  onSuccess: async () => {
+                    await clearPersistentLocalCache();
                     window.location.href = "/auth/sign-in";
                   },
                 },

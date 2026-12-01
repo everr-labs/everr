@@ -13,6 +13,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@everr/ui/components/sidebar";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import {
   ChevronsUpDown,
@@ -147,7 +148,8 @@ export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuPr
               onClick={() =>
                 void authClient.signOut({
                   fetchOptions: {
-                    onSuccess: () => {
+                    onSuccess: async () => {
+                      await clearPersistentLocalCache();
                       window.location.href = "/";
                     },
                   },

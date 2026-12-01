@@ -9,25 +9,19 @@ import {
 } from "@everr/ui/components/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@everr/ui/components/popover";
 import { cn } from "@everr/ui/lib/utils";
-import type { QueryFunction, QueryKey } from "@tanstack/react-query";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryKey, type UseQueryOptions, useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { type ComponentType, useId, useState } from "react";
 
-interface FilterQueryOptions<TData> {
-  queryKey: QueryKey;
-  queryFn: QueryFunction<TData>;
-  select: (data: TData) => string[];
-}
-
-export interface ExploreFilterPillProps<TData> {
+export interface ExploreFilterPillProps<TData, TQueryKey extends QueryKey> {
   /** Human label for the filter, e.g. "Service". Drives the clear control's name. */
   label: string;
   /** Leading glyph. Establishes the filter's identity in place of a text label. */
   icon: ComponentType<{ className?: string }>;
   values: string[];
   onChange: (values: string[]) => void;
-  options: FilterQueryOptions<TData>;
+  /** The list to pick from: plain query options, or the result of `appQueryOptions`. */
+  options: UseQueryOptions<TData, Error, string[], TQueryKey>;
   /** Empty-state copy shown when nothing is selected, e.g. "All services". */
   placeholder: string;
   searchPlaceholder?: string;
@@ -51,7 +45,7 @@ export interface ExploreFilterPillProps<TData> {
  * Metrics catalog's Type. Intentionally separate from the shared
  * `FilterCombobox` (used across many other surfaces) so this styling stays local.
  */
-export function ExploreFilterPill<TData>({
+export function ExploreFilterPill<TData, TQueryKey extends QueryKey>({
   label,
   icon: Icon,
   values,
@@ -64,7 +58,7 @@ export function ExploreFilterPill<TData>({
   labelId,
   formatValue = (value) => value,
   accent = true,
-}: ExploreFilterPillProps<TData>) {
+}: ExploreFilterPillProps<TData, TQueryKey>) {
   const id = useId();
   const [open, setOpen] = useState(false);
 

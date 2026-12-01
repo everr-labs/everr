@@ -1,4 +1,7 @@
+import { appQueryOptions } from "@everr/ui/lib/query-options";
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { type TimeRange, toClickHouseDateTime, inViewerTimeRange } from "@everr/ui/lib/time-range";
+import { keepPreviousData } from "@tanstack/react-query";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
 import type { MetricsRepositoryLike } from "../../metrics/data/repository";
 import type { ProfilesRepositoryLike } from "../../profiles/data/repository";
@@ -26,6 +29,25 @@ function mergeOptions(...lists: string[][]): string[] {
 
 type MetricsFilterSource = Pick<MetricsRepositoryLike, "services" | "environments">;
 
+// One shape for both lists, so the pair has one options type.
+function unionOptions(
+  list: "union-service-options" | "union-environment-options",
+  input: { timeRange: TimeRange; selected: string[] },
+  load: (timeRange: TimeRange) => Promise<string[]>,
+) {
+  // oxlint-disable-next-line query/exhaustive-deps -- `load` reads the injected repositories; the list name and the range are the key
+  return appQueryOptions({
+    queryKey: ["explore", list, input.timeRange] as const,
+    queryFn: () => inViewerTimeRange(input.timeRange, [], load),
+    // Fold selected values in here (not in queryFn) so a chosen-but-aged-out
+    // value stays listed without forcing a refetch when the selection changes.
+    select: (data: string[]) => mergeOptions(data, input.selected),
+    // A time range change shows the previous range's list until its own arrives.
+    placeholderData: keepPreviousData,
+    persister: persistLocally,
+  });
+}
+
 export function unionServiceOptions(
   logsRepo: LogsRepositoryLike,
   tracesRepo: TracesRepositoryLike,
@@ -33,30 +55,23 @@ export function unionServiceOptions(
   metricsRepo: MetricsFilterSource,
   profilesRepo: ProfileFilterOptionsRepo,
 ) {
-  return {
-    queryKey: ["explore", "union-service-options", input.timeRange] as const,
-    queryFn: () =>
-      inViewerTimeRange(input.timeRange, [], async (timeRange) => {
-        const [logOptions, traceIdentities, metricServices, profileServices] = await Promise.all([
-          logsRepo.filterOptions({ timeRange }),
-          tracesRepo.listServiceIdentities({
-            fromTs: toClickHouseDateTime(new Date(timeRange.from)),
-            toTs: toClickHouseDateTime(new Date(timeRange.to)),
-          }),
-          metricsRepo.services({ timeRange }),
-          profilesRepo.listServices({ timeRange }),
-        ]);
-        return mergeOptions(
-          logOptions.services,
-          traceIdentities.map((identity) => identity.serviceName),
-          metricServices,
-          profileServices,
-        );
+  return unionOptions("union-service-options", input, async (timeRange) => {
+    const [logOptions, traceIdentities, metricServices, profileServices] = await Promise.all([
+      logsRepo.filterOptions({ timeRange }),
+      tracesRepo.listServiceIdentities({
+        fromTs: toClickHouseDateTime(new Date(timeRange.from)),
+        toTs: toClickHouseDateTime(new Date(timeRange.to)),
       }),
-    // Fold selected values in here (not in queryFn) so a chosen-but-aged-out
-    // service stays listed without forcing a refetch when the selection changes.
-    select: (data: string[]) => mergeOptions(data, input.selected),
-  };
+      metricsRepo.services({ timeRange }),
+      profilesRepo.listServices({ timeRange }),
+    ]);
+    return mergeOptions(
+      logOptions.services,
+      traceIdentities.map((identity) => identity.serviceName),
+      metricServices,
+      profileServices,
+    );
+  });
 }
 
 export function unionEnvironmentOptions(
@@ -66,29 +81,24 @@ export function unionEnvironmentOptions(
   metricsRepo: MetricsFilterSource,
   profilesRepo: ProfileFilterOptionsRepo,
 ) {
-  return {
-    queryKey: ["explore", "union-environment-options", input.timeRange] as const,
-    queryFn: () =>
-      inViewerTimeRange(input.timeRange, [], async (timeRange) => {
-        const attributeInput = {
-          timeRange,
-          source: ENVIRONMENT_ATTRIBUTE.source,
-          key: ENVIRONMENT_ATTRIBUTE.key,
-        };
-        const [logEnvironments, traceEnvironments, metricEnvironments, profileEnvironments] =
-          await Promise.all([
-            logsRepo.attributeValues(attributeInput),
-            tracesRepo.attributeValues(attributeInput),
-            metricsRepo.environments({ timeRange }),
-            profilesRepo.attributeValues(attributeInput),
-          ]);
-        return mergeOptions(
-          logEnvironments,
-          traceEnvironments,
-          metricEnvironments,
-          profileEnvironments,
-        );
-      }),
-    select: (data: string[]) => mergeOptions(data, input.selected),
-  };
+  return unionOptions("union-environment-options", input, async (timeRange) => {
+    const attributeInput = {
+      timeRange,
+      source: ENVIRONMENT_ATTRIBUTE.source,
+      key: ENVIRONMENT_ATTRIBUTE.key,
+    };
+    const [logEnvironments, traceEnvironments, metricEnvironments, profileEnvironments] =
+      await Promise.all([
+        logsRepo.attributeValues(attributeInput),
+        tracesRepo.attributeValues(attributeInput),
+        metricsRepo.environments({ timeRange }),
+        profilesRepo.attributeValues(attributeInput),
+      ]);
+    return mergeOptions(
+      logEnvironments,
+      traceEnvironments,
+      metricEnvironments,
+      profileEnvironments,
+    );
+  });
 }

@@ -1,8 +1,11 @@
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AttributeRepositoryLike } from "../repository";
 import type { AttributeFilter } from "../schemas";
+import { attributeValuesOptions } from "../options";
 import { AttributeFilterPill } from "./attribute-filter-pill";
 
 const timeRange = { from: "now-1h", to: "now" };
@@ -99,5 +102,52 @@ describe("AttributeFilterPill", () => {
     // Discovery mock returns production/staging; the selected value must remain
     // a selectable (checked) option so it can be deselected.
     expect(screen.getByRole("option", { name: "legacy-value" })).toBeInTheDocument();
+  });
+
+  describe("with a last known list", () => {
+    afterEach(async () => {
+      await clearPersistentLocalCache();
+    });
+
+    async function renderWithStoredValues(
+      attributeValues: AttributeRepositoryLike["attributeValues"],
+    ) {
+      const { queryKey } = attributeValuesOptions(
+        { attributeValues } as unknown as AttributeRepositoryLike,
+        { timeRange, source: baseFilter.source, key: baseFilter.key },
+        { domain: "logs" },
+      );
+      await seedPersistentLocalCache([[queryKey, ["canary", "production"]]]);
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AttributeFilterPill
+            repo={{ attributeValues } as unknown as AttributeRepositoryLike}
+            domain="logs"
+            timeRange={timeRange}
+            filter={baseFilter}
+            defaultOpen
+            onChange={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+    }
+
+    it("lists the stored values before the request returns, then the fresh ones", async () => {
+      let settle!: (values: string[]) => void;
+      await renderWithStoredValues(
+        () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      );
+
+      expect(await screen.findByRole("option", { name: "canary" })).toBeInTheDocument();
+
+      settle(["production", "staging"]);
+
+      expect(await screen.findByRole("option", { name: "staging" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "canary" })).not.toBeInTheDocument();
+    });
   });
 });

@@ -59,7 +59,7 @@ export async function requireOrganization({
     location.href,
   );
   if (access.status === "missing") throw missingWorkspace();
-  expectOrganization(access.organization.id);
+  expectOrganization({ organizationId: access.organization.id, userId: session.user.id });
   return {
     organization: access.organization,
     memberRole: access.memberRole,

@@ -1,5 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- Preserve the existing status element and layout during the linter migration. */
 import { Button } from "@everr/ui/components/button";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -331,6 +332,7 @@ function WrongRecipientContent({
     setIsSigningOut(true);
     try {
       await authClient.signOut();
+      await clearPersistentLocalCache();
       queryClient.clear();
       await navigate({
         to: "/auth/sign-in",

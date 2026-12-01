@@ -1,4 +1,5 @@
 import { productClient } from "@composition/client";
+import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { entry } from "@composition/entry";
 
 import { getGithubConfiguration } from "#app/integrations/github/configuration.ts";
@@ -74,6 +75,9 @@ async function loadRootContext(queryClient: QueryClient, pathname: string) {
   // Until an organization guard sets it again for the page being opened.
   expectOrganization(undefined);
   const rootContext = await queryClient.ensureQueryData(rootContextQuery);
+  // A session can end while no page is open (it expired, or was revoked from
+  // another device): what it stored in this browser goes too.
+  if (!rootContext.session) void clearPersistentLocalCache();
   const entryRedirect =
     rootContext.entryState && productClient.getEntryRedirect?.(rootContext.entryState, pathname);
   if (entryRedirect)
