@@ -1,0 +1,74 @@
+# everr-laravel-rust
+
+OpenTelemetry logs and errors for [Laravel for Rust](https://laravel.com/rust).
+
+Laravel exports traces when the `OTEL_*` variables set an endpoint, but its log lines stay local. This crate sends them to the same endpoint, with the same headers and service resource, so logs and traces line up. Every failure Laravel reports, whether a request, job, or command error or a caught panic, becomes an OTel exception log record:
+
+- `exception.type`, `exception.message`, and `exception.stacktrace` (the location Laravel recorded, then the error's causes).
+- `error.fingerprint`, the error type and source location, so `card declined for order 41` and `card declined for order 43` group together.
+- `ERROR` severity, or `FATAL` for a panic.
+- The trace and span of the request or job that failed.
+
+Each failure is recorded once, from the line Laravel already logs.
+
+## What is exported
+
+The crate follows the export policy of Laravel's own span exporter:
+
+- Your application's lines, as written. Keep secrets and personal data out of them.
+- One record per failure, from Laravel's error line, with the error's causes in `exception.stacktrace`.
+- Laravel's warnings, unless they quote message content (`to`, `from`, `subject`, `html`, ...).
+
+Laravel's info and debug lines, such as `GET /orders 200 3.1ms`, stay local: Laravel already exports them as events on the request's span. Dependencies' lines stay local too, since they can quote SQL literals or payloads.
+
+## Install
+
+```bash
+cargo add everr-laravel-rust
+```
+
+Enable the `opentelemetry` feature on `laravel-rust`, which the starter app leaves off:
+
+```toml
+laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
+```
+
+## Use
+
+```rust
+// src/app.rs
+Application::configure()
+    .with_logging(everr_laravel_rust::logs)
+    // ...
+```
+
+```rust
+// src/main.rs
+fn main() -> ExitCode {
+    everr_laravel_rust::run(app::configure())
+}
+```
+
+`run` exports the log lines still buffered when the application stops. Laravel has no shutdown hook for log exporters yet.
+
+If you already have a `with_logging` callback, such as for Sentry, call `everr_laravel_rust::logs(logging, config)` inside it.
+
+## Configure
+
+The crate reads Laravel's OpenTelemetry config, so set the same variables you set for traces:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<ingest-key>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+```
+
+Logs go to `<endpoint>/v1/logs`. Without an endpoint, or with an `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` that doesn't end in `/v1/traces`, the crate exports nothing. `LOG_LEVEL` (or `RUST_LOG`) sets which lines are exported, as it does for Laravel's own log channels.
+
+## Compatibility
+
+| everr-laravel-rust | laravel-rust | OpenTelemetry crates |
+| ------------------ | ------------ | -------------------- |
+| 0.1                | 0.1          | 0.33                 |
+
+Requires Rust 1.99, as Laravel for Rust does.
