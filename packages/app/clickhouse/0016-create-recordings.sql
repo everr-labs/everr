@@ -5,6 +5,8 @@
 -- tenant_id is empty when its collector stamps no tenant. The SQL API reads
 -- every column except Body (0017 on Cloud, self-hosted/0018-recordings-sql-api-grant.sql
 -- on self-hosted): Body is raw rrweb, megabytes per row, and holds page text.
+-- The collector gets INSERT at the end of those files, so no row lands before
+-- the row policies exist.
 --
 -- This table is the only place that knows about recordings. There is no
 -- separate span: a Segment is one row, and it carries everything a reader
@@ -86,5 +88,3 @@ PARTITION BY (toDate(Timestamp, 'UTC'), retention_days)
 ORDER BY (tenant_id, toStartOfHour(Timestamp, 'UTC'), stream_id, segment_index)
 TTL toDate(Timestamp, 'UTC') + toIntervalDay(retention_days)
 SETTINGS index_granularity = 32, ttl_only_drop_parts = 1;
-
-GRANT INSERT ON app.recordings TO collector_rw;

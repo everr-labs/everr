@@ -27,3 +27,6 @@ CREATE ROW POLICY IF NOT EXISTS sql_api_default_deny_recordings
 
 GRANT SELECT ON app.recordings TO sql_api_role;
 REVOKE SELECT(Body) ON app.recordings FROM sql_api_role;
+
+-- Last, so that no Segment lands before the reads of the table are limited.
+GRANT INSERT ON app.recordings TO collector_rw;

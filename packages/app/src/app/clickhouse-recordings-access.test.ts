@@ -4,7 +4,7 @@ import { SQL_API_WITHHELD_COLUMNS } from "#app/lib/sql-api-tables.ts";
 import { selfHostedClickHouseMigrations } from "./clickhouse-migration-files";
 
 describe("Self-hosted SQL API access to recordings", () => {
-  it("grants the table, then revokes exactly the withheld columns", () => {
+  it("grants the table, revokes exactly the withheld columns, then lets the collector insert", () => {
     const found = selfHostedClickHouseMigrations.find(
       ({ name }) => name === "0018-recordings-sql-api-grant.sql",
     );
@@ -17,6 +17,7 @@ describe("Self-hosted SQL API access to recordings", () => {
     ).toEqual([
       "GRANT SELECT ON app.recordings TO sql_api_role",
       `REVOKE SELECT(${SQL_API_WITHHELD_COLUMNS.recordings.join(", ")}) ON app.recordings FROM sql_api_role`,
+      "GRANT INSERT ON app.recordings TO collector_rw",
     ]);
   });
 

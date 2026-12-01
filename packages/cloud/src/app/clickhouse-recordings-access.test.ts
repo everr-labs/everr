@@ -10,7 +10,7 @@ const recordingsAccess = () => {
 };
 
 describe("Cloud SQL API access to recordings", () => {
-  it("grants the table, then revokes exactly the withheld columns", () => {
+  it("grants the table, revokes exactly the withheld columns, then lets the collector insert", () => {
     expect(
       recordingsAccess().filter((statement) =>
         /^(GRANT|REVOKE) .* app\.recordings /.test(statement),
@@ -18,6 +18,7 @@ describe("Cloud SQL API access to recordings", () => {
     ).toEqual([
       "GRANT SELECT ON app.recordings TO sql_api_role",
       `REVOKE SELECT(${SQL_API_WITHHELD_COLUMNS.recordings.join(", ")}) ON app.recordings FROM sql_api_role`,
+      "GRANT INSERT ON app.recordings TO collector_rw",
     ]);
   });
 
