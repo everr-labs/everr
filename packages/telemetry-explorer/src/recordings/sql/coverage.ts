@@ -10,8 +10,10 @@ import { CLIP_TRIGGERS, type ClipSubject, RECORDING_STREAM_ATTRIBUTE } from "../
  *   (a) the record carries the Clip's stream id,
  *   (b) their time ranges overlap (a log is an instant), and
  *   (c) the Clip starts within REACH of the record's start.
- * A trace is covered when one of its spans is. An exception log without a
- * stream id is covered when its trace is.
+ * A trace is covered when one of its spans is, wherever the span starts in the
+ * trace: the list filters and the detail read the trace's whole range (see
+ * traceBounds), not the time range the list searches. An exception log without
+ * a stream id is covered when its trace is.
  *
  * (c) keeps every scan window finite and the same in the filters and the
  * lookup. One hour is also loadClipById's lookback in the app's reader.
@@ -35,6 +37,22 @@ const span = (key: string) => attributeText("SpanAttributes", key);
 
 /** The tables the coverage queries read. */
 type CoverageTables = { traces: string; recordings: string };
+
+/**
+ * The time range of whole traces, from the TraceId-sorted lookup table: where
+ * their first span starts to just after their last span ends. This is the range
+ * the trace detail reads, and so what the list filters read for the traces they
+ * list: a trace is covered when a Clip covers any of its spans, wherever they
+ * start. `traceIds` is a predicate on the lookup's TraceId.
+ */
+export function traceBounds(traces: string, traceIds: string): TimeBounds {
+  validateTableName(traces);
+  const lookup = `${traces}_trace_id_ts`;
+  return {
+    from: `(SELECT toDateTime64(min(Start), 9) FROM ${lookup} WHERE ${traceIds})`,
+    to: `(SELECT toDateTime64(max(End), 9) + INTERVAL 1 SECOND FROM ${lookup} WHERE ${traceIds})`,
+  };
+}
 
 /**
  * Valid Clips that can cover a record starting within `bounds`, one row per
@@ -171,18 +189,14 @@ export function recordedLogPredicateSql(
     SELECT TraceId FROM ${tables.logs}
     WHERE ${inWindow} AND ${stream} = '' AND TraceId != ''`;
   // The detail reads the whole trace, so the spans scanned run from the
-  // start of these traces to the end of them, from the TraceId-sorted lookup.
-  const lookup = `${tables.traces}_trace_id_ts`;
-  const traceBounds = {
-    from: `(SELECT toDateTime64(min(Start), 9) FROM ${lookup} WHERE TraceId IN (${streamlessTraces}))`,
-    to: `(SELECT toDateTime64(max(End), 9) + INTERVAL 1 SECOND FROM ${lookup} WHERE TraceId IN (${streamlessTraces}))`,
-  };
+  // start of these traces to the end of them.
+  const streamlessBounds = traceBounds(tables.traces, `TraceId IN (${streamlessTraces})`);
   return `(
     (${stream} != '' AND (${stream}, Timestamp) IN (
       SELECT log_stream, log_ts FROM (${logClipPairsSql(tables.recordings, ownLogs, bounds)})
     ))
     OR (${stream} = '' AND TraceId != '' AND TraceId IN (
-      ${recordedTraceIdsSql(tables, traceBounds, streamlessTraces)}
+      ${recordedTraceIdsSql(tables, streamlessBounds, streamlessTraces)}
     ))
   )`;
 }
@@ -198,14 +212,12 @@ export function coveringClipsQuery(
   let params: Record<string, unknown>;
   switch (subject.kind) {
     case "trace": {
-      // The window getTrace reads, from the TraceId-sorted lookup table.
-      const lookup = `${tables.traces}_trace_id_ts`;
-      const from = `(SELECT toDateTime64(min(Start), 9) FROM ${lookup} WHERE TraceId = {traceId:String})`;
-      const to = `(SELECT toDateTime64(max(End), 9) + INTERVAL 1 SECOND FROM ${lookup} WHERE TraceId = {traceId:String})`;
+      // The window getTrace reads.
+      const bounds = traceBounds(tables.traces, "TraceId = {traceId:String}");
       pairs = spanClipPairsSql(
         tables,
-        `TraceId = {traceId:String} AND Timestamp >= ${from} AND Timestamp < ${to}`,
-        { from, to },
+        `TraceId = {traceId:String} AND Timestamp >= ${bounds.from} AND Timestamp < ${bounds.to}`,
+        bounds,
       );
       params = { traceId: subject.traceId };
       break;

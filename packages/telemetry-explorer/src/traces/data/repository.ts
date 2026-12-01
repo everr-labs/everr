@@ -14,7 +14,7 @@ import {
   decodeAttributeValueRows,
 } from "../../attribute-filter/sql/values";
 import { buildAttributeClauses } from "../../attribute-filter/sql/where";
-import { recordedTraceIdsSql } from "../../recordings/sql/coverage";
+import { recordedTraceIdsSql, traceBounds } from "../../recordings/sql/coverage";
 import { attributeText, flattenAttributes, type JsonAttributes } from "../../sql/json-attributes";
 import { resourceAttribute, resourceAttributeKeyExists } from "../../sql/resource-attributes";
 import { TRACES_ATTRIBUTE_SOURCES, tracesAttributeColumn } from "../sql/attribute-columns";
@@ -166,13 +166,18 @@ export class TracesRepository {
       });
 
     if (input.withRecording) {
-      // A cursor lowers toTs to the page boundary, but a recorded Span of a
-      // trace on this page can start after that boundary.
+      // The detail plays a trace when a Clip covers any of its spans, so the
+      // spans read run over the whole range of the traces that touch the search
+      // window, not over the window: a recorded span can start before or after
+      // it. The lookup's End is truncated to the second, hence the extra second.
       params.searchToTs = input.toTs;
+      const touching = `SELECT TraceId FROM ${this.tableName}_trace_id_ts
+        WHERE Start <= ${SEARCH_TO_TS_SQL} AND End + INTERVAL 1 SECOND >= ${FROM_TS_SQL}`;
       pageWhereParts.push(
         `TraceId IN (${recordedTraceIdsSql(
           { traces: this.tableName, recordings: this.recordingsTable },
-          { from: FROM_TS_SQL, to: SEARCH_TO_TS_SQL },
+          traceBounds(this.tableName, `TraceId IN (${touching})`),
+          touching,
         )})`,
       );
     }
