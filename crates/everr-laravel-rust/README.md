@@ -57,6 +57,23 @@ fn main() -> ExitCode {
 
 If you already have a `with_logging` callback, such as for Sentry, call `everr_laravel_rust::logs(logging, config)` inside it.
 
+## Route templates for the browser
+
+`route_header` sends the matched route's template, such as `/users/{user}`, in an `x-everr-route` response header. [`@everr/otel-web`](https://www.npmjs.com/package/@everr/otel-web) names the browser's span for the request after it (`GET /users/{user}`) and records it as `url.template`, so browser and server spans agree. Add it to the `web` and `api` groups, which run once the route has matched:
+
+```rust
+Application::configure().with_middleware(|middleware, _| {
+    middleware.web(|web| {
+        web.append(everr_laravel_rust::route_header);
+    });
+    middleware.api(|api| {
+        api.append(everr_laravel_rust::route_header);
+    });
+})
+```
+
+For requests from another origin, also list `x-everr-route` in `Access-Control-Expose-Headers`.
+
 ## Configure
 
 The crate reads Laravel's OpenTelemetry config, so set the same variables you set for traces:

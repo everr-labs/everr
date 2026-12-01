@@ -35,6 +35,51 @@ Laravel keeps log lines local and records failures only on spans. `everr-laravel
    }
    ```
 
+## Browser Route Templates
+
+When the app has a browser half instrumented with `@everr/otel-web` (see [Browser](browser.md)), wire both route sources. Laravel's routes live in Rust, so the browser can't derive templates itself.
+
+- **Requests:** append `everr_laravel_rust::route_header` to the `web` and `api` middleware groups in `src/app.rs`. Every response then carries `x-everr-route` with the matched template, such as `/api/orders/{id}`, which `network()` uses for the span name and `url.template`. Register no `request` resolver. For cross-origin API calls, add `x-everr-route` to `Access-Control-Expose-Headers`.
+- **Pages (Inertia):** share the route in `HandleInertiaRequests::share`, then register a `page` resolver that reads it from Inertia's page objects.
+
+```rust
+// src/http/middleware/handle_inertia_requests.rs, inside props! { ... }
+everrRoute => request.current_route().map(|route| route.uri().to_owned()),
+```
+
+```ts
+// resources/js/telemetry.ts, imported first in resources/js/app.tsx
+import { setRouteResolver } from "@everr/otel-web";
+
+type InertiaPage = { url: string; props?: { everrRoute?: unknown } };
+const patterns = new Map<string, string>();
+
+function remember(page: InertiaPage | null | undefined): void {
+  const route = page?.props?.everrRoute;
+  if (page && typeof route === "string") {
+    patterns.set(new URL(page.url, window.location.origin).pathname, route);
+  }
+}
+
+// The first page is in the HTML: a JSON script in Inertia 3, a `data-page` attribute before.
+const initial = document.querySelector("[data-page]");
+if (initial) {
+  const json =
+    initial instanceof HTMLScriptElement ? initial.textContent : initial.getAttribute("data-page");
+  remember(JSON.parse(json ?? "null"));
+}
+
+setRouteResolver({
+  page: (url) => {
+    // A visit pushes the new page to history before the SDK records its page view.
+    remember(window.history.state?.page);
+    return patterns.get(new URL(url).pathname);
+  },
+});
+```
+
+The resolver reads `history.state.page`, because Inertia pushes the new page to history before `pageviews()` records the view, and its `navigate` event fires after. With Inertia's `encryptHistory` on, that state is encrypted and only the first page gets a pattern. A page rendered without Inertia gets none.
+
 ## Env vars
 
 Laravel reads these from `.env`. Keep them out of `src/config` and out of committed files.

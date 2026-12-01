@@ -4,7 +4,7 @@ use opentelemetry::logs::Severity;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use tracing_subscriber::layer::SubscriberExt as _;
 
-use super::{LaravelErrors, bridge, report_unhandled_panics};
+use super::{LaravelErrors, bridge, report_unhandled_panics, route_header};
 
 fn routes(route: &mut Router) {
     route.get("/boom", async || -> laravel::Result<&'static str> {
@@ -283,4 +283,38 @@ async fn a_wrapped_framework_error_still_exports_only_the_summary() {
     assert_eq!(attribute(error, "error.type").as_deref(), Some("json"));
     let exported = exported_text(&logs);
     assert!(!exported.contains("sk-live-secret-123"), "{exported}");
+}
+
+fn app_with_route_header() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.get("/orders/{order}", async || "ok");
+            });
+        })
+        .with_middleware(|middleware, _| {
+            middleware.api(|api| {
+                api.append(route_header);
+            });
+        })
+        .create()
+}
+
+#[tokio::test]
+async fn a_response_names_the_route_that_handled_it() {
+    let app = app_with_route_header();
+
+    app.get("/api/orders/42")
+        .await
+        .assert_header("x-everr-route", "/api/orders/{order}");
+}
+
+#[tokio::test]
+async fn a_request_that_matches_no_route_gets_no_route_header() {
+    let app = app_with_route_header();
+
+    app.get("/api/nothing-here")
+        .await
+        .assert_header_missing("x-everr-route");
 }

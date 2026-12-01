@@ -18,14 +18,19 @@
 //!     everr_laravel_rust::run(app::configure())
 //! }
 //! ```
+//!
+//! [`route_header`] sends each response's route template to the browser, so
+//! `@everr/otel-web` names a request `GET /users/{user}`, as the server's span does.
 
 use std::cell::Cell;
 use std::process::ExitCode;
 use std::sync::{Once, OnceLock};
 use std::time::SystemTime;
 
+use laravel::axum::http::HeaderValue;
 use laravel::config::Config;
 use laravel::foundation::{ApplicationBuilder, LogLayers};
+use laravel::http::{Next, Request, Response};
 // Laravel's own crate, for what `laravel-rust` keeps internal: the summary its exporter sends in
 // place of a framework error's text, and the error it builds from a panic. `laravel-rust` pins it
 // to its own exact version, so this resolves to the same copy.
@@ -91,6 +96,37 @@ pub fn logs(logging: &mut LogLayers, config: &Config) {
 
     logging.layer(bridge(&provider, config));
     let _ = PROVIDER.set(provider);
+}
+
+/// Middleware that sends the matched route's template, such as `/users/{user}`, in an
+/// `x-everr-route` response header. `@everr/otel-web` names the browser's span for the request
+/// after it, and records it as `url.template`, so the browser and the server agree on the route.
+///
+/// Add it to the `web` and `api` groups, which run once the route has matched:
+///
+/// ```no_run
+/// laravel::Application::configure().with_middleware(|middleware, _| {
+///     middleware.web(|web| {
+///         web.append(everr_laravel_rust::route_header);
+///     });
+///     middleware.api(|api| {
+///         api.append(everr_laravel_rust::route_header);
+///     });
+/// });
+/// ```
+///
+/// For requests from another origin, also list `x-everr-route` in the CORS
+/// `Access-Control-Expose-Headers`, or the browser won't let the page read it.
+#[laravel::http::middleware]
+pub async fn route_header(request: Request, next: Next) -> Response {
+    let route = request
+        .current_route()
+        .and_then(|route| HeaderValue::from_str(route.uri()).ok());
+    let mut response = next.run(request).await;
+    if let Some(route) = route {
+        response.headers_mut().insert("x-everr-route", route);
+    }
+    response
 }
 
 /// Runs the application, then exports the log lines still buffered. Use it in place of
