@@ -58,8 +58,8 @@ func ResolveInstant(raw string, now time.Time) (time.Time, error) {
 
 // Resolve evaluates a date math expression: `now` or an ISO-8601 date (before
 // `||` when math follows), then operators `+`, `-`, and `/` (round down)
-// with an optional amount and a unit (s, m, h, d, w, M, y). The anchor is
-// taken in whole seconds.
+// with an optional amount and a unit (s, m, h, d, w, M, y). The anchor keeps
+// its milliseconds. A result outside years 1900 to 2299 (what the server stores) is an error.
 func Resolve(expression string, now time.Time) (time.Time, error) {
 	input := strings.Map(func(c rune) rune {
 		if unicode.IsSpace(c) {
@@ -83,7 +83,7 @@ func Resolve(expression string, now time.Time) (time.Time, error) {
 		}
 		at, math = parsed, rest
 	}
-	at = at.UTC().Truncate(time.Second)
+	at = at.UTC().Truncate(time.Millisecond)
 
 	for pos := 0; pos < len(math); {
 		switch op := math[pos]; op {
@@ -123,6 +123,9 @@ func Resolve(expression string, now time.Time) (time.Time, error) {
 				amount = -amount
 			}
 			at = add(at, amount, unit)
+			if year := at.Year(); year < 1900 || year > 2299 {
+				return time.Time{}, errors.New("Result is out of range: years 1900 to 2299")
+			}
 			pos++
 		default:
 			return time.Time{}, fmt.Errorf("Unexpected character: %c", op)
@@ -148,11 +151,11 @@ func validUnit(unit byte) bool { return strings.IndexByte("smhdwMy", unit) >= 0 
 func add(at time.Time, amount int, unit byte) time.Time {
 	switch unit {
 	case 's':
-		return at.Add(time.Duration(amount) * time.Second)
+		return addSeconds(at, int64(amount))
 	case 'm':
-		return at.Add(time.Duration(amount) * time.Minute)
+		return addSeconds(at, 60*int64(amount))
 	case 'h':
-		return at.Add(time.Duration(amount) * time.Hour)
+		return addSeconds(at, 3600*int64(amount))
 	case 'd':
 		return at.AddDate(0, 0, amount)
 	case 'w':
@@ -162,6 +165,12 @@ func add(at time.Time, amount int, unit byte) time.Time {
 	default: // 'y'
 		return addMonths(at, 12*amount)
 	}
+}
+
+// addSeconds counts in seconds: a time.Duration holds 292 years of
+// nanoseconds, and a larger amount would wrap into the wrong date.
+func addSeconds(at time.Time, seconds int64) time.Time {
+	return time.Unix(at.Unix()+seconds, int64(at.Nanosecond())).UTC()
 }
 
 // addMonths keeps the day of the month, clamped to the target month's last
@@ -179,7 +188,7 @@ func roundDown(at time.Time, unit byte) time.Time {
 	year, month, day := at.Date()
 	switch unit {
 	case 's':
-		return at
+		return at.Truncate(time.Second)
 	case 'm':
 		return at.Truncate(time.Minute)
 	case 'h':

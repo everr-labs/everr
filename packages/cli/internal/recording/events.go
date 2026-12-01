@@ -50,9 +50,12 @@ func toEvent(value Json) (event, bool) {
 // event and finds gaps, not the page's history. Events of equal time stay in
 // Segment order.
 //
-// An `earlier` row names a Segment from before the Clip: it can sit between
+// An `earlier` row names a Segment the read did not take: one from before the
+// Clip, or (`later`) one of the Clip after the moment read. It can sit between
 // two read ones, so its index is no hole. It holds no events and is otherwise
-// skipped.
+// skipped. Past the last read Segment, the next `later` one bounds the hole
+// check: a missing index before it may hold events before the moment, and one
+// after it is further than the read goes.
 func reassemble(rows []row, budget int) ([]event, bool) {
 	gap := false
 
@@ -60,9 +63,13 @@ func reassemble(rows []row, budget int) ([]event, bool) {
 	segments := make([]row, 0, len(rows))
 	seen := make(map[uint64]int, len(rows))
 	var earlier []uint64
+	var later []uint64
 	for _, r := range rows {
 		if r.earlier {
 			earlier = append(earlier, r.segmentIndex)
+			if r.later {
+				later = append(later, r.segmentIndex)
+			}
 			continue
 		}
 		if at, ok := seen[r.segmentIndex]; ok {
@@ -83,8 +90,20 @@ func reassemble(rows []row, budget int) ([]event, bool) {
 	})
 	// Between two read indexes, a hole is an index no earlier Segment holds.
 	earlier = slices.Compact(slices.Sorted(slices.Values(earlier)))
-	for i := 1; i < len(segments); i++ {
-		low, high := segments[i-1].segmentIndex, segments[i].segmentIndex
+	reads := make([]uint64, len(segments))
+	for i, s := range segments {
+		reads[i] = s.segmentIndex
+	}
+	// The first `later` Segment above the last one read closes the range.
+	if len(reads) > 0 {
+		sorted := slices.Sorted(slices.Values(later))
+		i, _ := slices.BinarySearch(sorted, reads[len(reads)-1]+1)
+		if i < len(sorted) {
+			reads = append(reads, sorted[i])
+		}
+	}
+	for i := 1; i < len(reads); i++ {
+		low, high := reads[i-1], reads[i]
 		if high-low <= 1 {
 			continue
 		}

@@ -2,7 +2,8 @@
 // recorded browser visit just after a moment, rebuilt here from its Segments.
 //
 // `GET /api/cli/recordings/segments` finds the Clip covering `--at` and sends
-// its Segments up to the moment the page is read, unparsed (wire.go). This
+// its Segments up to the moment the page is read, unparsed, and the indexes
+// alone of the rest of the Clip (wire.go). This
 // package puts the rrweb events back together (events.go), replays them into
 // a page (mirror.go), and prints it (render.go). Browsers write Recordings, so
 // a large or hostile one costs this process alone, and every step is bounded:

@@ -194,12 +194,33 @@ const segmentScope = (clip: ClipWindow, at: Date) => ({
   toMs: at.getTime(),
 });
 
+/** What SEGMENT_ROWS reads: the Segments up to `at`, and the indexes to the Clip's end. */
+const rowsScope = (clip: ClipWindow, at: Date) => ({
+  ...segmentScope(clip, at),
+  endMs: clip.end.getTime(),
+});
+
 /** The Body bytes of the Segments the page at `at` needs. */
 async function segmentBytes(organizationId: string, clip: ClipWindow, at: Date): Promise<number> {
   const [row] = await query<{ bytes: number }>(
     `SELECT sum(length(Body)) AS bytes${SEGMENT_SCOPE}`,
     organizationId,
     segmentScope(clip, at),
+    QUERY_SETTINGS,
+  );
+  return Number(row?.bytes ?? 0);
+}
+
+/**
+ * The Body bytes of the Clip's Segments with each index once, as CLIP_ROWS
+ * returns them. A delivery repeated with a different Body counts as its
+ * largest, so this is never below what is read.
+ */
+async function clipBytes(organizationId: string, clip: ClipWindow): Promise<number> {
+  const [row] = await query<{ bytes: number }>(
+    `SELECT sum(size) AS bytes FROM (SELECT max(length(Body)) AS size${SEGMENT_SCOPE} GROUP BY segment_index)`,
+    organizationId,
+    segmentScope(clip, clip.end),
     QUERY_SETTINGS,
   );
   return Number(row?.bytes ?? 0);
@@ -219,29 +240,70 @@ WHERE ServiceName = {service:String}
   AND Timestamp >= fromUnixTimestamp64Nano(toInt64({fromMs: Int64}) * 1000000) - toIntervalHour(1)`;
 
 // The Segments of the Clip, then the indexes of the earlier ones with an empty
-// Body and `earlier` = 1, all in index order.
+// Body and `earlier` = 1.
+const SEGMENT_UNION = `
+SELECT
+  segment_index,
+  Body,
+  toString(LogAttributes.\`everr.recording.event.index\`) AS event_index,
+  toString(LogAttributes.\`everr.recording.event.piece\`) AS piece,
+  toString(LogAttributes.\`everr.recording.event.pieces\`) AS pieces,
+  0 AS earlier${SEGMENT_SCOPE}
+UNION ALL
+SELECT segment_index, '' AS Body, '' AS event_index, '' AS piece, '' AS pieces, 1 AS earlier${EARLIER_SCOPE}`;
+
+// The indexes of the Segments of the Clip after the moment read, up to the
+// Clip's end. The page read does not need their events, but their indexes tell
+// a Segment missing just before the moment from one sent out of time order.
+const LATER_SCOPE = `
+FROM recordings
+WHERE ServiceName = {service:String}
+  AND stream_id = {stream:String}
+  AND Timestamp > fromUnixTimestamp64Nano(toInt64({toMs: Int64}) * 1000000)
+  AND Timestamp <= fromUnixTimestamp64Nano(toInt64({endMs: Int64}) * 1000000)`;
+
+// All of them in index order, each delivery as a row, then (`later` = 1, with
+// `earlier` = 1 and an empty Body) the indexes of the Clip after the moment.
 const SEGMENT_ROWS = `
-SELECT segment_index, Body, event_index, piece, pieces, earlier
+SELECT segment_index, Body, event_index, piece, pieces, earlier, later
 FROM (
-  SELECT
-    segment_index,
-    Body,
-    toString(LogAttributes.\`everr.recording.event.index\`) AS event_index,
-    toString(LogAttributes.\`everr.recording.event.piece\`) AS piece,
-    toString(LogAttributes.\`everr.recording.event.pieces\`) AS pieces,
-    0 AS earlier${SEGMENT_SCOPE}
+  SELECT *, 0 AS later FROM (${SEGMENT_UNION}
+  )
   UNION ALL
-  SELECT segment_index, '' AS Body, '' AS event_index, '' AS piece, '' AS pieces, 1 AS earlier${EARLIER_SCOPE}
+  SELECT segment_index, '' AS Body, '' AS event_index, '' AS piece, '' AS pieces, 1 AS earlier, 1 AS later${LATER_SCOPE}
 )
+ORDER BY segment_index
+`;
+
+// The same, each index once, for a reader that keeps the Bodies: Segments
+// delivered again are collapsed here, so what leaves ClickHouse is no larger
+// than what clipBytes counted. Of the deliveries of an index with different
+// Bodies, the one with the lowest hash stays and conflict is 1.
+const CLIP_ROWS = `
+SELECT
+  segment_index,
+  earlier,
+  argMin(Body, h) AS Body,
+  argMin(event_index, h) AS event_index,
+  argMin(piece, h) AS piece,
+  argMin(pieces, h) AS pieces,
+  uniqExact(body_hash) > 1 AS conflict
+FROM (
+  SELECT *, cityHash64(Body) AS body_hash, cityHash64(Body, event_index, piece, pieces) AS h
+  FROM (${SEGMENT_UNION}
+  )
+)
+GROUP BY segment_index, earlier
 ORDER BY segment_index
 `;
 
 /**
  * The Segment rows the page at `at` needs, from the Clip's start, as the JSON
  * lines ClickHouse writes: `{segment_index, Body, event_index, piece, pieces,
- * earlier}`. `earlier` is 1 on a row that only names the index of a Segment
- * from before the Clip, with an empty Body. They are passed on unparsed: the
- * CLI rebuilds the page. A read over MAX_SEGMENT_BYTES is refused before any
+ * earlier, later}`. `earlier` is 1 on a row that only names the index of a
+ * Segment, with an empty Body: one from before the Clip, or (`later` is 1) one
+ * of the Clip after `at`, up to its end. They are passed on unparsed: the CLI
+ * rebuilds the page. A read over MAX_SEGMENT_BYTES is refused before any
  * row is read.
  */
 export async function segmentLines(
@@ -256,7 +318,7 @@ export async function segmentLines(
       `The page at ${at.toISOString()} needs ${Math.ceil(bytes / 1024 / 1024)} MiB of Segments, over the ${MAX_SEGMENT_BYTES / 1024 / 1024} MiB a read allows.`,
     );
   }
-  return queryLines(SEGMENT_ROWS, organizationId, segmentScope(clip, at), QUERY_SETTINGS);
+  return queryLines(SEGMENT_ROWS, organizationId, rowsScope(clip, at), QUERY_SETTINGS);
 }
 
 // The in-app player: every event of one Clip, parsed here and sent to the
@@ -313,13 +375,15 @@ WHERE (stream_id, clip_start_ms) IN (
   AND Timestamp <= fromUnixTimestamp64Milli({toMs: Int64} + {reachMs: Int64})
 GROUP BY stream_id, clip_start_ms
 HAVING startMs >= {fromMs: Int64} AND startMs <= {toMs: Int64}
+LIMIT 2
 `,
     organizationId,
     { clipId, fromMs: atMs - lookbackMs, toMs: atMs + lookbackMs, reachMs: CLIP_REACH_MS },
     QUERY_SETTINGS,
   );
   // The grouping collapses rows duplicated by at-least-once delivery. One Clip
-  // id in two runs is not a Clip this reader can place.
+  // id in two runs is not a Clip this reader can place, and a second row says
+  // so, so no more are read.
   if (rows.length !== 1) return undefined;
   const r = rows[0];
   if (!r?.clipId || !r.streamId || !r.serviceName || !r.sessionId) return undefined;
@@ -354,18 +418,28 @@ type SegmentRow = {
   piece: string;
   pieces: string;
   earlier: number;
+  conflict?: number;
 };
 
 /**
  * The Segments of a Clip's Stream from its start to its end, each index once,
  * and the indexes of the Segments from before it, which hold no events here.
+ * A Clip over MAX_SEGMENT_BYTES is refused before any row is read, and the
+ * rows are counted as they arrive, so no more is held than the limit.
  */
 async function loadSegments(
   organizationId: string,
   clip: ClipWindow,
 ): Promise<{ segments: StoredSegment[]; earlier: number[]; gaps: Gap[] }> {
-  const rows = await query<SegmentRow>(
-    SEGMENT_ROWS,
+  const needed = await clipBytes(organizationId, clip);
+  if (needed > MAX_SEGMENT_BYTES) {
+    throw new ReplayError(
+      "too_large",
+      `The Clip needs ${Math.ceil(needed / 1024 / 1024)} MiB of Segments, over the ${MAX_SEGMENT_BYTES / 1024 / 1024} MiB a read allows.`,
+    );
+  }
+  const lines = await queryLines(
+    CLIP_ROWS,
     organizationId,
     segmentScope(clip, clip.end),
     QUERY_SETTINGS,
@@ -375,26 +449,24 @@ async function loadSegments(
   const gaps: Gap[] = [];
   const segments: StoredSegment[] = [];
   const earlier: number[] = [];
-  const seen = new Map<number, string>();
 
-  for (const row of rows) {
+  for await (const line of lines) {
+    const row: SegmentRow = JSON.parse(line);
+    const index = Number(row.segment_index);
     if (Number(row.earlier) === 1) {
-      earlier.push(Number(row.segment_index));
+      earlier.push(index);
       continue;
     }
     bytes += Buffer.byteLength(row.Body);
     if (bytes > MAX_SEGMENT_BYTES) {
-      throw new ReplayError("too_large", "recording segment payload exceeds 32 MiB");
+      throw new ReplayError(
+        "too_large",
+        `The Clip needs over ${MAX_SEGMENT_BYTES / 1024 / 1024} MiB of Segments, more than a read allows.`,
+      );
     }
-    const index = Number(row.segment_index);
-    const prior = seen.get(index);
-    if (prior !== undefined) {
-      if (prior !== row.Body) {
-        gaps.push({ kind: "conflict", streamId: clip.streamId, segmentIndex: index });
-      }
-      continue;
+    if (Number(row.conflict) === 1) {
+      gaps.push({ kind: "conflict", streamId: clip.streamId, segmentIndex: index });
     }
-    seen.set(index, row.Body);
     segments.push({
       segmentIndex: index,
       body: row.Body,

@@ -23,6 +23,10 @@ export function ReplayStage({
   onFinish,
   onError,
 }: {
+  /**
+   * Read when the player is created. Events that arrive later, from a Clip
+   * that grew, are added to the player as it runs; it is never rebuilt.
+   */
   events: RecordedEvent[];
   /** Read when the player is created. */
   initialTime: number;
@@ -38,8 +42,10 @@ export function ReplayStage({
   const rootRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<RrwebReplayer | null>(null);
   // The player loads asynchronously, so it starts from the values at that moment.
-  const startRef = useRef({ initialTime, autoplay });
-  startRef.current = { initialTime, autoplay };
+  const startRef = useRef({ initialTime, autoplay, events });
+  startRef.current = { initialTime, autoplay, events };
+  // The time of the last event the player holds, once it exists.
+  const heldRef = useRef<number | undefined>(undefined);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
   const onErrorRef = useRef(onError);
@@ -58,7 +64,7 @@ export function ReplayStage({
   }));
 
   useEffect(() => {
-    if (!rootRef.current || events.length === 0) return;
+    if (!rootRef.current) return;
     let dead = false;
     let player: RrwebReplayer | undefined;
     let observer: ResizeObserver | undefined;
@@ -66,6 +72,7 @@ export function ReplayStage({
     void import("@rrweb/replay")
       .then(({ Replayer }) => {
         if (dead || !rootRef.current) return;
+        const { initialTime: at, autoplay: play, events } = startRef.current;
         const created = new Replayer(
           // oxlint-disable-next-line typescript/consistent-type-assertions -- rrweb's recorder wrote these events; the wire type does not spell out rrweb's event union.
           events as unknown as ConstructorParameters<typeof Replayer>[0],
@@ -79,7 +86,7 @@ export function ReplayStage({
         );
         player = created;
         playerRef.current = created;
-        const { initialTime: at, autoplay: play } = startRef.current;
+        heldRef.current = events.at(-1)?.timestamp;
         if (play) created.play(at);
         else created.pause(at);
         // rrweb fires finish from a timer that destroy() does not cancel.
@@ -120,7 +127,22 @@ export function ReplayStage({
       observer?.disconnect();
       player?.destroy();
       playerRef.current = null;
+      heldRef.current = undefined;
     };
+  }, []);
+
+  // A refresh that shows the Clip longer brings the events after the ones the
+  // player holds. They join the running player, which rebuilding would restart.
+  useEffect(() => {
+    const player = playerRef.current;
+    const held = heldRef.current;
+    if (!player || held === undefined) return;
+    for (const event of events) {
+      if (event.timestamp <= held) continue;
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- as above: rrweb's recorder wrote these events.
+      player.addEvent(event as unknown as Parameters<RrwebReplayer["addEvent"]>[0]);
+    }
+    heldRef.current = events.at(-1)?.timestamp ?? held;
   }, [events]);
 
   return (

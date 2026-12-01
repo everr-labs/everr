@@ -1,13 +1,13 @@
 # Web session recordings
 
-When a browser session recording (a Clip) covers a trace or an error, the trace view (`/traces/<trace id>`, a resizable panel between the toolbar and the flamegraph) and the error detail (below the stack trace) show a `Session recording` section: a header with the Clip's length and start time, a trigger badge (`ERROR TRIGGER`, `NETWORK TRIGGER`, `MANUAL TRIGGER`), gap badges (`1 missing segment`), and a `Clip` picker when several Clips cover the record, then the picture and a control bar with `Play`/`Pause`, the playback clock and the seek track. The page looks up the covering Clips with the `getCoveringClips` server function and loads a Clip's events through `getClipEvents`. Playback starts 10 s before the trace or the error and runs to the Clip's end. A click on the picture plays or pauses. In the trace view the closed player is one row that opens and closes like the `Flamegraph` row: the whole row is a toggle button (`aria-expanded`, a chevron). Opening it loads the events and opens it, paused, to 40% of the space below the toolbar; the `Resize session recording and trace` handle sets its height, and the row or a drag past its minimum closes it back to the row. The error detail opens with the player open and paused at its start, so its events load with the page; `Hide` and `Show` close and reopen it. Opening and closing ease the player, and the `Flamegraph` row eases the same way. While the player moves, the picture keeps its size and the panel edge uncovers or covers it. With reduced motion the size changes at once and the picture fades. The traces and errors lists have a `With session recording` switch in their filter rail (`withRecording=true` in the URL) that keeps the rows a Clip covers within the search window (see Gotchas).
+When a browser session recording (a Clip) covers a trace or an error, the trace view (`/traces/<trace id>`, a resizable panel between the toolbar and the flamegraph) and the error detail (below the stack trace) show a `Session recording` section: a header with the Clip's length and start time, a trigger badge (`ERROR TRIGGER`, `NETWORK TRIGGER`, `MANUAL TRIGGER`), gap badges (`1 missing segment`), and a `Clip` picker when several Clips cover the record, then the picture and a control bar with `Play`/`Pause`, the playback clock and the seek track. The page looks up the covering Clips with the `getCoveringClips` server function and loads a Clip's events through `getClipEvents`. Playback starts 10 s before the trace or the error and runs to the Clip's end. A click on the picture plays or pauses. In the trace view the closed player is one row that opens and closes like the `Flamegraph` row: the whole row is a toggle button (`aria-expanded`, a chevron). Opening it loads the events and opens it, paused, to 40% of the space below the toolbar; the `Resize session recording and trace` handle sets its height, and the row or a drag past its minimum closes it back to the row. The error detail opens with the player open and paused at its start, so its events load with the page; `Hide` and `Show` close and reopen it. Opening and closing ease the player, and the `Flamegraph` row eases the same way. While the player moves, the picture keeps its size and the panel edge uncovers or covers it. With reduced motion the size changes at once and the picture fades. The traces and errors lists have a `With session recording` switch in their filter rail (`withRecording=true` in the URL) that keeps the rows a Clip covers, wherever in the trace the recorded span starts.
 
 ## Sub-features
 
 - `replay-filter-traces` on `/traces`, the `With session recording` switch adds `withRecording=true` and lists `GET /verify-api/checkout`; rows without a recording (the seeded `POST /checkout`) leave the list.
 - `replay-filter-errors` on `/errors`, the same switch lists `VerifySdkError: checkout exploded` and drops `VerifySeedPaymentError`.
 - `replay-invariant` every row of a filtered list opens a detail that shows the `Session recording` section.
-- `replay-lazy` opening a trace view calls `getCoveringClips` and never `getClipEvents` before the recording row is opened or hovered.
+- `replay-lazy` opening a trace view calls `getCoveringClips` and never `getClipEvents` before the recording row is opened. Hovering it loads nothing.
 - `replay-error-detail` the error detail draws the section below the stack trace, open and paused, and loads the Clip's events with the page.
 - `replay-play` `Play` in the control bar runs the player, the button turns into `Pause`, and the clock advances.
 - `replay-split` in the trace view the closed player is 32px tall with `aria-expanded=false`, the row opens it with an animation that keeps the picture at its open size, the handle resizes it, and the row returns it to 32px; opening it again restores the height it had.
@@ -63,7 +63,7 @@ Preconditions:
   ```
 
   The `test` exits `0`, and `replay-05-invariant.txt` lists at least one row per list and no `EMPTY` or `MISSING` line (`replay-invariant`).
-- **Lazy lookup.** Open the checkout trace from the filtered list without hovering the recording row, then measure a reload:
+- **Lazy lookup.** Open the checkout trace from the filtered list without opening the recording row, then measure a reload:
 
   ```bash
   agent-browser open "$WEB/traces?withRecording=true" && agent-browser wait --text "/verify-api/checkout"
@@ -134,9 +134,9 @@ Preconditions:
 
 ## Gotchas
 
-- `agent-browser click` moves the pointer over its target first, and hovering the trace view's recording row prefetches the events. Measure `replay-lazy` before any click or hover on that row.
+- The player's events are one request, stopped when the player goes away (its signal is passed to the server function) and dropped from the cache a few seconds later. A refresh that shows a Clip longer fetches it again and the open player keeps playing meanwhile, adding the new events.
 - A Clip lands about 10 s after the error that triggered it (60 s for a manual Clip). An empty lookup goes stale after 30 seconds, so a detail opened before the Clip landed shows the section after the next remount, window focus or auto refresh tick, without a full reload.
-- The lists filter within the selected time range: a trace whose recorded span starts outside the range is not listed, though its detail still plays.
+- A trace is listed when any span in the selected range belongs to it. Its recorded span can start before or after the range, as in its detail.
 - When the error and the failed request share a Clip, both details show `ERROR TRIGGER`. Assert on `TRIGGER`.
 - The badges are uppercase through CSS. `get text` returns them uppercase, the DOM text is lowercase (`error trigger`).
 - Never click `Accept all` on the consent banner; run `$V web-onboard` (answers `Deny`) before screenshots.

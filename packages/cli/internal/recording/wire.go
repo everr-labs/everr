@@ -7,8 +7,10 @@ package recording
 //	...                                         one line per Segment row, as ClickHouse wrote it
 //	{"rows":1}                                  the end, with the number of rows
 //
-// A row with "earlier":1 only names the index of a Segment from before the
-// Clip, with an empty Body. A row without "earlier" is a Segment of the Clip.
+// A row with "earlier":1 only names the index of a Segment the read did not
+// take, with an empty Body: one from before the Clip, or (also "later":1) one
+// of the Clip after the moment the page is read at. A row without "earlier"
+// is a Segment of the Clip read.
 //
 // A body without its end line was cut short.
 
@@ -27,7 +29,9 @@ const wireFormat = 1
 
 // row is a Segment row. `pieces` is set on the rows of an event too large for
 // one Segment: `piece` of `pieces` for the event `event_index`. An `earlier`
-// row holds no events: it is the index of a Segment from before the Clip.
+// row holds no events: it is the index of a Segment the read did not take. A
+// `later` one is of the Clip, after the moment the page is read at; the
+// others are from before the Clip.
 type row struct {
 	segmentIndex uint64
 	body         string
@@ -35,6 +39,7 @@ type row struct {
 	piece        string
 	pieces       string
 	earlier      bool
+	later        bool
 }
 
 type wire struct {
@@ -106,6 +111,7 @@ func parseRow(line []byte) (row, bool) {
 		Piece        *string `json:"piece"`
 		Pieces       *string `json:"pieces"`
 		Earlier      uint8   `json:"earlier"`
+		Later        uint8   `json:"later"`
 	}
 	if json.Unmarshal(line, &r) != nil || r.SegmentIndex == nil || r.Body == nil ||
 		r.EventIndex == nil || r.Piece == nil || r.Pieces == nil {
@@ -118,5 +124,6 @@ func parseRow(line []byte) (row, bool) {
 		piece:        *r.Piece,
 		pieces:       *r.Pieces,
 		earlier:      r.Earlier == 1,
+		later:        r.Later == 1,
 	}, true
 }

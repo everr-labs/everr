@@ -175,6 +175,51 @@ func TestHTMLKeepsAttributeValuesAndTextOnWholeLines(t *testing.T) {
 	}
 }
 
+func TestHTMLPrintsURLAttributesWithoutQueryFragmentOrCredentials(t *testing.T) {
+	page := doc(
+		el("a", obj{"href": "https://user:pw@example.com/reset?token=secret#frag", "ping": "https://t.example/p?x=1 /q?y=2", "title": "why?"}, text("Reset")),
+		el("img", obj{"alt": "x", "src": "https://cdn.example.com/a.png?X-Amz-Signature=abc", "srcset": "/a.png?t=1,2 1x, /b.png?t=3,4 2x"}),
+		el("img", obj{"src": "data:image/png;base64,iVBORw0KGgo="}),
+		el("form", obj{"action": "//host.example/pay?session=abc"},
+			el("button", obj{"formaction": "/alt?token=1#x"}, text("Go")),
+		),
+		el("video", obj{"poster": "/p.png?sig=z", "src": "/v.mp4?sig=y"}),
+		el("object", obj{"data": "/o.swf?sig=w"}),
+		el("a", obj{"href": "javascript:fetch('/x?token=1')"}, text("Run")),
+	)
+	joined := strings.Join(mirrorOf(t, page).view(HTML).lines, "\n")
+	for _, leaked := range []string{"secret", "frag", "user", "pw", "X-Amz", "t=1", "t=3", "session", "token", "sig", "iVBOR", "x=1", "y=2"} {
+		if strings.Contains(joined, leaked) {
+			t.Errorf("%q reached the output:\n%s", leaked, joined)
+		}
+	}
+	for _, kept := range []string{
+		`<a href="https://example.com/reset" ping="https://t.example/p /q" title="why?">Reset</a>`,
+		`<img alt="x" src="https://cdn.example.com/a.png" srcset="/a.png 1x, /b.png 2x">`,
+		`<img src="data:image/png;base64,">`,
+		`<form action="//host.example/pay">`,
+		`<button formaction="/alt">Go</button>`,
+		`<video poster="/p.png" src="/v.mp4">`,
+		`<object data="/o.swf">`,
+		`<a href="javascript:">Run</a>`,
+	} {
+		if !strings.Contains(joined, kept) {
+			t.Errorf("missing %s in:\n%s", kept, joined)
+		}
+	}
+}
+
+func TestOutlinePrintsLinksWithoutCredentialsOrDataPayloads(t *testing.T) {
+	page := doc(
+		el("a", obj{"href": "https://user:pw@example.com/reset?token=secret"}, text("Reset")),
+		el("a", obj{"href": "data:text/html,<p>secret</p>"}, text("Inline")),
+	)
+	assertLines(t, mirrorOf(t, page).view(Outline).lines,
+		`a href="https://example.com/reset" "Reset"`,
+		`a href="data:text/html," "Inline"`,
+	)
+}
+
 func TestAppliesRemovesAddsTextsAttributesAndInputsByID(t *testing.T) {
 	m := mirrorOf(t, formSnapshot())
 	m.apply(eventOf(t, mutation(1, obj{

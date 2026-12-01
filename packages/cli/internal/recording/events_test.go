@@ -157,3 +157,48 @@ func TestReassembleIgnoresSegmentsFromBeforeTheClipOutsideTheRangeRead(t *testin
 		t.Error("indexes outside the read ones counted as holes")
 	}
 }
+
+func TestPageTextFlagsASegmentMissingJustBeforeTheMoment(t *testing.T) {
+	start := ms(t, checkoutStart)
+	typed := func(at int64, text string) string { return body(t, input(at, 13, text)) }
+	rows := []row{
+		segRow(0, body(t, meta(start, "https://x/p"), snapshot(start+10, formSnapshot()))),
+		segRow(1, typed(start+100, "a")),
+		segRow(2, typed(start+200, "ab")),
+		laterRow(4),
+		laterRow(5),
+	}
+
+	got := show(t, wireOf(t, start+1_000, rows...), checkoutStart, Outline)
+
+	if header, _, _ := strings.Cut(got, "\n"); !strings.HasSuffix(header, " coverage incomplete") {
+		t.Fatalf("Segment 3 is missing between the last one read and 4: header %q", header)
+	}
+}
+
+func TestPageTextTakesASegmentOfTheClipAfterTheMomentAsNotMissing(t *testing.T) {
+	start := ms(t, checkoutStart)
+	typed := func(at int64, text string) string { return body(t, input(at, 13, text)) }
+	// A later Clip sent 2 after 3: both are in this Clip, but 2 is after the read.
+	rows := []row{
+		segRow(0, body(t, meta(start, "https://x/p"), snapshot(start+10, formSnapshot()))),
+		segRow(1, typed(start+100, "a")),
+		segRow(3, typed(start+200, "ab")),
+		laterRow(2),
+		laterRow(4),
+	}
+
+	got := show(t, wireOf(t, start+1_000, rows...), checkoutStart, Outline)
+
+	if header, _, _ := strings.Cut(got, "\n"); strings.Contains(header, "coverage incomplete") {
+		t.Fatalf("nothing is missing: header %q", header)
+	}
+}
+
+func TestReassembleLeavesHolesAfterTheNextSegmentOfTheClipUncounted(t *testing.T) {
+	ok := body(t, obj{"type": 4, "timestamp": 1, "data": obj{}})
+	rows := []row{segRow(0, ok), segRow(1, ok), laterRow(2), laterRow(7)}
+	if _, gap := reassemble(rows, maxValues); gap {
+		t.Error("3 to 6 are missing, but later than the read")
+	}
+}

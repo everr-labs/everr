@@ -106,6 +106,12 @@ func earlierRow(index uint64) row {
 	return row{segmentIndex: index, earlier: true}
 }
 
+// laterRow is the body-less row for a Segment of the Clip after the moment
+// the page is read at.
+func laterRow(index uint64) row {
+	return row{segmentIndex: index, earlier: true, later: true}
+}
+
 // pieceRows gives one event's JSON in `pieces` rows from first, cut at byte
 // boundaries. An empty eventIndex makes plain rows.
 func pieceRows(first uint64, eventIndex, json string, pieces int) []row {
@@ -129,8 +135,13 @@ func wireOf(t testing.TB, readMs int64, rows ...row) []byte {
 		if r.earlier {
 			earlier = 1
 		}
+		later := 0
+		if r.later {
+			later = 1
+		}
 		out += "\n" + toJSON(t, obj{
 			"earlier":       earlier,
+			"later":         later,
 			"segment_index": r.segmentIndex,
 			"Body":          r.body,
 			"event_index":   r.eventIndex,
