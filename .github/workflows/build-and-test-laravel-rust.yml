@@ -1,10 +1,15 @@
-name: Build & Test Laravel for Rust Crate
+name: Build & Test Laravel Rust Crate
 
 on:
   workflow_call:
 
 permissions:
   contents: read
+
+# Incremental state and debug info would only grow the cached target directory.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 defaults:
   run:
@@ -23,7 +28,7 @@ jobs:
         with:
           check-run-id: ${{ job.check_run_id }}
 
-      # rustup reads rust-toolchain.toml, which pins the version Laravel for Rust requires.
+      # rustup reads rust-toolchain.toml, which pins the version Laravel Rust requires.
       - name: Install Rust
         run: rustup toolchain install
 
