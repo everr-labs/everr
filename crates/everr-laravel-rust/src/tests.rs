@@ -27,6 +27,11 @@ fn routes(route: &mut Router) {
             .await?;
         Ok("sent")
     });
+    route.get("/slow-query", async || {
+        // The shape of SQLx's slow-statement warning, which quotes the statement.
+        tracing::warn!(target: "sqlx::query", "slow statement: SELECT id FROM users WHERE email = 'taylor@example.com'");
+        "ok"
+    });
     route.get("/ok", async || {
         tracing::info!("order.lookup.done");
         "ok"
@@ -41,6 +46,8 @@ async fn export(
     report_unhandled_panics();
     let app = Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Laravel logs request lines at `info` only in local development.
+        .with_env("APP_ENV", "local")
         .with_routing(|routing, _| {
             routing.api(routes);
         })
@@ -106,14 +113,21 @@ async fn a_panic_is_exported_once_as_a_fatal_exception_at_the_panic_location() {
 }
 
 #[tokio::test]
-async fn application_lines_are_exported_without_build_paths_as_event_names() {
+async fn lines_are_exported_without_build_paths_as_event_names() {
     let logs = export("/ok").await;
-    let line = logs
-        .iter()
-        .find(|log| log.record.body().map(super::text).as_deref() == Some("order.lookup.done"))
-        .expect("the application's line");
+    assert!(
+        logs.iter()
+            .any(|log| log.record.body().map(super::text).as_deref() == Some("order.lookup.done"))
+    );
 
-    assert_eq!(line.record.event_name().unwrap_or_default(), "");
+    for log in &logs {
+        assert_eq!(
+            log.record.event_name().unwrap_or_default(),
+            "",
+            "{:?}",
+            log.record
+        );
+    }
     assert!(
         logs.iter()
             .all(|log| attribute(log, "exception.type").is_none())
@@ -133,7 +147,7 @@ async fn an_errors_causes_are_exported_in_its_stacktrace() {
 }
 
 #[tokio::test]
-async fn framework_lines_that_quote_content_or_repeat_span_events_stay_local() {
+async fn laravel_lines_are_exported_unless_they_quote_message_content() {
     let logs = export("/sms").await;
     let exported = logs
         .iter()
@@ -141,8 +155,21 @@ async fn framework_lines_that_quote_content_or_repeat_span_events_stay_local() {
         .collect::<Vec<_>>()
         .join("\n");
 
+    assert!(exported.contains("GET /api/sms 200"), "{exported}");
     assert!(!exported.contains("+15555550123"), "{exported}");
-    assert!(!exported.contains("GET /api/sms"), "{exported}");
+}
+
+#[tokio::test]
+async fn sqlx_statement_lines_stay_local() {
+    let logs = export("/slow-query").await;
+    let exported = logs
+        .iter()
+        .map(|log| format!("{:?}", log.record))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(exported.contains("GET /api/slow-query 200"), "{exported}");
+    assert!(!exported.contains("taylor@example.com"), "{exported}");
 }
 
 #[tokio::test]

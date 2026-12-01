@@ -164,32 +164,43 @@ fn bridge(
 /// recipients and subject, which Laravel's own exporter also keeps local.
 const CONTENT_FIELDS: [&str; 7] = ["to", "from", "cc", "bcc", "subject", "html", "text"];
 
-/// Which lines leave the process, following the policy of Laravel's own span exporter: the
-/// application's lines as written, failures, and framework warnings that quote no content.
+/// Which lines that pass `LOG_LEVEL` leave the process.
+///
+/// Laravel's lines are exported even though Laravel puts them on spans too: a span event is lost
+/// with an unsampled trace, and a line outside any span isn't exported at all.
 fn exported(metadata: &tracing::Metadata<'_>) -> bool {
     let target = metadata.target();
-    if target == "laravel::errors" || target == PANIC_TARGET {
-        return true;
+    // The SDK logs its own failures with `tracing`.
+    if target.starts_with("opentelemetry") {
+        return false;
+    }
+    // SQLx's statement lines quote SQL with its literals.
+    if target == "sqlx::query" {
+        return false;
     }
     if target == "laravel" || target.starts_with("laravel::") {
-        // Laravel already exports its info and debug lines as events of the span they're in.
-        return *metadata.level() <= tracing::Level::WARN
-            && !metadata
-                .fields()
-                .iter()
-                .any(|field| CONTENT_FIELDS.contains(&field.name()));
+        return !metadata
+            .fields()
+            .iter()
+            .any(|field| CONTENT_FIELDS.contains(&field.name()));
     }
-    // Dependencies' lines can quote SQL literals or payloads, and the SDK logs its own failures
-    // with `tracing`, so exporting them would loop.
-    let library = target == "log"
-        || target.starts_with("opentelemetry")
-        || metadata.file().is_some_and(|file| {
-            let file = file.replace('\\', "/");
-            file.contains("/registry/src/")
-                || file.contains("/git/checkouts/")
-                || file.starts_with("/rustc/")
-        });
-    !library
+    // A dependency's warnings and errors carry the operational signal, such as a pool timeout or
+    // a reset connection. Its lower levels can quote payloads, and nobody chose to log them.
+    if target == "log" || is_dependency(metadata) {
+        return *metadata.level() <= tracing::Level::WARN;
+    }
+    true
+}
+
+/// Cargo builds registry and git dependencies from its own source directories, which `file!()`
+/// names by absolute path.
+fn is_dependency(metadata: &tracing::Metadata<'_>) -> bool {
+    metadata.file().is_some_and(|file| {
+        let file = file.replace('\\', "/");
+        file.contains("/registry/src/")
+            || file.contains("/git/checkouts/")
+            || file.starts_with("/rustc/")
+    })
 }
 
 /// Turns the line Laravel logs for every reported failure, and the line this crate logs for a

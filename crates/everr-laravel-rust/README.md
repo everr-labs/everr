@@ -13,13 +13,13 @@ Each failure is recorded once, from the line Laravel already logs.
 
 ## What is exported
 
-The crate follows the export policy of Laravel's own span exporter:
+Every line that passes `LOG_LEVEL` is exported, except:
 
-- Your application's lines, as written. Keep secrets and personal data out of them.
-- One record per failure, from Laravel's error line, with the error's causes in `exception.stacktrace`.
-- Laravel's warnings, unless they quote message content (`to`, `from`, `subject`, `html`, ...).
+- Laravel's lines that quote message content (`to`, `from`, `subject`, `html`, ...), such as the `log` mailer's preview of an email. Laravel's own exporter keeps them local too.
+- Dependencies' lines below `WARN`. Their warnings and errors are exported, since they carry signals such as pool timeouts and reset connections.
+- SQLx's statement lines (`sqlx::query`), at any level, since they quote SQL with its literals.
 
-Laravel's info and debug lines, such as `GET /orders 200 3.1ms`, stay local: Laravel already exports them as events on the request's span. Dependencies' lines stay local too, since they can quote SQL literals or payloads.
+Your application's lines are exported as written, so keep secrets and personal data out of them. Each failure becomes one record, from Laravel's error line, with its causes in `exception.stacktrace`.
 
 ## Install
 
