@@ -4,7 +4,7 @@ use opentelemetry::logs::Severity;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use tracing_subscriber::layer::SubscriberExt as _;
 
-use super::{LaravelErrors, bridge};
+use super::{LaravelErrors, bridge, report_unhandled_panics};
 
 fn routes(route: &mut Router) {
     route.get("/boom", async || -> laravel::Result<&'static str> {
@@ -12,6 +12,11 @@ fn routes(route: &mut Router) {
     });
     route.get("/panic", async || -> &'static str {
         panic!("ledger out of balance")
+    });
+    route.get("/spawn", async || {
+        // A task of its own: Laravel doesn't catch its panic, Tokio only ends the task.
+        let _ = tokio::spawn(async { panic!("worker lost its queue") }).await;
+        "ok"
     });
     route.get("/upstream", async || -> laravel::Result<&'static str> {
         Err(std::io::Error::other("connection reset")).context("payment gateway timeout")?
@@ -32,6 +37,8 @@ fn routes(route: &mut Router) {
 async fn export(
     path: &str,
 ) -> Vec<opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource> {
+    // As `run` does, before Laravel installs its own hook.
+    report_unhandled_panics();
     let app = Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(|routing, _| {
@@ -80,12 +87,15 @@ async fn a_failed_request_is_exported_as_an_exception_grouped_by_where_it_failed
 }
 
 #[tokio::test]
-async fn a_panic_is_exported_as_a_fatal_exception_at_the_panic_location() {
+async fn a_panic_is_exported_once_as_a_fatal_exception_at_the_panic_location() {
     let logs = export("/panic").await;
-    let panic = logs
+    let exceptions = logs
         .iter()
-        .find(|log| attribute(log, "exception.type").is_some())
-        .expect("an exception record");
+        .filter(|log| attribute(log, "exception.type").is_some())
+        .collect::<Vec<_>>();
+    let [panic] = exceptions[..] else {
+        panic!("expected one exception record, got {}", exceptions.len());
+    };
 
     assert_eq!(panic.record.severity_number(), Some(Severity::Fatal));
     assert!(
@@ -133,4 +143,21 @@ async fn framework_lines_that_quote_content_or_repeat_span_events_stay_local() {
 
     assert!(!exported.contains("+15555550123"), "{exported}");
     assert!(!exported.contains("GET /api/sms"), "{exported}");
+}
+
+#[tokio::test]
+async fn a_panic_laravel_does_not_catch_is_exported_as_a_fatal_exception() {
+    let logs = export("/spawn").await;
+    let panic = logs
+        .iter()
+        .find(|log| attribute(log, "exception.type").is_some())
+        .expect("an exception record");
+
+    assert_eq!(panic.record.severity_number(), Some(Severity::Fatal));
+    assert_eq!(
+        attribute(panic, "exception.message").as_deref(),
+        panic.record.body().map(super::text).as_deref()
+    );
+    let stack = attribute(panic, "exception.stacktrace").unwrap();
+    assert!(stack.contains("src/tests.rs:"), "{stack}");
 }

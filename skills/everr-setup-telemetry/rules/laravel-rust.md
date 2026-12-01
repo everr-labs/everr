@@ -27,7 +27,7 @@ Laravel keeps log lines local and records failures only on spans. `everr-laravel
        .with_logging(everr_laravel_rust::logs)
    ```
 
-3. Flush buffered logs on exit, in `src/main.rs`:
+3. Flush buffered logs on exit, and record panics Laravel doesn't catch (such as in a `tokio::spawn` task), in `src/main.rs`. Keep the call in `main`: it must install its panic hook before Laravel installs its own.
 
    ```rust
    fn main() -> ExitCode {

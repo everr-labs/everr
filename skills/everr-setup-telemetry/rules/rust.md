@@ -71,7 +71,10 @@ use std::env;
 use opentelemetry::global;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
-use opentelemetry_sdk::logs::SdkLoggerProvider;
+use opentelemetry::logs::LogRecord as _;
+use opentelemetry::InstrumentationScope;
+use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use opentelemetry_sdk::Resource;
@@ -125,6 +128,7 @@ pub fn init_telemetry() -> Result<TelemetryGuard, Box<dyn std::error::Error + Se
         .build()?;
     let logger_provider = SdkLoggerProvider::builder()
         .with_resource(resource)
+        .with_log_processor(ClearBridgeEventNames)
         .with_batch_exporter(log_exporter)
         .build();
 
@@ -233,6 +237,27 @@ fn resource(config: &TelemetryConfig) -> Resource {
     }
 
     builder.build()
+}
+
+/// The `tracing` bridge names every record `event <file>:<line>`, an absolute build path for
+/// dependencies' lines. Clear it before the batch exporter sees the record.
+#[derive(Debug)]
+struct ClearBridgeEventNames;
+
+impl LogProcessor for ClearBridgeEventNames {
+    fn emit(&self, record: &mut SdkLogRecord, _: &InstrumentationScope) {
+        if record.event_name().is_some_and(|name| name.starts_with("event ")) {
+            record.set_event_name("");
+        }
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        Ok(())
+    }
+
+    fn shutdown_with_timeout(&self, _: std::time::Duration) -> OTelSdkResult {
+        Ok(())
+    }
 }
 ```
 

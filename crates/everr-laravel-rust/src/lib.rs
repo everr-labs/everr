@@ -3,7 +3,8 @@
 //! Laravel exports traces when the `OTEL_*` variables set an endpoint, but it keeps its log
 //! lines local. This crate sends them to the same endpoint, with the same headers and resource,
 //! and turns every failure Laravel reports (a request, job, or command error, or a panic) into
-//! an exception log record.
+//! an exception log record. With [`run`], panics Laravel doesn't catch, such as one in a task
+//! spawned with `tokio::spawn`, are recorded too.
 //!
 //! ```no_run
 //! # mod app { pub fn configure() -> laravel::foundation::ApplicationBuilder { laravel::Application::configure() } }
@@ -18,8 +19,9 @@
 //! }
 //! ```
 
+use std::cell::Cell;
 use std::process::ExitCode;
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 
 use laravel::config::Config;
 use laravel::foundation::{ApplicationBuilder, LogLayers};
@@ -34,6 +36,9 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{FilterExt as _, filter_fn};
 
 static PROVIDER: OnceLock<SdkLoggerProvider> = OnceLock::new();
+
+/// The target of the line this crate logs for a panic that Laravel doesn't report.
+const PANIC_TARGET: &str = "everr_laravel_rust::panic";
 
 /// Exports the application's log lines over OTLP. Pass it to
 /// [`with_logging`](ApplicationBuilder::with_logging), or call it from your own `with_logging`
@@ -76,12 +81,51 @@ pub fn logs(logging: &mut LogLayers, config: &Config) {
 
 /// Runs the application, then exports the log lines still buffered. Use it in place of
 /// `ApplicationBuilder::run` in `main`, since Laravel has no shutdown hook for log exporters.
+///
+/// It also records the panics Laravel doesn't catch, such as one in a task spawned with
+/// `tokio::spawn` or on a thread the application starts.
 pub fn run(app: ApplicationBuilder) -> ExitCode {
+    report_unhandled_panics();
     let code = app.run();
     if let Some(provider) = PROVIDER.get() {
         let _ = provider.shutdown();
     }
     code
+}
+
+/// Logs each panic as a fatal error, then lets the previous hook print it.
+///
+/// Laravel installs its own hook when the application is created, and calls the hook it replaced
+/// only for panics it doesn't catch and report itself. Installing this one first, from [`run`],
+/// therefore records exactly the panics that would otherwise only be printed.
+fn report_unhandled_panics() {
+    static INSTALLED: Once = Once::new();
+    thread_local! {
+        static PANICKING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    INSTALLED.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            // A panic while exporting this one would re-enter the hook.
+            if !PANICKING.replace(true) {
+                let location = info
+                    .location()
+                    .map(|at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
+                let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
+                match &location {
+                    Some(at) => tracing::error!(target: PANIC_TARGET, location = %at, "panic at {at}: {message}"),
+                    None => tracing::error!(target: PANIC_TARGET, "panic: {message}"),
+                }
+                // The panic may end the process before `run` flushes.
+                if let Some(provider) = PROVIDER.get() {
+                    let _ = provider.force_flush();
+                }
+                PANICKING.set(false);
+            }
+            previous(info);
+        }));
+    });
 }
 
 /// The same resource Laravel gives its spans, so logs and traces land on the same service.
@@ -124,7 +168,7 @@ const CONTENT_FIELDS: [&str; 7] = ["to", "from", "cc", "bcc", "subject", "html",
 /// application's lines as written, failures, and framework warnings that quote no content.
 fn exported(metadata: &tracing::Metadata<'_>) -> bool {
     let target = metadata.target();
-    if target == "laravel::errors" {
+    if target == "laravel::errors" || target == PANIC_TARGET {
         return true;
     }
     if target == "laravel" || target.starts_with("laravel::") {
@@ -148,8 +192,8 @@ fn exported(metadata: &tracing::Metadata<'_>) -> bool {
     !library
 }
 
-/// Turns the line Laravel logs for every reported failure into an exception record, so each
-/// failure is recorded once, where Laravel reports it.
+/// Turns the line Laravel logs for every reported failure, and the line this crate logs for a
+/// panic Laravel doesn't catch, into an exception record, so each failure is recorded once.
 #[derive(Debug)]
 struct LaravelErrors;
 
@@ -162,9 +206,11 @@ impl LogProcessor for LaravelErrors {
         {
             record.set_event_name("");
         }
-        if record.target().map(AsRef::as_ref) != Some("laravel::errors") {
+        let target = record.target().map(AsRef::as_ref);
+        if target != Some("laravel::errors") && target != Some(PANIC_TARGET) {
             return;
         }
+        let unhandled = target == Some(PANIC_TARGET);
 
         let field = |key: &str| {
             record
@@ -172,12 +218,16 @@ impl LogProcessor for LaravelErrors {
                 .find(|(name, _)| name.as_str() == key)
                 .map(|(_, value)| text(value))
         };
-        let kind = field("type").unwrap_or_else(|| "Error".to_owned());
+        let kind = match field("type") {
+            Some(kind) => kind,
+            None if unhandled => "panic".to_owned(),
+            None => "Error".to_owned(),
+        };
         let location = field("location");
         let causes = field("causes");
         let message = record.body().map(text).unwrap_or_default();
 
-        if kind.ends_with("::Panic") {
+        if unhandled || kind.ends_with("::Panic") {
             record.set_severity_number(Severity::Fatal);
             record.set_severity_text("FATAL");
         }
