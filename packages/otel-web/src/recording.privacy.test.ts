@@ -537,15 +537,17 @@ describe("the options", () => {
     expect(json).toContain('"text":"****"');
   });
 
-  it("replaces the attribute list with maskAttributes, and an empty list masks none", async () => {
-    const html = `<div title="kept-title" data-x="kept-data" alt="alt-secret">x</div>`;
-    const custom = await recordPage(html, { maskAttributes: ["alt"] });
-    expect(custom).toContain("kept-title");
-    expect(custom).not.toContain("alt-secret");
+  it("adds maskAttributes to the default list, and an empty list changes nothing", async () => {
+    const html = `<div title="title-secret" data-state="open" data-email="email-secret" alt="alt-secret" aria-label="label-secret">x</div>`;
+    const custom = await recordPage(html, { maskAttributes: ["data-email"] });
+    for (const secret of ["title-secret", "email-secret", "alt-secret", "label-secret"])
+      expect(custom, secret).not.toContain(secret);
+    expect(custom).toContain('"data-state":"open"');
     document.body.innerHTML = "";
     const none = await recordPage(html, { maskAttributes: [] });
-    expect(none).toContain("kept-data");
-    expect(none).toContain("alt-secret");
+    for (const secret of ["title-secret", "email-secret", "alt-secret", "label-secret"])
+      expect(none, secret).not.toContain(secret);
+    expect(none).toContain('"data-state":"open"');
   });
 
   it("masks a URL attribute that maskAttributes lists, path and all", async () => {
