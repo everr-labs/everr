@@ -59,6 +59,7 @@ func TestInstantResolvesDateMathAgainstNow(t *testing.T) {
 		"2024-06-15||-1M/y":             "2024-01-01T00:00:00.000Z",
 		"2026-11-14T10:21:41.900Z||+1s": "2026-11-14T10:21:42.900Z",
 		"2026-11-14T10:21:41.730Z||+0s": "2026-11-14T10:21:41.730Z",
+		"2026-11-14T10:21:41.730Z||/s":  "2026-11-14T10:21:41.000Z",
 	} {
 		if got, err := instant(t, raw); err != nil || got != want {
 			t.Errorf("%s = %s, %v; want %s", raw, got, err, want)
