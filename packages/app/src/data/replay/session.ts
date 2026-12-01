@@ -194,6 +194,12 @@ const segmentScope = (clip: ClipWindow, at: Date) => ({
   toMs: at.getTime(),
 });
 
+/** What SEGMENT_ROWS reads: the Segments up to `at`, and the indexes to the Clip's end. */
+const rowsScope = (clip: ClipWindow, at: Date) => ({
+  ...segmentScope(clip, at),
+  endMs: clip.end.getTime(),
+});
+
 /** The Body bytes of the Segments the page at `at` needs. */
 async function segmentBytes(organizationId: string, clip: ClipWindow, at: Date): Promise<number> {
   const [row] = await query<{ bytes: number }>(
@@ -246,10 +252,25 @@ SELECT
 UNION ALL
 SELECT segment_index, '' AS Body, '' AS event_index, '' AS piece, '' AS pieces, 1 AS earlier${EARLIER_SCOPE}`;
 
-// All of them in index order, each delivery as a row.
+// The indexes of the Segments of the Clip after the moment read, up to the
+// Clip's end. The page read does not need their events, but their indexes tell
+// a Segment missing just before the moment from one sent out of time order.
+const LATER_SCOPE = `
+FROM recordings
+WHERE ServiceName = {service:String}
+  AND stream_id = {stream:String}
+  AND Timestamp > fromUnixTimestamp64Nano(toInt64({toMs: Int64}) * 1000000)
+  AND Timestamp <= fromUnixTimestamp64Nano(toInt64({endMs: Int64}) * 1000000)`;
+
+// All of them in index order, each delivery as a row, then (`later` = 1, with
+// `earlier` = 1 and an empty Body) the indexes of the Clip after the moment.
 const SEGMENT_ROWS = `
-SELECT segment_index, Body, event_index, piece, pieces, earlier
-FROM (${SEGMENT_UNION}
+SELECT segment_index, Body, event_index, piece, pieces, earlier, later
+FROM (
+  SELECT *, 0 AS later FROM (${SEGMENT_UNION}
+  )
+  UNION ALL
+  SELECT segment_index, '' AS Body, '' AS event_index, '' AS piece, '' AS pieces, 1 AS earlier, 1 AS later${LATER_SCOPE}
 )
 ORDER BY segment_index
 `;
@@ -279,9 +300,10 @@ ORDER BY segment_index
 /**
  * The Segment rows the page at `at` needs, from the Clip's start, as the JSON
  * lines ClickHouse writes: `{segment_index, Body, event_index, piece, pieces,
- * earlier}`. `earlier` is 1 on a row that only names the index of a Segment
- * from before the Clip, with an empty Body. They are passed on unparsed: the
- * CLI rebuilds the page. A read over MAX_SEGMENT_BYTES is refused before any
+ * earlier, later}`. `earlier` is 1 on a row that only names the index of a
+ * Segment, with an empty Body: one from before the Clip, or (`later` is 1) one
+ * of the Clip after `at`, up to its end. They are passed on unparsed: the CLI
+ * rebuilds the page. A read over MAX_SEGMENT_BYTES is refused before any
  * row is read.
  */
 export async function segmentLines(
@@ -296,7 +318,7 @@ export async function segmentLines(
       `The page at ${at.toISOString()} needs ${Math.ceil(bytes / 1024 / 1024)} MiB of Segments, over the ${MAX_SEGMENT_BYTES / 1024 / 1024} MiB a read allows.`,
     );
   }
-  return queryLines(SEGMENT_ROWS, organizationId, segmentScope(clip, at), QUERY_SETTINGS);
+  return queryLines(SEGMENT_ROWS, organizationId, rowsScope(clip, at), QUERY_SETTINGS);
 }
 
 // The in-app player: every event of one Clip, parsed here and sent to the

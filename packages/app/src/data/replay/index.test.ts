@@ -53,7 +53,13 @@ describe("readSegments", () => {
     expect(readAt.toISOString()).toBe("2026-11-14T10:21:40.450Z");
     expect(await collect(lines)).toEqual(SEGMENTS.map(segLine));
     expect(calls(isRowRead).map((c) => c.params)).toEqual([
-      { service: "checkout-web", stream: STREAM, fromMs: T, toMs: readAt.getTime() },
+      {
+        service: "checkout-web",
+        stream: STREAM,
+        fromMs: T,
+        toMs: readAt.getTime(),
+        endMs: T + 70_000,
+      },
     ]);
     expect(calls().filter((c) => !isClipQuery(c.sql) && !isSegmentQuery(c.sql))).toEqual([]);
   });

@@ -167,7 +167,13 @@ describe("segmentLines", () => {
     const lines = await segmentLines(ORG, clip(), new Date(T0 + 1_000));
     expect(await collect(lines)).toEqual(rows.map(segLine));
     expect(rowReads().map((c) => c.params)).toEqual([
-      { service: "verify-sdk-web", stream: STREAM, fromMs: T0, toMs: T0 + 1_000 },
+      {
+        service: "verify-sdk-web",
+        stream: STREAM,
+        fromMs: T0,
+        toMs: T0 + 1_000,
+        endMs: T0 + 5_000,
+      },
     ]);
     expect(rowReads()[0]?.sql).toContain("ORDER BY segment_index");
   });
@@ -197,6 +203,7 @@ describe("segmentLines", () => {
       stream: STREAM,
       fromMs: T0,
       toMs: T0 + 1_000,
+      endMs: T0 + 5_000,
     });
     expect(read?.sql).toMatch(/ORDER BY segment_index\s*$/);
     expect(read?.sql).not.toContain("tenant_id");

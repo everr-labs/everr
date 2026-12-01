@@ -576,6 +576,7 @@ describe("Segments sent out of time order", () => {
       [0, 0, false],
       [1, 0, false],
       [3, 1, true],
+      [9, 1, true],
     ]);
   });
 
