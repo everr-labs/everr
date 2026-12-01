@@ -38,21 +38,12 @@ jobs:
         with:
           check-run-id: ${{ job.check_run_id }}
 
-      - name: Load Scaleway registry credentials
-        id: scw-creds
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: false
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          SCW_SECRET_KEY: op://Everr/Infra/secret_key
-
       - name: Login to Scaleway Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.SCW_REGISTRY_HOST }}
           username: nologin
-          password: ${{ steps.scw-creds.outputs.SCW_SECRET_KEY }}
+          password: ${{ secrets.SCW_REGISTRY_PUSH_SECRET_KEY }}
 
       - name: Set up Blacksmith Docker builder
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
@@ -87,21 +78,12 @@ jobs:
         with:
           check-run-id: ${{ job.check_run_id }}
 
-      - name: Load Scaleway registry credentials
-        id: scw-creds
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: false
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          SCW_SECRET_KEY: op://Everr/Infra/secret_key
-
       - name: Login to Scaleway Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.SCW_REGISTRY_HOST }}
           username: nologin
-          password: ${{ steps.scw-creds.outputs.SCW_SECRET_KEY }}
+          password: ${{ secrets.SCW_REGISTRY_PUSH_SECRET_KEY }}
 
       - name: Set up Blacksmith Docker builder
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
@@ -133,21 +115,12 @@ jobs:
         with:
           check-run-id: ${{ job.check_run_id }}
 
-      - name: Load Scaleway registry credentials
-        id: scw-creds
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: false
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          SCW_SECRET_KEY: op://Everr/Infra/secret_key
-
       - name: Login to Scaleway Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.SCW_REGISTRY_HOST }}
           username: nologin
-          password: ${{ steps.scw-creds.outputs.SCW_SECRET_KEY }}
+          password: ${{ secrets.SCW_REGISTRY_PUSH_SECRET_KEY }}
 
       - name: Set up Blacksmith Docker builder
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
