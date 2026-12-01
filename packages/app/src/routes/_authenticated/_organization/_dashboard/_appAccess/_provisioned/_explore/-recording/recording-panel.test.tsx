@@ -15,6 +15,7 @@ const replayers = vi.hoisted(() => {
     wrapper = document.createElement("div");
     iframe = document.createElement("iframe");
     calls: string[] = [];
+    added: unknown[] = [];
     time = 0;
     private handlers = new Map<string, () => void>();
     constructor(
@@ -38,6 +39,9 @@ const replayers = vi.hoisted(() => {
     }
     emit(event: string) {
       this.handlers.get(event)?.();
+    }
+    addEvent(event: unknown) {
+      this.added.push(event);
     }
     destroy() {
       this.calls.push("destroy");
@@ -110,6 +114,7 @@ function renderPlayer(subject: ClipSubject, placement: PlayerPlacement = "split"
   const view = render(wrap(host.renderPlayer(subject, placement)));
   return {
     queryClient,
+    unmount: view.unmount,
     rerender: (next: ClipSubject) => view.rerender(wrap(host.renderPlayer(next, placement))),
   };
 }
@@ -201,7 +206,10 @@ describe("session recording panel", () => {
 
     await toggle(false);
     const player = await openedPlayer();
-    expect(getClipEvents).toHaveBeenCalledWith({ data: { clipId: "clip-1", startMs: T } });
+    expect(getClipEvents).toHaveBeenCalledWith({
+      data: { clipId: "clip-1", startMs: T },
+      signal: expect.any(AbortSignal),
+    });
     expect(player?.calls).toEqual(["pause 15000"]);
     expect(player?.config).not.toHaveProperty("UNSAFE_replayCanvas");
 
@@ -422,22 +430,46 @@ describe("session recording panel", () => {
     }
   });
 
-  it("loads a Clip again when a refresh shows it ended later than its events", async () => {
+  it("keeps the player running when a refresh shows the Clip longer, and adds the new events to it", async () => {
     vi.mocked(getCoveringClips)
       .mockResolvedValueOnce([coveringClip({ endMs: T + 30_000 })])
       .mockResolvedValue([coveringClip({ endMs: T + 70_000 })]);
     const later = { type: 3, timestamp: T + 69_000, data: { source: 2 } };
+    let answer: (response: Response) => void = () => {};
     vi.mocked(getClipEvents)
       .mockResolvedValueOnce(eventsResponse(playableEvents))
-      .mockResolvedValue(eventsResponse([...playableEvents, later]));
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { queryClient } = renderPlayer({ kind: "trace", traceId: "t1" });
     await toggle(false);
-    await openedPlayer();
+    const player = await openedPlayer();
 
     act(() => refreshPage(queryClient));
+    await waitFor(() => expect(getClipEvents).toHaveBeenCalledTimes(2));
 
-    await waitFor(() => expect(replayers.created.at(-1)?.events).toContainEqual(later));
-    expect(getClipEvents).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Loading the recording…")).not.toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Seek" })).toBeInTheDocument();
+
+    await act(async () => answer(eventsResponse([...playableEvents, later])));
+
+    await waitFor(() => expect(player?.added).toContainEqual(later));
+    expect(replayers.created).toHaveLength(1);
+    expect(player?.calls).not.toContain("destroy");
+  });
+
+  it("stops the download of a Clip's events when its player goes away", async () => {
+    vi.mocked(getCoveringClips).mockResolvedValue([coveringClip()]);
+    let signal: AbortSignal | undefined;
+    vi.mocked(getClipEvents).mockImplementation((options) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    });
+    const { unmount } = renderPlayer({ kind: "trace", traceId: "t1" }, "inline");
+    await waitFor(() => expect(getClipEvents).toHaveBeenCalledTimes(1));
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
   });
 
   it("does not load a Clip's events again on a refresh that finds the same Clip", async () => {
@@ -464,20 +496,15 @@ describe("session recording panel", () => {
     expect(getClipEvents).toHaveBeenCalledTimes(1);
   });
 
-  it("does not load a failed Clip again when the pointer passes over its row", async () => {
+  it("does not download a Clip's events when the pointer passes over its row", async () => {
     vi.mocked(getCoveringClips).mockResolvedValue([coveringClip()]);
-    vi.mocked(getClipEvents).mockResolvedValue(eventsResponse([], 413));
     renderPlayer({ kind: "trace", traceId: "t1" });
 
-    await toggle(false);
-    await screen.findByText("This clip is too large to play here.");
-    await toggle(true);
-    const row = screen.getByRole("button", { name: /Session recording/ });
-    fireEvent.pointerEnter(row);
+    const row = await screen.findByRole("button", { name: /Session recording/ });
     fireEvent.pointerEnter(row);
 
     await act(async () => {});
-    expect(getClipEvents).toHaveBeenCalledTimes(1);
+    expect(getClipEvents).not.toHaveBeenCalled();
   });
 
   it("plays to the Clip's end, past the last event, and a click on the picture plays and pauses", async () => {
