@@ -33,7 +33,8 @@ type ClipRow = {
  * A Segment row. `stream_id` and `at` are not selected: plan() filters on them,
  * as the WHERE does. `at` is the Segment's Timestamp in epoch ms; a row without
  * one is always inside the read. `earlier` is 1 on the body-less rows the
- * reader gets for the Segments before the Clip.
+ * reader gets for the Segments before the Clip, and `later` is 1 on those after
+ * the read.
  */
 type SegmentRow = {
   stream_id: string;
@@ -44,6 +45,7 @@ type SegmentRow = {
   piece: string;
   pieces: string;
   earlier: number;
+  later?: number;
 };
 
 export function clipRow(overrides: Partial<ClipRow> = {}): ClipRow {
@@ -69,6 +71,7 @@ export function segRow(body: string, overrides: Partial<SegmentRow> = {}): Segme
     piece: "",
     pieces: "",
     earlier: 0,
+    later: 0,
     ...overrides,
   };
 }
@@ -92,7 +95,7 @@ async function* each(lines: string[]): AsyncGenerator<string> {
  *   FROM recordings           the Segments of the `stream` param (as JSON lines from queryLines);
  *                             a row with `at` is read only inside [fromMs, toMs], and, when the
  *                             SQL has a UNION ALL, comes as a body-less `earlier` row up to an
- *                             hour before fromMs
+ *                             hour before fromMs, or a body-less `later` one in (toMs, endMs]
  */
 export function plan(
   rows: { clips?: ClipRow[]; recordings?: SegmentRow[]; bytes?: number } = {},
@@ -105,7 +108,9 @@ export function plan(
       if (r.at === undefined || (r.at >= Number(params.fromMs) && r.at <= Number(params.toMs))) {
         out.push(r);
       } else if (union && r.at < Number(params.fromMs) && r.at >= Number(params.fromMs) - HOUR) {
-        out.push({ ...r, Body: "", event_index: "", piece: "", pieces: "", earlier: 1 });
+        out.push({ ...r, Body: "", event_index: "", piece: "", pieces: "", earlier: 1, later: 0 });
+      } else if (union && r.at > Number(params.toMs) && r.at <= Number(params.endMs)) {
+        out.push({ ...r, Body: "", event_index: "", piece: "", pieces: "", earlier: 1, later: 1 });
       }
     }
     return out.sort((a, b) => a.segment_index - b.segment_index);
