@@ -215,7 +215,7 @@ func TestRecordingRefusesABadAtBeforeAnyRequest(t *testing.T) {
 	for at, says := range map[string][]string{
 		"2026-11-14 10:21:41": {"--at", "no time zone", "toUnixTimestamp64Milli(Timestamp)"},
 		"12345":               {"--at", "13 digits"},
-		"yesterday":           {"--at", "RFC 3339", "date math"},
+		"yesterday":           {"--at", "RFC 3339", "datemath"},
 	} {
 		srv := newSegmentsServer(t, 200, nil, nil)
 		res := recordingEnv(t, srv).Run("cloud", "recording", "show", "--stream", "s", "--at", at).Failure(t, 1)

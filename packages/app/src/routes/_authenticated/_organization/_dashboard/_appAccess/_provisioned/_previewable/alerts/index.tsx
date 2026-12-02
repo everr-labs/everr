@@ -72,7 +72,7 @@ function AlertingTriagePage() {
           title="No alert rules yet"
           description="Paste this into your coding assistant. It writes the YAML, applies it, and the rule shows up here."
           assistantPrompt={ASSISTANT_ALERT_PROMPT}
-          docsHref="https://everr.dev/docs/learn/first-alert"
+          docsHref="https://everr.dev/docs/quick-start/create-your-first-alert"
         />
       </ScrollArea>
     );

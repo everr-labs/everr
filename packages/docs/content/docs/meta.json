@@ -1,9 +1,19 @@
 {
   "pages": [
     "index",
-    "learn",
-    "concepts",
-    "guides",
+    "quick-start",
+    "---Concepts---",
+    "whats-opentelemetry",
+    "---Resources as code---",
+    "...resources-as-code",
+    "---Alerts---",
+    "...alerts",
+    "---CI insights---",
+    "...ci-insights",
+    "---Coding agents---",
+    "...coding-agents",
+    "integrations",
+    "self-hosting",
     "reference"
   ]
 }

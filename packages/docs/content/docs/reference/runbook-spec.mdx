@@ -1,6 +1,8 @@
 ---
-title: Runbook Spec
+title: Runbook spec
 description: The full Runbook file format, the page tree, the panel embed forms, and apply validation.
+layout: reference
+icon: NotebookText
 ---
 
 A `Runbook` is a resource with three top-level keys, validated on `everr apply` and again on read.
@@ -159,4 +161,4 @@ Declarations sit flat in `everr/` as `*.runbook.yaml` (the legacy `*.notebook.ya
 - Unknown keys in `spec` or in a page are rejected.
 - `markdown.file` must resolve inside the apply directory; a missing file fails the apply, naming both the YAML and the markdown path.
 - Malformed `panel` fence YAML, a `ref:` to a missing shared panel, and invalid panel or visualization options fail the apply. Panel specs are validated against the visualization registry, exactly like dashboard panels.
-- An alert's `spec.runbook` link is validated on apply: it must resolve to a runbook in the same apply batch or one already stored. See [Link alerts to runbooks](/docs/guides/link-alerts-to-runbooks).
+- An alert's `spec.runbook` link is validated on apply: it must resolve to a runbook in the same apply batch or one already stored. See [Link alerts to runbooks](/docs/alerts/link-alerts-to-runbooks).

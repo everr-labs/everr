@@ -6,12 +6,12 @@ const DOCS_INDEX = `# Docs
 
 - [What Everr is](/docs.md): Observability made simple
 - Getting started
-  - [Installation](/docs/learn/install.md): Install the CLI.
+  - [Installation](/docs/quick-start/installation.md): Install the CLI.
 - Guides
-  - [Production telemetry](/docs/guides/production-telemetry.md): Send OTLP.
+  - [Production telemetry](/docs/integrations/production-telemetry.md): Send OTLP.
 
   - **CI**
-  - [Debug Your CI](/docs/guides/debug-ci.md): Investigate CI failures.`;
+  - [Debug your CI](/docs/ci-insights/debug-your-ci.md): Investigate CI failures.`;
 
 describe("llms.txt", () => {
   const text = llmsTxt(
@@ -47,7 +47,7 @@ describe("llms.txt", () => {
     const guidance = text.slice(0, text.indexOf("\n## "));
     expect(guidance).toContain("**When to use Everr.**");
     expect(guidance).toContain("**How an agent should use Everr:**");
-    expect(text).toContain("[MCP server](/docs/reference/mcp.md)");
+    expect(text).toContain("[MCP server](/docs/coding-agents/mcp-server.md)");
   });
 
   it("offers the CLI through Homebrew", () => {
@@ -103,12 +103,12 @@ describe("docs sections", () => {
 
 ## Docs: Getting started
 
-- [Installation](/docs/learn/install.md): Install the CLI.
+- [Installation](/docs/quick-start/installation.md): Install the CLI.
 
 ## Docs: Guides
 
-- [Production telemetry](/docs/guides/production-telemetry.md): Send OTLP.
-- [Debug Your CI](/docs/guides/debug-ci.md): Investigate CI failures.`);
+- [Production telemetry](/docs/integrations/production-telemetry.md): Send OTLP.
+- [Debug your CI](/docs/ci-insights/debug-your-ci.md): Investigate CI failures.`);
   });
 });
 
@@ -125,7 +125,7 @@ describe("pricing Markdown", () => {
   it("keeps the links inside FAQ answers", () => {
     const text = pricingMarkdown("en");
     expect(text).toContain("[contact us](https://calendar.app.google/");
-    expect(text).toContain("[retention guide](/docs/reference/retention)");
+    expect(text).toContain("[retention guide](/docs/reference/data-retention)");
   });
 
   it("is written in the requested language, not the current one", () => {

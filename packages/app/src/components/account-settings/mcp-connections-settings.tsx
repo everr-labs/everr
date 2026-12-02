@@ -25,7 +25,7 @@ import type { RedirectDestination } from "#app/lib/mcp-redirect-uri.ts";
 import { MCP_SCOPE_LABELS } from "#app/lib/mcp-scopes.ts";
 import { mcpConnectionsQueryOptions } from "./queries";
 
-const MCP_DOCS = "https://everr.dev/docs/reference/mcp";
+const MCP_DOCS = "https://everr.dev/docs/coding-agents/mcp-server";
 
 function destinationText(destination: RedirectDestination | null) {
   if (!destination) return "Unknown destination";

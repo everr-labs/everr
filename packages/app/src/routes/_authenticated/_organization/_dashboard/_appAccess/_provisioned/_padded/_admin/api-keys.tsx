@@ -51,7 +51,7 @@ function ApiKeysPage() {
         // new key exactly once, so a branch swapping under it would drop the
         // key before it can be copied.
         actions={<CreateApiKeyDialog />}
-        docsHref="https://everr.dev/docs/guides/production-telemetry"
+        docsHref="https://everr.dev/docs/integrations/production-telemetry"
         docsLabel="SDK setup"
       />
 

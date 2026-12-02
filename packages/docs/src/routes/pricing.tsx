@@ -36,7 +36,7 @@ const pricingFaqs = (): FaqItem[] => [
         message={m.pricing_faq_3_a}
         markup={{
           link: ({ children }) => (
-            <a href="/docs/reference/retention" className={faqLink}>
+            <a href="/docs/reference/data-retention" className={faqLink}>
               {children}
             </a>
           ),

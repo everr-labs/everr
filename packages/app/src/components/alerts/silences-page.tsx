@@ -370,7 +370,7 @@ export function SilencesPage({
                   Nothing is silenced. A silence stops a rule&apos;s notifications without stopping
                   the rule.{" "}
                   <a
-                    href="https://everr.dev/docs/guides/set-up-notifications"
+                    href="https://everr.dev/docs/alerts/set-up-alert-notifications"
                     target="_blank"
                     rel="noreferrer"
                     className="underline underline-offset-2 hover:text-foreground"

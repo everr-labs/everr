@@ -13,7 +13,8 @@ type DocsPage = {
 };
 
 type DocsSource = {
-  getPage: (slugs: string[]) => DocsPage | undefined;
+  /** `options.props` reach the page's content, as its Markdown components do */
+  getPage: (slugs: string[], options?: { props?: Record<string, unknown> }) => DocsPage | undefined;
 };
 
 export async function getLLMText(page: DocsPage) {
@@ -81,11 +82,15 @@ export function docsMarkdownPathToSlugs(pathname: string) {
   }
 }
 
-export async function docsMarkdownResponse(source: DocsSource, pathname: string) {
+export async function docsMarkdownResponse(
+  source: DocsSource,
+  pathname: string,
+  pageOptions?: { props?: Record<string, unknown> },
+) {
   const slugs = docsMarkdownPathToSlugs(pathname);
   if (!slugs) return notFoundResponse(pathname);
 
-  const page = source.getPage(slugs);
+  const page = source.getPage(slugs, pageOptions);
   if (!page) return notFoundResponse(pathname);
 
   return markdownResponse(await getLLMText(page));

@@ -99,5 +99,5 @@ Next steps:
   3. Connect to Everr Cloud (optional):
      everr cloud login
 
-Docs: https://everr.dev/docs/learn/install
+Docs: https://everr.dev/docs/quick-start/installation
 EOF

@@ -5,7 +5,7 @@ packages:
   - ".github/actions/everr-action"
 
 catalog:
-  "@icons-pack/react-simple-icons": ^13.13.0
+  "@icons-pack/react-simple-icons": ^13.16.0
   "@t3-oss/env-core": ^0.13.11
   "@tailwindcss/vite": ^4.3.0
   # Pinned to the query-core that @tanstack/react-query resolves, so both share one copy.
@@ -14,7 +14,7 @@ catalog:
   "@types/react": ^19.2.14
   "@types/react-dom": ^19.2.3
   "@vitejs/plugin-react": ^6.0.1
-  "lucide-react": ^1.14.0
+  "lucide-react": ^1.84.0
   motion: ^12.38.0
   nitro: 3.0.261103-rc
   react: ^19.2.6

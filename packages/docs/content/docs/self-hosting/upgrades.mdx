@@ -1,0 +1,25 @@
+---
+title: Upgrades
+description: Move a self-hosted installation to a new release, or pin one.
+availability: [self-hosted]
+icon: CircleArrowUp
+---
+
+Back up first, then update the clone and the images:
+
+```sh
+git pull
+docker compose pull
+docker compose up -d --wait
+```
+
+`compose.yaml` pins the release, so `git pull` moves the installation to the latest one. It does not touch `.env`. To stay on a release, set `EVERR_VERSION` in `.env` instead:
+
+```sh title=".env"
+EVERR_VERSION=0.11.0
+```
+
+- `EVERR_VERSION` sets both the app and collector images, so they stay on the same version. It matches the `everr` CLI version.
+- The new app applies the database migrations when it starts.
+- Never pin a version older than the one the installation already ran. The app does not roll back ClickHouse migrations.
+- Stable releases are also tagged by minor version (`0.11`) and as `latest`.

@@ -7,7 +7,7 @@ import { useRef } from "react";
 import { describeRedirectUri } from "#app/lib/mcp-redirect-uri.ts";
 import { OAuthShell } from "./-components/oauth-shell";
 
-const MCP_DOCS = "https://everr.dev/docs/reference/mcp";
+const MCP_DOCS = "https://everr.dev/docs/coding-agents/mcp-server";
 
 export const Route = createFileRoute("/mcp/blocked-client")({
   validateSearch: (s: Record<string, unknown>): { redirect_uri?: string } => ({

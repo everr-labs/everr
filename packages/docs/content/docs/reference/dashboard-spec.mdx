@@ -1,6 +1,8 @@
 ---
-title: Dashboard Spec
+title: Dashboard spec
 description: The full Perses-compatible dashboard file format Everr validates and renders.
+layout: reference
+icon: LayoutDashboard
 ---
 
 A dashboard file is a [Perses](https://perses.dev)-style resource with three top-level keys. Everr validates it on `everr apply` and again on read; the whole document is stored **verbatim**, so unknown Perses fields (at the top level or inside `spec`) survive a read/apply round-trip unchanged. (The folder path is the one piece of state kept outside the document: it's derived from the file's directory, not declared in the file.)
@@ -28,7 +30,7 @@ spec: { ... }
 | `layouts`         | [[Grid](#grid-layout)]             | yes      | Placement of panels on the grid.                                                                                      |
 | `display`         | [Display](#display)                | no       | Dashboard title / description.                                                                                        |
 | `variables`       | [[Variable](#variables)]           | no       | Template variables.                                                                                                   |
-| `timeRange`       | `{ from: string, to: string }`     | no       | Default range in Everr date math, for example `{ from: now/M, to: now }`. [Seeds the time range.](#time-defaults)     |
+| `timeRange`       | `{ from: string, to: string }`     | no       | Default range in Everr datemath, for example `{ from: now/M, to: now }`. [Seeds the time range.](#time-defaults)      |
 | `duration`        | string                             | no       | Perses compatibility input, for example `1h` or `24h`. Everr normalizes it to `timeRange` when `timeRange` is absent. |
 | `refreshInterval` | string                             | no       | Default auto-refresh (e.g. `30s`, `1m`).                                                                              |
 | `datasources`     | map&lt;string, object&gt;          | no       | Accepted for Perses compatibility; **no runtime effect**.                                                             |
@@ -156,7 +158,7 @@ timeRange:
   to: now
 ```
 
-Everr date math supports fixed windows such as `now-24h` and calendar-aligned ranges such as `now/M` (the start of this month). Everr seeds missing URL time-range parameters from `timeRange` and `refreshInterval`. Explicit URL parameters always win, so shared links keep their exact range.
+Everr datemath supports fixed windows such as `now-24h` and calendar-aligned ranges such as `now/M` (the start of this month). Everr seeds missing URL time-range parameters from `timeRange` and `refreshInterval`. Explicit URL parameters always win, so shared links keep their exact range.
 
 Perses dashboards that declare `duration` are still accepted. At the resource boundary, Everr converts `duration: 24h` to `{ from: now-24h, to: now }`. If both fields are present, `timeRange` wins. Everr-authored dashboards should use `timeRange`.
 

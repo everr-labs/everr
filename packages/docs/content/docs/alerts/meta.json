@@ -1,0 +1,11 @@
+{
+  "title": "Alerts",
+  "icon": "Siren",
+  "defaultOpen": true,
+  "pages": [
+    "how-alerts-work",
+    "writing-good-alerts",
+    "set-up-alert-notifications",
+    "link-alerts-to-runbooks"
+  ]
+}

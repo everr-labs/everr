@@ -1,0 +1,124 @@
+---
+title: Self-hosting
+description: Run the Everr app, collector, PostgreSQL, and ClickHouse on your own machine with Docker Compose.
+layout: guide
+availability: [self-hosted]
+icon: Container
+---
+
+import { Container, Cpu, KeyRound } from "lucide-react";
+
+Run Everr on one machine with Docker Compose, then send it telemetry and connect the CLI.
+
+<Cards>
+  <Card icon={<Container />} title="Docker Compose">
+    One `compose.yaml` runs the app, the collector, PostgreSQL, and ClickHouse.
+  </Card>
+  <Card icon={<Cpu />} title="amd64 and arm64">
+    The `everr-app` and `everr-collector` images come from `ghcr.io/everr-labs`.
+  </Card>
+  <Card icon={<KeyRound />} title="Generated secrets">
+    `configure.sh` writes a random value for each secret. It needs OpenSSL.
+  </Card>
+</Cards>
+
+<Callout title="Not included">
+  The self-hosted bundle does not ingest GitHub CI runs. CI insights are available on Everr Cloud.
+</Callout>
+
+## Install
+
+<Steps>
+
+<Step>
+
+### Get the files
+
+```sh
+git clone --depth 1 https://github.com/everr-labs/everr.git
+cd everr/deploy
+```
+
+Run every command on this page from the `deploy` directory.
+
+</Step>
+
+<Step>
+
+### Configure
+
+```sh
+./configure.sh
+```
+
+The script creates `.env` with a random value for each secret. It refuses to overwrite an existing `.env`. Edit `.env` to change the configuration below, for example to send email.
+
+</Step>
+
+<Step>
+
+### Start
+
+```sh
+docker compose up -d --wait
+```
+
+The app applies its PostgreSQL and ClickHouse migrations when it starts. The collector starts after the app is healthy.
+
+</Step>
+
+<Step>
+
+### Create the workspace
+
+Open [http://localhost:3000](http://localhost:3000) and create the workspace. The first person to finish setup becomes the owner. Setup closes once the workspace exists.
+
+</Step>
+
+<Step>
+
+### Send telemetry
+
+In Everr, open the user menu, click **API keys**, then **New key**, and turn on **Send telemetry**. Configure your application's OpenTelemetry exporter with the key:
+
+```sh
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_SERVICE_NAME=my-app
+```
+
+- For an application on another machine, use the collector URL it can reach (`EVERR_PUBLIC_INGEST_URL`).
+- Browser applications need a public key with their origin allowed. See [Browser telemetry](/docs/integrations/browser-telemetry).
+- The collector rejects requests without a valid key. The key sets the workspace and the retention.
+
+</Step>
+
+<Step>
+
+### Connect the CLI
+
+```sh
+everr cloud login --url http://localhost:3000
+everr cloud status
+```
+
+Approve the login in your browser. `everr cloud status` prints the ingestion endpoint, which is `EVERR_PUBLIC_INGEST_URL`. See [Connect to an installation](/docs/quick-start/installation#connect-to-an-installation).
+
+</Step>
+
+</Steps>
+
+## Next
+
+<Cards>
+  <Card title="Configuration" href="/docs/self-hosting/configuration">
+    Ports, URLs, retention, and email.
+  </Card>
+  <Card title="Remote access" href="/docs/self-hosting/remote-access">
+    Put a TLS reverse proxy in front of the app and the collector.
+  </Card>
+  <Card title="Upgrades" href="/docs/self-hosting/upgrades">
+    Move to a new release or pin one.
+  </Card>
+</Cards>

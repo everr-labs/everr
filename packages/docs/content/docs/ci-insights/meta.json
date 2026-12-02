@@ -1,0 +1,11 @@
+{
+  "title": "CI insights",
+  "icon": "Workflow",
+  "defaultOpen": true,
+  "pages": [
+    "debug-your-ci",
+    "resource-monitoring",
+    "cost-analysis",
+    "how-ci-cost-is-estimated"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Integrations",
+  "description": "Framework guides, the browser SDK, OTLP for any language, and GitHub Actions",
+  "icon": "Cable",
+  "root": true,
+  "pages": [
+    "index",
+    "---Frameworks---",
+    "browser-telemetry",
+    "laravel-rust",
+    "---Any language---",
+    "production-telemetry",
+    "---CI---",
+    "github-actions"
+  ]
+}

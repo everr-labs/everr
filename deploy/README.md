@@ -1,6 +1,6 @@
 # Run Everr with Docker Compose
 
-The [self-hosting guide](https://everr.dev/docs/guides/self-hosting) covers the same
+The [self-hosting guide](https://everr.dev/docs/self-hosting) covers the same
 steps, plus a reverse proxy example.
 
 This stack runs the Everr app, collector, PostgreSQL, and ClickHouse on one
@@ -118,7 +118,7 @@ set `EVERR_RETENTION_DAYS` to a supported window in `.env` to change it.
 MCP clients that sign in through a hosted callback must be on an allowlist.
 Clients on your computer always work. To allow another client, add its callback
 URI to `MCP_OAUTH_ALLOWED_REDIRECT_URIS` in `.env` and restart the app. See
-[MCP Server](https://everr.dev/docs/reference/mcp#which-clients-can-connect).
+[MCP server](https://everr.dev/docs/coding-agents/mcp-server#which-clients-can-connect).
 
 ## Operations
 

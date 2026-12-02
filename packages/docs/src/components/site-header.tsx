@@ -6,7 +6,8 @@ import FumaLink from "fumadocs-core/link";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { ArrowUpRight, Globe, Search } from "lucide-react";
 import { motion } from "motion/react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useGlide } from "@/components/ui/use-glide";
 import { GithubInfo } from "@/components/github-info";
 import { LanguageList, LanguageMenu } from "@/components/language-switch";
 import { Mascot } from "@/components/mascot";
@@ -69,35 +70,9 @@ function Folding({ className, children }: { className?: string; children: ReactN
 export function SiteHeader() {
   const { pathname } = useLocation();
 
-  // The docs keep a plain bar: their sidebar and page layout hang off its full width
-  if (pathname.startsWith("/docs")) {
-    return (
-      <header id="nd-nav" className="sticky top-0 z-40 h-14">
-        <div className="border-b border-border bg-background/90 backdrop-blur-xl">
-          <nav aria-label={m.nav_main()} className="flex h-14 items-center gap-2 px-4">
-            <Link
-              to="/"
-              aria-label={m.nav_home()}
-              className={cn(
-                "mr-4 flex items-center rounded-md font-heading text-[26px] font-semibold",
-                focusRing,
-              )}
-            >
-              <Mascot
-                reach={30}
-                eyesClassName="fill-primary"
-                raysClassName="fill-primary"
-                className="size-7 shrink-0"
-              />
-              <span className="pl-0.5">everr</span>
-            </Link>
-            <DesktopLinks pathname={pathname} />
-            <Actions pathname={pathname} />
-          </nav>
-        </div>
-      </header>
-    );
-  }
+  // The docs draw their own bar inside their layout (DocsHeader), with the docs sections in
+  // place of the site links
+  if (pathname.startsWith("/docs")) return null;
 
   return <IslandHeader pathname={pathname} />;
 }
@@ -159,7 +134,29 @@ function IslandHeader({ pathname }: { pathname: string }) {
   );
 }
 
-function Actions({ pathname }: { pathname: string }) {
+// The plain logo, for the docs bar: it doesn't condense like the island's
+export function SiteLogo() {
+  return (
+    <Link
+      to="/"
+      aria-label={m.nav_home()}
+      className={cn(
+        "flex shrink-0 items-center rounded-md font-heading text-[26px] font-semibold",
+        focusRing,
+      )}
+    >
+      <Mascot
+        reach={30}
+        eyesClassName="fill-primary"
+        raysClassName="fill-primary"
+        className="size-7 shrink-0"
+      />
+      <span className="pl-0.5">everr</span>
+    </Link>
+  );
+}
+
+export function Actions({ pathname, menu = true }: { pathname: string; menu?: boolean }) {
   return (
     <div className="ml-auto flex items-center gap-1">
       <SearchButton />
@@ -185,7 +182,7 @@ function Actions({ pathname }: { pathname: string }) {
       >
         {m.get_started()}
       </a>
-      <MobileMenu pathname={pathname} />
+      {menu && <MobileMenu pathname={pathname} />}
     </div>
   );
 }
@@ -197,76 +194,31 @@ function DesktopLinks({ pathname }: { pathname: string }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  const fresh = useRef(true);
   const current = NAV_LINKS.find(({ url }) => pathname.startsWith(url))?.url ?? null;
   const lit = hovered ?? current;
-
-  useLayoutEffect(() => {
-    const ul = list.current;
-    const el = pill.current;
-    if (!ul || !el) return;
-    // Written straight to the element, so it is in place before the browser paints
-    const set = (styles: Partial<CSSStyleDeclaration>, instant: boolean) => {
-      if (!instant) {
-        Object.assign(el.style, styles);
-        return;
-      }
-      el.style.transition = "none";
-      Object.assign(el.style, styles);
-      // Reading layout applies the styles before the transition comes back
-      void el.offsetWidth;
-      el.style.transition = "";
-    };
-    const place = (glide: boolean) => {
-      const target = lit ? ul.querySelector<HTMLElement>(`[data-url="${lit}"]`) : null;
-      if (!target) {
-        el.style.opacity = "0";
-        return;
-      }
-      const box = {
-        transform: `translateX(${target.offsetLeft}px)`,
-        width: `${target.offsetWidth}px`,
-      };
-      if (el.style.opacity === "1" && glide) {
-        set(box, false);
-      } else if (fresh.current) {
-        // The docs and the other pages draw this list in different bars. Coming up in a new
-        // one, the pill is simply there: fading in would read as a flicker between pages.
-        set({ ...box, opacity: "1" }, true);
-      } else {
-        // Arriving from nowhere it fades in on the spot: only a pill already on screen glides
-        set(box, true);
-        el.style.opacity = "1";
-      }
-    };
-    place(true);
-    fresh.current = false;
-    // Link widths change when the font arrives. Observing reports once straight away: skip that one
-    let first = true;
-    const ro = new ResizeObserver(() => {
-      if (!first) place(false);
-      first = false;
-    });
-    ro.observe(ul);
-    return () => ro.disconnect();
-  }, [lit]);
+  useGlide(list, pill, lit);
+  // Translucent: the island sits over the page, so there is no single background to mix with
+  const fill = "bg-foreground/10";
 
   return (
     <ul
       ref={list}
-      className="relative flex items-center max-md:hidden"
+      className="group/glide relative flex items-center max-md:hidden"
       onPointerLeave={() => setHovered(null)}
     >
       <li aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0">
         <span
           ref={pill}
-          className="block h-full w-0 rounded-full bg-foreground/10 opacity-0 transition-[transform,width,opacity] duration-300 ease-out-expo"
+          className={cn(
+            "block h-full w-0 rounded-full opacity-0 will-change-transform transition-[transform,width,opacity] duration-300 ease-out-expo",
+            fill,
+          )}
         />
       </li>
       {NAV_LINKS.map(({ text, url }) => {
         const active = url === current;
         return (
-          <li key={url} data-url={url} className="relative">
+          <li key={url} data-glide={url} className="relative">
             <FumaLink
               href={url}
               aria-current={active ? "page" : undefined}
@@ -274,8 +226,12 @@ function DesktopLinks({ pathname }: { pathname: string }) {
               onFocus={() => setHovered(url)}
               onBlur={() => setHovered(null)}
               className={cn(
-                "block rounded-full px-3 py-2 text-sm transition-colors",
-                active ? "text-foreground" : "text-foreground/65 hover:text-foreground",
+                // Only the text eases: the highlight hands over to the pill in one frame
+                "block rounded-full px-3 py-2 text-sm transition-[color]",
+                active
+                  ? // Until the pill is placed, the current link carries the highlight itself
+                    cn("text-foreground group-data-glide-ready/glide:bg-transparent", fill)
+                  : "text-foreground/65 hover:text-foreground",
                 focusRing,
               )}
             >

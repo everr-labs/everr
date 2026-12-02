@@ -15,8 +15,25 @@ export const docs = defineDocs({
   dir: "content/docs",
   docs: {
     postprocess: {
+      // Rendered to Markdown with the components in src/lib/markdown-components.tsx
       includeProcessedMarkdown: true,
     },
+    // Fumadocs' page fields we use, from our own zod: extending its frontmatterSchema mixes in the
+    // zod copy fumadocs-mdx depends on, and TypeScript runs out of memory comparing the two
+    schema: z.object({
+      title: z.string(),
+      // The page's own heading, where it differs from the sidebar title
+      heading: z.string().optional(),
+      description: z.string().optional(),
+      icon: z.string().optional(),
+      // Picks the page frame: the docs home, hub pages (card grids without a table of contents),
+      // the quick start's parts (linked to each other), and reference pages
+      layout: z.enum(["home", "guide", "hub", "tutorial", "reference"]).default("guide"),
+      // Where the page applies, shown as pills under the title
+      availability: z.array(z.enum(["cloud", "self-hosted", "local"])).optional(),
+      // What an integration sends
+      signals: z.array(z.enum(["traces", "logs", "metrics", "errors", "profiles"])).optional(),
+    }),
   },
 });
 
@@ -45,18 +62,7 @@ export const blog = defineCollections({
   type: "doc",
   dir: "content/blog",
   postprocess: {
-    // The Markdown and llms.txt copy of a post keeps the ```mermaid block, not its component
-    includeProcessedMarkdown: {
-      stringify(node) {
-        if (node.type !== "mdxJsxFlowElement" || node.name !== "Mermaid") return;
-        const chart = node.attributes.find(
-          (attribute) => attribute.type === "mdxJsxAttribute" && attribute.name === "chart",
-        );
-        return typeof chart?.value === "string"
-          ? `\`\`\`mermaid\n${chart.value}\n\`\`\``
-          : undefined;
-      },
-    },
+    includeProcessedMarkdown: true,
   },
   // Turns ```mermaid blocks into <Mermaid chart="..." />, which src/components/mermaid.tsx renders
   mdxOptions: applyMdxPreset({ remarkPlugins: (plugins) => [...plugins, remarkMdxMermaid] }),

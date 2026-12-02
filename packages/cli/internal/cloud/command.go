@@ -113,7 +113,7 @@ func recordingShowCommand() *cobra.Command {
 			"and the text the app did not mask. Find the stream id and the moment in traces and logs (`everr cloud query`)",
 	}
 	cmd.Flags().StringVar(&stream, "stream", "", "Stream id (`everr.recording.stream.id` on the browser record of the moment)")
-	cmd.Flags().StringVar(&at, "at", "", "The moment: RFC 3339 with a zone, epoch milliseconds or seconds, or date math. "+
+	cmd.Flags().StringVar(&at, "at", "", "The moment: RFC 3339 with a zone, epoch milliseconds or seconds, or datemath. "+
 		"The page is read 0.75 seconds later")
 	cmd.Flags().BoolVar(&html, "html", false, "Print the page as HTML (body only, bounded) instead of an outline")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {

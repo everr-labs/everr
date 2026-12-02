@@ -1,14 +1,14 @@
-/** Time unit for date math operations: `s`econds, `m`inutes, `h`ours, `d`ays, `w`eeks, `M`onths, or `y`ears. */
+/** Time unit for datemath operations: `s`econds, `m`inutes, `h`ours, `d`ays, `w`eeks, `M`onths, or `y`ears. */
 export type DateMathUnit = "s" | "m" | "h" | "d" | "w" | "M" | "y";
 
-/** A single add, subtract, or round operation within a date math expression. */
+/** A single add, subtract, or round operation within a datemath expression. */
 export interface DateMathOp {
   type: "add" | "sub" | "round";
   amount: number;
   unit: DateMathUnit;
 }
 
-/** Parsed representation of a date math expression, consisting of an anchor and a sequence of operations. */
+/** Parsed representation of a datemath expression, consisting of an anchor and a sequence of operations. */
 export interface DateMathExpression {
   /** Either the literal `"now"` or an ISO-8601 date string. */
   anchor: "now" | string;
@@ -16,7 +16,7 @@ export interface DateMathExpression {
   ops: DateMathOp[];
 }
 
-/** Options for evaluating a date math expression. */
+/** Options for evaluating a datemath expression. */
 export interface DateMathOptions {
   /** Override the current time used when the anchor is `"now"`. */
   now?: Date;
@@ -25,7 +25,7 @@ export interface DateMathOptions {
 }
 
 /**
- * Error thrown when a date math expression cannot be parsed or evaluated.
+ * Error thrown when a datemath expression cannot be parsed or evaluated.
  *
  * @example
  * ```ts

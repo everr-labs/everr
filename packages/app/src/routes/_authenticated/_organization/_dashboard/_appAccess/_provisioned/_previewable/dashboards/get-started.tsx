@@ -35,7 +35,7 @@ function GetStarted() {
           : "Paste this into your coding assistant. It writes the YAML, applies it, and the dashboard shows up here."
       }
       assistantPrompt={ASSISTANT_DASHBOARD_PROMPT}
-      docsHref="https://everr.dev/docs/learn/first-dashboard"
+      docsHref="https://everr.dev/docs/quick-start/build-your-first-dashboard"
     />
   );
 }

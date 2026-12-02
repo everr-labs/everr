@@ -34,10 +34,10 @@ The dev launch is the repo's own `vp dev`, the same server as `pnpm dev:docs`, w
 - `VITE_POSTHOG_PROJECT_TOKEN=phc_verify_disabled`. The app refuses to start without a token (`src/env.ts`), so a fake one is set.
 - `VITE_POSTHOG_HOST=http://127.0.0.1:9` and `VITE_EVERR_INGEST_ENDPOINT=http://127.0.0.1:9`. Port 9 (discard) has no listener, so a request fails at once and leaves the machine. Without the second variable a dev build sends the browser SDK's log and trace records to `127.0.0.1:54418`, which may be a real Everr instance. `VITE_EVERR_PUBLIC_INGEST_KEY` is forced empty.
 
-The helper starts the server in its own process group (`vp dev` forks the vite process that owns the port), records the pid, and waits until `GET /` returns 200 with the home page title and `GET /docs/learn/install` returns 200 with `Installation`. A listening port alone is not ready: the dev server compiles each route on its first request. Output:
+The helper starts the server in its own process group (`vp dev` forks the vite process that owns the port), records the pid, and waits until `GET /` returns 200 with the home page title and `GET /docs/quick-start/installation` returns 200 with `Installation`. A listening port alone is not ready: the dev server compiles each route on its first request. Output:
 
 ```
-first render: / 4.8s, /docs/learn/install 0.0s; later routes compile on first visit
+first render: / 4.8s, /docs/quick-start/installation 0.0s; later routes compile on first visit
 DOCS READY run=<RUN_ID> origin=http://127.0.0.1:<port>
 ```
 
@@ -57,7 +57,7 @@ Read-only. Run first, and whenever anything looks off:
 $V doctor
 ```
 
-Checks: the recorded process is still the group leader running our command, the port is held only by that process group, `GET /` is 200 with the home title, `GET /docs/learn/install` renders, `GET /docs.md` is Markdown, the run's analytics sinks are still the dead port, `agent-browser` is on PATH, and (dev) the server log has no server-side errors (`Internal server error`, pre-transform or SSR errors; the browser's forwarded PostHog `Failed to fetch` is expected). Ends with `DOCS DOCTOR OK` or `DOCS DOCTOR FAILED`. On failure read `docs.log` in the scratch dir (`/tmp/verify-everr/docs-<RUN_ID>/`) before `$V cleanup`, which copies it into the evidence.
+Checks: the recorded process is still the group leader running our command, the port is held only by that process group, `GET /` is 200 with the home title, `GET /docs/quick-start/installation` renders, `GET /docs.md` is Markdown, the run's analytics sinks are still the dead port, `agent-browser` is on PATH, and (dev) the server log has no server-side errors (`Internal server error`, pre-transform or SSR errors; the browser's forwarded PostHog `Failed to fetch` is expected). Ends with `DOCS DOCTOR OK` or `DOCS DOCTOR FAILED`. On failure read `docs.log` in the scratch dir (`/tmp/verify-everr/docs-<RUN_ID>/`) before `$V cleanup`, which copies it into the evidence.
 
 ## Drive
 
@@ -95,7 +95,7 @@ Run the `eval` in the shell you drive from. With `AGENT_BROWSER_SESSION` set, ev
 - Evidence: `ab_save <label> ["<caption>"]` (defined by the `eval`) saves `$SHOTS/<label>.png`, `.url`, `.txt` (`get text body`) and, with a second argument, `.caption`. Labels are flat (`docs-search-02-results`): `screenshot` does not create directories. Assert on the `.txt`, not on the screenshot.
 - The TanStack devtools button (a round icon at the bottom right) exists only in dev. It can sit over a screenshot's corner and shows as `Open TanStack Devtools` in snapshots. Use `launch --prod` when a claim is about the page's own corner.
 
-Stable handles (from source): route paths `/`, `/pricing`, `/about`, `/contact`, `/devlog`, `/devlog/<slug>`, `/docs`, `/docs/<section>/<page>` (sections `learn`, `concepts`, `guides`, `reference`), Italian `/it`, `/it/prezzi`, `/it/chi-siamo`, `/it/contatti`; machine endpoints `/llms.txt`, `/sitemap.xml`, `/robots.txt`, `/api/search?query=<text>`, `/docs.md`, `/docs/<page>.md`, `/everr-app/<artifact>`. Header: `navigation` named `Main` with links `Docs`, `Pricing`, `Devlog`, `Everr home`, button `Search the docs`, link `Everr on GitHub`, button `Language: English` (translated pages only), link `Get started`. Search is a `dialog` named `Search` with a `textbox` named `Search`. Demo players: buttons `Pause demo` or `Play demo` and `Play: <chapter label>`. FAQ rows are `button`s with `aria-expanded`. Docs sidebar groups are buttons (`Getting started`, `Concepts`, `Guides`, `Reference`) and pages are links.
+Stable handles (from source): route paths `/`, `/pricing`, `/about`, `/contact`, `/devlog`, `/devlog/<slug>`, `/docs`, `/docs/<section>/<page>` (sections `quick-start`, `resources-as-code`, `alerts`, `ci-insights`, `coding-agents`, `integrations`, `self-hosting`, `reference`), Italian `/it`, `/it/prezzi`, `/it/chi-siamo`, `/it/contatti`; machine endpoints `/llms.txt`, `/sitemap.xml`, `/robots.txt`, `/api/search?query=<text>`, `/docs.md`, `/docs/<page>.md`, `/everr-app/<artifact>`. Header: `navigation` named `Main` with links `Docs`, `Pricing`, `Devlog`, `Everr home`, button `Search the docs`, link `Everr on GitHub`, button `Language: English` (translated pages only), link `Get started`. Search is a `dialog` named `Search` with a `textbox` named `Search`. Demo players: buttons `Pause demo` or `Play demo` and `Play: <chapter label>`. FAQ rows are `button`s with `aria-expanded`. Docs pages replace the `Main` links with a `navigation` named `Docs sections` holding the tabs `Docs`, `Integrations`, `Self-hosting` and `Reference`; each tab has its own sidebar of links under group labels, and the quick start is a single sidebar link (`Quick start`).
 
 ### Network
 

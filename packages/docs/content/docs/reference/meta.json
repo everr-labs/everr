@@ -1,5 +1,24 @@
 {
   "title": "Reference",
-  "defaultOpen": true,
-  "pages": ["cli", "mcp", "skills", "datemath", "retention", "attributes", "dashboard-spec", "visualizations", "variables", "alert-spec", "alert-queries", "runbook-spec"]
+  "description": "CLI, file formats, and query syntax",
+  "icon": "BookOpen",
+  "root": true,
+  "pages": [
+    "---Tools---",
+    "cli",
+    "---Dashboards---",
+    "dashboard-spec",
+    "visualizations",
+    "variables",
+    "---Alerts---",
+    "alert-rule-spec",
+    "alert-query-patterns",
+    "---Runbooks---",
+    "runbook-spec",
+    "---Querying---",
+    "attribute-columns",
+    "datemath-expressions",
+    "---Platform---",
+    "data-retention"
+  ]
 }

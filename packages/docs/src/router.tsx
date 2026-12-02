@@ -9,6 +9,10 @@ export function getRouter() {
     routeTree,
     defaultPreload: "intent",
     scrollRestoration: true,
+    // The docs page panel scrolls instead of the window. Without this the router carries its
+    // position over to the next page; listed here, a new page starts at the top and back and
+    // forward still restore where you were
+    scrollToTopSelectors: ["[data-page-panel]"],
     defaultNotFoundComponent: NotFound,
     // /it/prezzi is the /pricing route in Italian: routes are matched without the locale
     rewrite: {

@@ -83,7 +83,7 @@ func TestInstantGarbageNamesTheAcceptedForms(t *testing.T) {
 			t.Errorf("%q resolved", raw)
 			continue
 		}
-		for _, form := range []string{"RFC 3339", "epoch", "date math"} {
+		for _, form := range []string{"RFC 3339", "epoch", "datemath"} {
 			if !strings.Contains(err.Error(), form) {
 				t.Errorf("%q: %v", raw, err)
 			}

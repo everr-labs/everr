@@ -31,7 +31,7 @@ it("names the blocked destination and prefills a report with the callback URI", 
   expect(screen.getByRole("button", { name: "Copy callback URI" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Setup guide" })).toHaveAttribute(
     "href",
-    "https://everr.dev/docs/reference/mcp",
+    "https://everr.dev/docs/coding-agents/mcp-server",
   );
 
   const issue = new URL(

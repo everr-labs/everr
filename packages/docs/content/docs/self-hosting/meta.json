@@ -1,0 +1,13 @@
+{
+  "title": "Self-hosting",
+  "description": "Run the app, collector, and databases with Docker Compose",
+  "icon": "Server",
+  "root": true,
+  "pages": [
+    "index",
+    "---Operate---",
+    "configuration",
+    "remote-access",
+    "upgrades"
+  ]
+}

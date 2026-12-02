@@ -5,6 +5,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from "@tan
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
+import { ExactLink } from "@/components/exact-link";
 import type * as React from "react";
 import { baseOptions } from "@/lib/layout.shared";
 import { posthog } from "@/lib/posthog";
@@ -59,6 +60,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body className="flex flex-col min-h-screen">
         <PostHogProvider client={posthog}>
           <RootProvider
+            components={{ Link: ExactLink }}
             theme={{
               enableColorScheme: false,
               forcedTheme: "dark",

@@ -63,7 +63,7 @@ const PROD_ENTRY = path.join(DOCS_DIR, ".output/server/index.mjs");
 const DEAD_SINK = "http://127.0.0.1:9";
 const GITHUB_STARS = "https://api.github.com/repos/everr-labs/everr";
 const HOME_TITLE = "Everr - Observability made simple";
-const DOCS_PROBE = { path: "/docs/learn/install", text: "Installation" };
+const DOCS_PROBE = { path: "/docs/quick-start/installation", text: "Installation" };
 
 type Run = {
   id: RunId;

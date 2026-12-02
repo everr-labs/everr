@@ -22,5 +22,5 @@ as-code via `everr apply`.
 
 Related documentation:
 
-- User guide: `packages/docs/content/docs/guides/set-up-notifications.mdx`
+- User guide: `packages/docs/content/docs/alerts/set-up-alert-notifications.mdx`
 - Architecture decision: `docs/adr/0004-run-alerting-on-graphile-worker.md`

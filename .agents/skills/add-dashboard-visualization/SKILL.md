@@ -204,7 +204,7 @@ Without this, `everr apply` accepts any spec for the new kind instead of rejecti
 
 ### 6. Document the options
 
-Add the new kind and its option table to `packages/docs/content/docs/dashboards/visualizations.mdx`, and update the `everr-setup-resources` skill in `skills/` so dashboard-authoring agents know the options exist.
+Add the new kind and its option table to `packages/docs/content/docs/reference/visualizations.mdx`, and update the `everr-setup-resources` skill in `skills/` so dashboard-authoring agents know the options exist.
 
 ### 7. Add it to the gallery dashboard
 
@@ -216,7 +216,7 @@ identical output every time. When you add an option that needs specific data to 
 visible, drive the new panel with a `TestData` scenario (`random_walk` for time
 series/stats, `table` for tabular data, `csv` for exact small frames) rather than a
 `ClickHouseSQL` query. See the TestData section in
-`packages/docs/content/docs/dashboards/panels-and-visualizations.mdx` for the
+`packages/docs/content/docs/reference/visualizations.mdx` for the
 scenario options.
 
 - One panel per meaningful option combination; put the options it exercises in the panel's `display.description` (e.g. `"curveType: stepAfter · unit: ms"`).

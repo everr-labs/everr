@@ -30,10 +30,10 @@ Preconditions:
 - **Not acceptable.** Run `$V http neg-406 /pricing --accept application/json --status 406`. The body starts `406 Not Acceptable` and names `Available: text/html, text/markdown`.
 - **Missing page, Markdown client.** Run `$V http nf-md /nope --accept text/markdown --status 404 --contains "# 404: Not found"`. The body links `llms.txt` and `sitemap.xml`.
 - **Missing page, browser.** Run `$V http nf-html /nope --accept text/html --status 404`. The `content-type` is `text/html`.
-- **Docs twins.** Run `$V http docs-md-root /docs.md --status 200 --contains "#"` and `$V http docs-md-page /docs/learn/install.md --status 200 --contains "# Installation"`. Both are `text/markdown`. Run `$V http docs-md-missing /docs/learn/nope.md --status 404`.
+- **Docs twins.** Run `$V http docs-md-root /docs.md --status 200 --contains "#"` and `$V http docs-md-page /docs/quick-start/installation.md --status 200 --contains "# Installation"`. Both are `text/markdown`. Run `$V http docs-md-missing /docs/quick-start/nope.md --status 404`.
 - **Other Markdown pages.** Run `$V http md-home / --accept text/markdown --status 200 --contains "# Everr"` (the `llms.txt` body), `$V http md-devlog /devlog --accept text/markdown --status 200 --contains "# Everr Devlog"`, `$V http md-about /about --accept text/markdown --status 200 --contains "# About"`.
-- **llms.txt.** Run `$V http llms /llms.txt --status 200 --contains "/docs/learn/install.md" --contains "/docs.md"`. It is `text/plain` and links every docs page with a `.md` URL.
-- **Sitemap.** Run `$V http sitemap /sitemap.xml --status 200 --contains "<xhtml:link rel=\"alternate\" hreflang=\"it\"" --contains "/docs/learn/install"`. The `content-type` is `application/xml`.
+- **llms.txt.** Run `$V http llms /llms.txt --status 200 --contains "/docs/quick-start/installation.md" --contains "/docs.md"`. It is `text/plain` and links every docs page with a `.md` URL.
+- **Sitemap.** Run `$V http sitemap /sitemap.xml --status 200 --contains "<xhtml:link rel=\"alternate\" hreflang=\"it\"" --contains "/docs/quick-start/installation"`. The `content-type` is `application/xml`.
 - **Robots.** Run `$V http robots /robots.txt --status 200 --contains "Sitemap: https://everr.dev/sitemap.xml"`.
 - **Release redirect.** Run `$V http release-ok /everr-app/SHA256SUMS --status 307`. The `location` header is `<release bucket>/everr-app/SHA256SUMS`. Run `$V http release-no /everr-app/nope --status 404`. Never follow the redirect: the helper does not.
 - **HEAD.** Run `$V http head-md /pricing --head --accept text/markdown --status 200`. The headers match the GET and the body is empty.

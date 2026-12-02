@@ -1,0 +1,40 @@
+---
+title: Integrations
+description: Get traces, logs, metrics, and errors from your app into Everr. Pick your stack, or point any OpenTelemetry SDK at Everr.
+layout: hub
+icon: LayoutGrid
+---
+
+import { Bot, KeyRound, Laptop } from "lucide-react";
+
+<IntegrationGrid />
+
+## How it works
+
+Everr speaks OpenTelemetry (OTLP). Your app keeps the standard SDK for its language, and a framework guide fills in what that SDK misses, such as route templates or errors that never reach a span.
+
+<SignalFlow />
+
+<Cards>
+  <Card
+    icon={<Bot />}
+    title="Let your agent do it"
+    href="/docs/quick-start/installation#connect-your-coding-agent"
+  >
+    The `everr-setup-telemetry` skill instruments your app and verifies the data locally.
+  </Card>
+  <Card
+    icon={<Laptop />}
+    title="Verify locally first"
+    href="/docs/quick-start/instrument-your-app#verify-locally"
+  >
+    Point development at the local collector and query what your app sends.
+  </Card>
+  <Card
+    icon={<KeyRound />}
+    title="Keys and endpoints"
+    href="/docs/integrations/production-telemetry"
+  >
+    API keys for servers, public keys for browsers, and the OTLP endpoints.
+  </Card>
+</Cards>

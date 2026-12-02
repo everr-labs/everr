@@ -1,0 +1,12 @@
+{
+  "title": "Quick start",
+  "icon": "GraduationCap",
+  "pages": [
+    "installation",
+    "instrument-your-app",
+    "send-production-telemetry",
+    "build-your-first-dashboard",
+    "create-your-first-alert",
+    "add-a-runbook"
+  ]
+}
