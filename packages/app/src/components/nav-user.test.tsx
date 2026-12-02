@@ -7,16 +7,8 @@ import {
 } from "@everr/ui/testing/persistent-local-cache";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
-    <a href={to} {...props}>
-      {children}
-    </a>
-  ),
-}));
 vi.mock("#app/lib/auth-client.ts", () => ({
   authClient: {
     useSession: () => ({
@@ -53,7 +45,8 @@ it("keeps switching and personal actions in the profile menu", async () => {
   await user.click(screen.getByRole("button", { name: /Test User/ }));
   expect(await screen.findByRole("menuitem", { name: "Switch organization" })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "Members" })).toBeNull();
-  expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Account settings" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Privacy preferences" })).toBeVisible();
 });
 
 it("removes what the browser stored for the organization on log out", async () => {

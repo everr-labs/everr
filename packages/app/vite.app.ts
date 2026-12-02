@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { virtualRouteFiles } from "./src/virtual-routes.ts";
 
 export const appDirectory = `${import.meta.dirname}/`;
 
@@ -9,7 +10,7 @@ const routeMounts = {
   welcome: "/_welcome",
   signedIn: "/_welcome/_signedIn",
   organizationDashboard: "/_authenticated/_organization/_dashboard",
-  organizationSettings: "/_authenticated/_organization/settings",
+  organizationSettings: "/_authenticated/settings/organization",
 } as const;
 
 /** URLs and nesting are explicit; source files can live anywhere in the package. */
@@ -170,13 +171,13 @@ export function appRoutes(composition: AppComposition) {
         {
           type: "layout" as const,
           id: "_welcome",
-          file: "routes/-_welcome.tsx",
+          file: virtualRouteFiles.welcome,
           children: [
             ...at("welcome"),
             {
               type: "layout" as const,
               id: "_signedIn",
-              file: "routes/_welcome/-_signedIn.tsx",
+              file: virtualRouteFiles.signedIn,
               children: at("signedIn"),
             },
           ],
@@ -184,29 +185,31 @@ export function appRoutes(composition: AppComposition) {
         {
           type: "layout" as const,
           id: "_authenticated",
-          file: "routes/-_authenticated.tsx",
+          file: virtualRouteFiles.authenticated,
           children: [
             {
-              type: "layout" as const,
-              id: "_dashboard",
-              file: "routes/_authenticated/-_dashboard.tsx",
+              type: "route" as const,
+              path: "settings",
+              file: virtualRouteFiles.settings,
+              children: [
+                {
+                  type: "route" as const,
+                  path: "organization",
+                  file: virtualRouteFiles.organizationSettings,
+                  children: at("organizationSettings"),
+                },
+              ],
             },
             {
               type: "layout" as const,
               id: "_organization",
-              file: "routes/_authenticated/-_organization.tsx",
+              file: virtualRouteFiles.organization,
               children: [
                 {
                   type: "layout" as const,
                   id: "_dashboard",
-                  file: "routes/_authenticated/_organization/-_dashboard.tsx",
+                  file: virtualRouteFiles.organizationDashboard,
                   children: at("organizationDashboard"),
-                },
-                {
-                  type: "route" as const,
-                  path: "settings",
-                  file: "routes/_authenticated/_organization/-_settings.tsx",
-                  children: at("organizationSettings"),
                 },
               ],
             },

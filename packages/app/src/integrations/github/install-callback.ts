@@ -16,7 +16,7 @@ function redirectToGithub(status: string, reason?: string): Response {
   }
   return new Response(null, {
     status: 302,
-    headers: { Location: `/settings/integrations?${search}` },
+    headers: { Location: `/settings/organization/integrations?${search}` },
   });
 }
 

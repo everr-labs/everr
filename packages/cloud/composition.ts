@@ -74,7 +74,7 @@ export const cloudComposition: AppComposition = {
       {
         type: "route",
         path: "billing",
-        file: routeFile("_authenticated/_organization/settings/billing.tsx"),
+        file: routeFile("_authenticated/settings/organization/billing.tsx"),
       },
     ],
   },

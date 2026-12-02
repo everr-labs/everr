@@ -69,12 +69,14 @@ vi.mock("@everr/app/data/organization-access", () => ({
 }));
 
 const testedRoutes = [
-  "/_organization/-_settings.tsx",
-  "/_organization/settings/index.tsx",
-  "/_organization/settings/_appAccess.tsx",
+  "/_authenticated/-settings.tsx",
+  "/_authenticated/settings/index.tsx",
+  "/_authenticated/settings/-organization.tsx",
+  "/_authenticated/settings/organization/index.tsx",
+  "/_authenticated/settings/organization/_appAccess.tsx",
   "/_organization/_dashboard/_padded/billing.tsx",
   "/_organization/_dashboard/_padded/billing_.suspended.tsx",
-  "/_organization/settings/billing.tsx",
+  "/_authenticated/settings/organization/billing.tsx",
   "/_organization/api-keys.tsx",
   "/_organization/github.tsx",
   "/_organization/users-management.tsx",
@@ -168,7 +170,7 @@ test.each(["owner", "admin", "member"])(
       role !== "member",
     );
     expect(screen.queryByRole("link", { name: "Billing settings" })?.getAttribute("href")).toBe(
-      role === "member" ? undefined : "/settings/billing",
+      role === "member" ? undefined : "/settings/organization/billing",
     );
     expect(screen.queryByRole("button", { name: "Downgrade to Hobby" }) !== null).toBe(
       role === "owner",
@@ -180,10 +182,10 @@ test.each(["owner", "admin", "member"])(
 );
 
 test.each([
-  ["/billing", "/settings/billing"],
-  ["/api-keys", "/settings/api-keys"],
-  ["/github", "/settings/integrations"],
-  ["/users-management", "/settings/members"],
+  ["/billing", "/settings/organization/billing"],
+  ["/api-keys", "/settings/organization/api-keys"],
+  ["/github", "/settings/organization/integrations"],
+  ["/users-management", "/settings/organization/members"],
 ])("redirects %s and enforces authorization on %s", async (path, destination) => {
   organization.memberRole = "member";
   const router = await visit(path);
@@ -196,12 +198,12 @@ test.each([
 test("opens General by default and links back to the active Organization home", async () => {
   const router = await visit("/settings");
 
-  expect(router.state.location.pathname).toBe("/settings/general");
+  expect(router.state.location.pathname).toBe("/settings/organization/general");
   expect(await screen.findByText("Acme")).toBeVisible();
   expect(screen.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute(
     "href",
-    "/settings/billing",
+    "/settings/organization/billing",
   );
   expect(screen.getByRole("link", { name: "Members" })).toBeVisible();
   expect(screen.getByRole("link", { name: "API keys" })).toBeVisible();
@@ -232,17 +234,17 @@ test.each(["suspended", "provisioning"])("keeps Billing available while %s", asy
     entitlement: { appState: "suspended" },
     canManageBilling: true,
   });
-  const router = await visit("/settings/billing");
+  const router = await visit("/settings/organization/billing");
 
   expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
-  const sidebar = within(screen.getByRole("navigation", { name: "Organization settings" }));
+  const sidebar = within(screen.getByRole("navigation", { name: "Settings" }));
   expect(sidebar.getByRole("link", { name: "Back to app" })).toBeVisible();
   expect(sidebar.getByRole("link", { name: "Billing" })).toHaveAttribute("aria-current", "page");
   for (const name of ["General", "Members", "API keys", "Third-party integrations"]) {
     expect(sidebar.queryByRole("link", { name })).toBeNull();
   }
 
-  await act(() => router.navigate({ to: "/settings/general" }));
+  await act(() => router.navigate({ to: "/settings/organization/general" }));
   expect(router.state.location.pathname).toBe(
     state === "suspended" ? "/billing/suspended" : "/organization-pending",
   );
@@ -251,7 +253,7 @@ test.each(["suspended", "provisioning"])("keeps Billing available while %s", asy
 test("preserves the GitHub callback outcome when following a legacy URL", async () => {
   const router = await visit("/github?github_install=error&reason=already_linked");
 
-  expect(router.state.location.pathname).toBe("/settings/integrations");
+  expect(router.state.location.pathname).toBe("/settings/organization/integrations");
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Failed to link GitHub installation (already_linked).",
   );
@@ -259,13 +261,13 @@ test("preserves the GitHub callback outcome when following a legacy URL", async 
 
 test.each([
   ["/billing", false],
-  ["/settings/billing", true],
+  ["/settings/organization/billing", true],
 ])("keeps %s usable during Organization setup with storage ready=%s", async (path, ready) => {
   organization.ready = ready;
   organization.inSetup = true;
   const router = await visit(path);
 
-  expect(router.state.location.pathname).toBe("/settings/billing");
+  expect(router.state.location.pathname).toBe("/settings/organization/billing");
   expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "General" })).toBeNull();
 
@@ -273,9 +275,34 @@ test.each([
   expect(router.state.location.pathname).toBe("/organization-setup");
 });
 
+test.each(["/settings/account/profile", "/settings/account/security"])(
+  "keeps %s open to a member of a suspended organization",
+  async (href) => {
+    organization.suspended = true;
+    organization.memberRole = "member";
+    const router = await visit(href);
+
+    const sidebar = within(await screen.findByRole("navigation", { name: "Settings" }));
+    expect(router.state.location.pathname).toBe(href);
+    expect(sidebar.getByRole("link", { name: "Profile" })).toBeVisible();
+    expect(sidebar.getByRole("link", { name: "Security" })).toBeVisible();
+    expect(sidebar.queryByRole("link", { name: "Billing" })).toBeNull();
+  },
+);
+
+test("offers only Billing from the Account pages of a suspended organization", async () => {
+  organization.suspended = true;
+  await visit("/settings/account/profile");
+
+  const sidebar = within(await screen.findByRole("navigation", { name: "Settings" }));
+  expect(await sidebar.findByRole("link", { name: "Billing" })).toBeVisible();
+  expect(sidebar.getByRole("link", { name: "Profile" })).toBeVisible();
+  expect(sidebar.queryByRole("link", { name: "General" })).toBeNull();
+});
+
 test("restores Settings sections when Billing refreshes a recovered subscription", async () => {
   organization.suspended = true;
-  const router = await visit("/settings/billing");
+  const router = await visit("/settings/organization/billing");
   expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "General" })).toBeNull();
 
@@ -283,7 +310,7 @@ test("restores Settings sections when Billing refreshes a recovered subscription
   await act(() => router.options.context.queryClient.invalidateQueries());
 
   expect(await screen.findByRole("link", { name: "General" })).toBeVisible();
-  expect(router.state.location.pathname).toBe("/settings/billing");
+  expect(router.state.location.pathname).toBe("/settings/organization/billing");
 });
 
 test.each(["hobby", "pro"])("%s organizations leave recovery", async (appState) => {

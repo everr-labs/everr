@@ -1,9 +1,15 @@
-/** Physical product routes for tests that keep topology but replace page bodies. */
+import { virtualRouteFiles } from "../virtual-routes.ts";
+
+const virtualRoutes = new Set<string>(Object.values(virtualRouteFiles).map((file) => `../${file}`));
+
+/** Product route modules for tests that keep topology but replace page bodies:
+ *  every scanned route file, plus the ones the virtual route config places. */
 export const productRouteFiles = Object.keys(import.meta.glob("../routes/**/*.{ts,tsx}"))
   .filter(
     (path) =>
-      !/\.test\.[^.]+$/.test(path) &&
-      path.split("/").every((segment) => !segment.startsWith("-") || segment.startsWith("-_")),
+      virtualRoutes.has(path) ||
+      (!/\.test\.[^.]+$/.test(path) &&
+        path.split("/").every((segment) => !segment.startsWith("-"))),
   )
   .map((path) => new URL(path, import.meta.url).pathname);
 

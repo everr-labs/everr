@@ -11,7 +11,7 @@ import { authClient } from "#app/lib/auth-client.ts";
 import { mutationStatus } from "#app/lib/mutation-status.ts";
 import { organizationAccessQuery } from "#app/lib/route-access.ts";
 
-export const Route = createFileRoute("/_authenticated/_organization/settings/_appAccess/general")({
+export const Route = createFileRoute("/_authenticated/settings/organization/_appAccess/general")({
   staticData: { breadcrumb: "General" },
   head: () => ({ meta: [{ title: "Everr - General settings" }] }),
   component: GeneralPage,

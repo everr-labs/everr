@@ -16,7 +16,7 @@ export function GoogleConnection({ linked }: { linked: boolean }) {
   const link = useMutation({
     mutationFn: async () => {
       const result = await authClient.linkSocial({
-        callbackURL: "/account",
+        callbackURL: "/settings/account/security",
         provider: "google",
       });
       if (result.error) throw new Error(result.error.message ?? "Google linking failed.");

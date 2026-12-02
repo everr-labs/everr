@@ -18,7 +18,7 @@ export function WelcomeActions(props: { activeOrganizationId?: string | null }) 
 export function WorkspaceMenu() {
   const activateOrganization = useOrganizationActivation();
   const inSettings = useMatch({
-    from: "/_authenticated/_organization/settings",
+    from: "/_authenticated/settings/organization",
     shouldThrow: false,
     select: () => true,
   });

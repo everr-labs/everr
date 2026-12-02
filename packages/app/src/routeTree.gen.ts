@@ -13,8 +13,9 @@ import { Route as routes_authenticatedRouteImport } from './routes/-_authenticat
 import { Route as routes_welcomeRouteImport } from './routes/-_welcome'
 import { Route as Char91DotChar93wellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known/oauth-authorization-server'
 import { Route as Char91DotChar93wellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known/oauth-protected-resource'
-import { Route as routesAuthenticated_dashboardRouteImport } from './routes/_authenticated/-_dashboard'
 import { Route as routesAuthenticated_organizationRouteImport } from './routes/_authenticated/-_organization'
+import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
+import { Route as routesAuthenticatedSettingsRouteImport } from './routes/_authenticated/-settings'
 import { Route as WelcomeGuestRouteImport } from './routes/_welcome/_guest'
 import { Route as routesWelcome_signedInRouteImport } from './routes/_welcome/-_signedIn'
 import { Route as appRoutesWelcomeSetupRouteImport } from './app/routes/_welcome/setup'
@@ -25,13 +26,13 @@ import { Route as McpSplatRouteImport } from './routes/mcp/$'
 import { Route as McpBlockedClientRouteImport } from './routes/mcp/blocked-client'
 import { Route as McpConsentRouteImport } from './routes/mcp/consent'
 import { Route as WebhookGithubRouteImport } from './routes/webhook/github'
-import { Route as AuthenticatedDashboardPaddedRouteImport } from './routes/_authenticated/_dashboard/_padded'
 import { Route as routesAuthenticatedOrganization_dashboardRouteImport } from './routes/_authenticated/_organization/-_dashboard'
 import { Route as AuthenticatedOrganizationApiKeysRouteImport } from './routes/_authenticated/_organization/api-keys'
 import { Route as AuthenticatedOrganizationDeviceRouteImport } from './routes/_authenticated/_organization/device'
 import { Route as AuthenticatedOrganizationGithubRouteImport } from './routes/_authenticated/_organization/github'
-import { Route as routesAuthenticatedOrganization_settingsRouteImport } from './routes/_authenticated/_organization/-_settings'
 import { Route as AuthenticatedOrganizationUsersManagementRouteImport } from './routes/_authenticated/_organization/users-management'
+import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
+import { Route as routesAuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings/-organization'
 import { Route as appRoutesWelcomeSignedInAccessRequiredRouteImport } from './app/routes/_welcome/_signedIn/access-required'
 import { Route as WelcomeAuthErrorRouteImport } from './routes/_welcome/auth/error'
 import { Route as WelcomeInviteDotinvitationIdRouteImport } from './routes/_welcome/invite.$invitationId'
@@ -42,10 +43,12 @@ import { Route as ApiCliSqlRouteImport } from './routes/api/cli/sql'
 import { Route as ApiEventsStreamRouteImport } from './routes/api/events/stream'
 import { Route as ApiInternalVerifyKeyRouteImport } from './routes/api/internal/verify-key'
 import { Route as Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRouteImport } from './routes/[.]well-known/oauth-authorization-server/api/auth'
-import { Route as AuthenticatedDashboardPaddedAccountRouteImport } from './routes/_authenticated/_dashboard/_padded/account'
 import { Route as AuthenticatedOrganizationDashboardAppAccessRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess'
-import { Route as AuthenticatedOrganizationSettingsIndexRouteImport } from './routes/_authenticated/_organization/settings/index'
-import { Route as AuthenticatedOrganizationSettingsAppAccessRouteImport } from './routes/_authenticated/_organization/settings/_appAccess'
+import { Route as AuthenticatedSettingsAccountIndexRouteImport } from './routes/_authenticated/settings/account/index'
+import { Route as AuthenticatedSettingsAccountProfileRouteImport } from './routes/_authenticated/settings/account/profile'
+import { Route as AuthenticatedSettingsAccountSecurityRouteImport } from './routes/_authenticated/settings/account/security'
+import { Route as AuthenticatedSettingsOrganizationIndexRouteImport } from './routes/_authenticated/settings/organization/index'
+import { Route as AuthenticatedSettingsOrganizationAppAccessRouteImport } from './routes/_authenticated/settings/organization/_appAccess'
 import { Route as WelcomeGuestAuthForgotPasswordRouteImport } from './routes/_welcome/_guest/auth/forgot-password'
 import { Route as WelcomeGuestAuthResetPasswordRouteImport } from './routes/_welcome/_guest/auth/reset-password'
 import { Route as WelcomeGuestAuthSignInRouteImport } from './routes/_welcome/_guest/auth/sign-in'
@@ -54,10 +57,10 @@ import { Route as ApiCliRecordingsSegmentsRouteImport } from './routes/api/cli/r
 import { Route as ApiGithubInstallCallbackRouteImport } from './routes/api/github/install/callback'
 import { Route as ApiGithubInstallStartRouteImport } from './routes/api/github/install/start'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
-import { Route as AuthenticatedOrganizationSettingsAppAccessApiKeysRouteImport } from './routes/_authenticated/_organization/settings/_appAccess/api-keys'
-import { Route as AuthenticatedOrganizationSettingsAppAccessGeneralRouteImport } from './routes/_authenticated/_organization/settings/_appAccess/general'
-import { Route as AuthenticatedOrganizationSettingsAppAccessIntegrationsRouteImport } from './routes/_authenticated/_organization/settings/_appAccess/integrations'
-import { Route as AuthenticatedOrganizationSettingsAppAccessMembersRouteImport } from './routes/_authenticated/_organization/settings/_appAccess/members'
+import { Route as AuthenticatedSettingsOrganizationAppAccessApiKeysRouteImport } from './routes/_authenticated/settings/organization/_appAccess/api-keys'
+import { Route as AuthenticatedSettingsOrganizationAppAccessGeneralRouteImport } from './routes/_authenticated/settings/organization/_appAccess/general'
+import { Route as AuthenticatedSettingsOrganizationAppAccessIntegrationsRouteImport } from './routes/_authenticated/settings/organization/_appAccess/integrations'
+import { Route as AuthenticatedSettingsOrganizationAppAccessMembersRouteImport } from './routes/_authenticated/settings/organization/_appAccess/members'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
@@ -120,14 +123,20 @@ const Char91DotChar93wellKnownOauthProtectedResourceRoute =
     path: '/.well-known/oauth-protected-resource',
     getParentRoute: () => rootRouteImport,
   } as any)
-const routesAuthenticated_dashboardRoute =
-  routesAuthenticated_dashboardRouteImport.update({
-    id: '/_dashboard',
-    getParentRoute: () => routes_authenticatedRoute,
-  } as any)
 const routesAuthenticated_organizationRoute =
   routesAuthenticated_organizationRouteImport.update({
     id: '/_organization',
+    getParentRoute: () => routes_authenticatedRoute,
+  } as any)
+const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => routes_authenticatedRoute,
+} as any)
+const routesAuthenticatedSettingsRoute =
+  routesAuthenticatedSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
     getParentRoute: () => routes_authenticatedRoute,
   } as any)
 const WelcomeGuestRoute = WelcomeGuestRouteImport.update({
@@ -178,11 +187,6 @@ const WebhookGithubRoute = WebhookGithubRouteImport.update({
   path: '/webhook/github',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedDashboardPaddedRoute =
-  AuthenticatedDashboardPaddedRouteImport.update({
-    id: '/_padded',
-    getParentRoute: () => routesAuthenticated_dashboardRoute,
-  } as any)
 const routesAuthenticatedOrganization_dashboardRoute =
   routesAuthenticatedOrganization_dashboardRouteImport.update({
     id: '/_dashboard',
@@ -206,17 +210,23 @@ const AuthenticatedOrganizationGithubRoute =
     path: '/github',
     getParentRoute: () => routesAuthenticated_organizationRoute,
   } as any)
-const routesAuthenticatedOrganization_settingsRoute =
-  routesAuthenticatedOrganization_settingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => routesAuthenticated_organizationRoute,
-  } as any)
 const AuthenticatedOrganizationUsersManagementRoute =
   AuthenticatedOrganizationUsersManagementRouteImport.update({
     id: '/users-management',
     path: '/users-management',
     getParentRoute: () => routesAuthenticated_organizationRoute,
+  } as any)
+const AuthenticatedSettingsIndexRoute =
+  AuthenticatedSettingsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => routesAuthenticatedSettingsRoute,
+  } as any)
+const routesAuthenticatedSettingsOrganizationRoute =
+  routesAuthenticatedSettingsOrganizationRouteImport.update({
+    id: '/organization',
+    path: '/organization',
+    getParentRoute: () => routesAuthenticatedSettingsRoute,
   } as any)
 const appRoutesWelcomeSignedInAccessRequiredRoute =
   appRoutesWelcomeSignedInAccessRequiredRouteImport.update({
@@ -271,27 +281,39 @@ const Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute =
     path: '/api/auth',
     getParentRoute: () => Char91DotChar93wellKnownOauthAuthorizationServerRoute,
   } as any)
-const AuthenticatedDashboardPaddedAccountRoute =
-  AuthenticatedDashboardPaddedAccountRouteImport.update({
-    id: '/account',
-    path: '/account',
-    getParentRoute: () => AuthenticatedDashboardPaddedRoute,
-  } as any)
 const AuthenticatedOrganizationDashboardAppAccessRoute =
   AuthenticatedOrganizationDashboardAppAccessRouteImport.update({
     id: '/_appAccess',
     getParentRoute: () => routesAuthenticatedOrganization_dashboardRoute,
   } as any)
-const AuthenticatedOrganizationSettingsIndexRoute =
-  AuthenticatedOrganizationSettingsIndexRouteImport.update({
+const AuthenticatedSettingsAccountIndexRoute =
+  AuthenticatedSettingsAccountIndexRouteImport.update({
+    id: '/account/',
+    path: '/account/',
+    getParentRoute: () => routesAuthenticatedSettingsRoute,
+  } as any)
+const AuthenticatedSettingsAccountProfileRoute =
+  AuthenticatedSettingsAccountProfileRouteImport.update({
+    id: '/account/profile',
+    path: '/account/profile',
+    getParentRoute: () => routesAuthenticatedSettingsRoute,
+  } as any)
+const AuthenticatedSettingsAccountSecurityRoute =
+  AuthenticatedSettingsAccountSecurityRouteImport.update({
+    id: '/account/security',
+    path: '/account/security',
+    getParentRoute: () => routesAuthenticatedSettingsRoute,
+  } as any)
+const AuthenticatedSettingsOrganizationIndexRoute =
+  AuthenticatedSettingsOrganizationIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => routesAuthenticatedOrganization_settingsRoute,
+    getParentRoute: () => routesAuthenticatedSettingsOrganizationRoute,
   } as any)
-const AuthenticatedOrganizationSettingsAppAccessRoute =
-  AuthenticatedOrganizationSettingsAppAccessRouteImport.update({
+const AuthenticatedSettingsOrganizationAppAccessRoute =
+  AuthenticatedSettingsOrganizationAppAccessRouteImport.update({
     id: '/_appAccess',
-    getParentRoute: () => routesAuthenticatedOrganization_settingsRoute,
+    getParentRoute: () => routesAuthenticatedSettingsOrganizationRoute,
   } as any)
 const WelcomeGuestAuthForgotPasswordRoute =
   WelcomeGuestAuthForgotPasswordRouteImport.update({
@@ -337,29 +359,29 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedRoute =
     id: '/_provisioned',
     getParentRoute: () => AuthenticatedOrganizationDashboardAppAccessRoute,
   } as any)
-const AuthenticatedOrganizationSettingsAppAccessApiKeysRoute =
-  AuthenticatedOrganizationSettingsAppAccessApiKeysRouteImport.update({
+const AuthenticatedSettingsOrganizationAppAccessApiKeysRoute =
+  AuthenticatedSettingsOrganizationAppAccessApiKeysRouteImport.update({
     id: '/api-keys',
     path: '/api-keys',
-    getParentRoute: () => AuthenticatedOrganizationSettingsAppAccessRoute,
+    getParentRoute: () => AuthenticatedSettingsOrganizationAppAccessRoute,
   } as any)
-const AuthenticatedOrganizationSettingsAppAccessGeneralRoute =
-  AuthenticatedOrganizationSettingsAppAccessGeneralRouteImport.update({
+const AuthenticatedSettingsOrganizationAppAccessGeneralRoute =
+  AuthenticatedSettingsOrganizationAppAccessGeneralRouteImport.update({
     id: '/general',
     path: '/general',
-    getParentRoute: () => AuthenticatedOrganizationSettingsAppAccessRoute,
+    getParentRoute: () => AuthenticatedSettingsOrganizationAppAccessRoute,
   } as any)
-const AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute =
-  AuthenticatedOrganizationSettingsAppAccessIntegrationsRouteImport.update({
+const AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute =
+  AuthenticatedSettingsOrganizationAppAccessIntegrationsRouteImport.update({
     id: '/integrations',
     path: '/integrations',
-    getParentRoute: () => AuthenticatedOrganizationSettingsAppAccessRoute,
+    getParentRoute: () => AuthenticatedSettingsOrganizationAppAccessRoute,
   } as any)
-const AuthenticatedOrganizationSettingsAppAccessMembersRoute =
-  AuthenticatedOrganizationSettingsAppAccessMembersRouteImport.update({
+const AuthenticatedSettingsOrganizationAppAccessMembersRoute =
+  AuthenticatedSettingsOrganizationAppAccessMembersRouteImport.update({
     id: '/members',
     path: '/members',
-    getParentRoute: () => AuthenticatedOrganizationSettingsAppAccessRoute,
+    getParentRoute: () => AuthenticatedSettingsOrganizationAppAccessRoute,
   } as any)
 const AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRoute =
   AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteImport.update(
@@ -724,6 +746,8 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute
   '/.well-known/oauth-authorization-server': typeof Char91DotChar93wellKnownOauthAuthorizationServerRouteWithChildren
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
+  '/account': typeof AuthenticatedAccountRoute
+  '/settings': typeof routesAuthenticatedSettingsRouteWithChildren
   '/setup': typeof appRoutesWelcomeSetupRoute
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
@@ -735,8 +759,8 @@ export interface FileRoutesByFullPath {
   '/api-keys': typeof AuthenticatedOrganizationApiKeysRoute
   '/device': typeof AuthenticatedOrganizationDeviceRoute
   '/github': typeof AuthenticatedOrganizationGithubRoute
-  '/settings': typeof routesAuthenticatedOrganization_settingsRouteWithChildren
   '/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
+  '/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
   '/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
@@ -746,8 +770,10 @@ export interface FileRoutesByFullPath {
   '/api/cli/sql': typeof ApiCliSqlRoute
   '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
+  '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
-  '/account': typeof AuthenticatedDashboardPaddedAccountRoute
+  '/settings/account/profile': typeof AuthenticatedSettingsAccountProfileRoute
+  '/settings/account/security': typeof AuthenticatedSettingsAccountSecurityRoute
   '/auth/forgot-password': typeof WelcomeGuestAuthForgotPasswordRoute
   '/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
@@ -755,11 +781,12 @@ export interface FileRoutesByFullPath {
   '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
-  '/settings/': typeof AuthenticatedOrganizationSettingsIndexRoute
-  '/settings/api-keys': typeof AuthenticatedOrganizationSettingsAppAccessApiKeysRoute
-  '/settings/general': typeof AuthenticatedOrganizationSettingsAppAccessGeneralRoute
-  '/settings/integrations': typeof AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute
-  '/settings/members': typeof AuthenticatedOrganizationSettingsAppAccessMembersRoute
+  '/settings/account/': typeof AuthenticatedSettingsAccountIndexRoute
+  '/settings/organization/': typeof AuthenticatedSettingsOrganizationIndexRoute
+  '/settings/organization/api-keys': typeof AuthenticatedSettingsOrganizationAppAccessApiKeysRoute
+  '/settings/organization/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
+  '/settings/organization/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
+  '/settings/organization/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
   '/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteWithChildren
@@ -802,6 +829,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute
   '/.well-known/oauth-authorization-server': typeof Char91DotChar93wellKnownOauthAuthorizationServerRouteWithChildren
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
+  '/account': typeof AuthenticatedAccountRoute
   '/setup': typeof appRoutesWelcomeSetupRoute
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
@@ -823,9 +851,11 @@ export interface FileRoutesByTo {
   '/api/cli/sql': typeof ApiCliSqlRoute
   '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
+  '/settings': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
-  '/account': typeof AuthenticatedDashboardPaddedAccountRoute
-  '/settings': typeof AuthenticatedOrganizationSettingsIndexRoute
+  '/settings/account/profile': typeof AuthenticatedSettingsAccountProfileRoute
+  '/settings/account/security': typeof AuthenticatedSettingsAccountSecurityRoute
+  '/settings/organization': typeof AuthenticatedSettingsOrganizationIndexRoute
   '/auth/forgot-password': typeof WelcomeGuestAuthForgotPasswordRoute
   '/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
@@ -833,10 +863,11 @@ export interface FileRoutesByTo {
   '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
-  '/settings/api-keys': typeof AuthenticatedOrganizationSettingsAppAccessApiKeysRoute
-  '/settings/general': typeof AuthenticatedOrganizationSettingsAppAccessGeneralRoute
-  '/settings/integrations': typeof AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute
-  '/settings/members': typeof AuthenticatedOrganizationSettingsAppAccessMembersRoute
+  '/settings/account': typeof AuthenticatedSettingsAccountIndexRoute
+  '/settings/organization/api-keys': typeof AuthenticatedSettingsOrganizationAppAccessApiKeysRoute
+  '/settings/organization/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
+  '/settings/organization/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
+  '/settings/organization/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/errors': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteWithChildren
   '/logs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRoute
@@ -874,8 +905,9 @@ export interface FileRoutesById {
   '/_welcome': typeof routes_welcomeRouteWithChildren
   '/.well-known/oauth-authorization-server': typeof Char91DotChar93wellKnownOauthAuthorizationServerRouteWithChildren
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
-  '/_authenticated/_dashboard': typeof routesAuthenticated_dashboardRouteWithChildren
   '/_authenticated/_organization': typeof routesAuthenticated_organizationRouteWithChildren
+  '/_authenticated/account': typeof AuthenticatedAccountRoute
+  '/_authenticated/settings': typeof routesAuthenticatedSettingsRouteWithChildren
   '/_welcome/_guest': typeof WelcomeGuestRouteWithChildren
   '/_welcome/_signedIn': typeof routesWelcome_signedInRouteWithChildren
   '/_welcome/setup': typeof appRoutesWelcomeSetupRoute
@@ -886,13 +918,12 @@ export interface FileRoutesById {
   '/mcp/blocked-client': typeof McpBlockedClientRoute
   '/mcp/consent': typeof McpConsentRoute
   '/webhook/github': typeof WebhookGithubRoute
-  '/_authenticated/_dashboard/_padded': typeof AuthenticatedDashboardPaddedRouteWithChildren
   '/_authenticated/_organization/_dashboard': typeof routesAuthenticatedOrganization_dashboardRouteWithChildren
   '/_authenticated/_organization/api-keys': typeof AuthenticatedOrganizationApiKeysRoute
   '/_authenticated/_organization/device': typeof AuthenticatedOrganizationDeviceRoute
   '/_authenticated/_organization/github': typeof AuthenticatedOrganizationGithubRoute
-  '/_authenticated/_organization/settings': typeof routesAuthenticatedOrganization_settingsRouteWithChildren
   '/_authenticated/_organization/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
+  '/_authenticated/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
   '/_welcome/_signedIn/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/_welcome/auth/error': typeof WelcomeAuthErrorRoute
   '/_welcome/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
@@ -902,10 +933,12 @@ export interface FileRoutesById {
   '/api/cli/sql': typeof ApiCliSqlRoute
   '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
+  '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
-  '/_authenticated/_dashboard/_padded/account': typeof AuthenticatedDashboardPaddedAccountRoute
   '/_authenticated/_organization/_dashboard/_appAccess': typeof AuthenticatedOrganizationDashboardAppAccessRouteWithChildren
-  '/_authenticated/_organization/settings/_appAccess': typeof AuthenticatedOrganizationSettingsAppAccessRouteWithChildren
+  '/_authenticated/settings/account/profile': typeof AuthenticatedSettingsAccountProfileRoute
+  '/_authenticated/settings/account/security': typeof AuthenticatedSettingsAccountSecurityRoute
+  '/_authenticated/settings/organization/_appAccess': typeof AuthenticatedSettingsOrganizationAppAccessRouteWithChildren
   '/_welcome/_guest/auth/forgot-password': typeof WelcomeGuestAuthForgotPasswordRoute
   '/_welcome/_guest/auth/reset-password': typeof WelcomeGuestAuthResetPasswordRoute
   '/_welcome/_guest/auth/sign-in': typeof WelcomeGuestAuthSignInRoute
@@ -913,12 +946,13 @@ export interface FileRoutesById {
   '/api/cli/recordings/segments': typeof ApiCliRecordingsSegmentsRoute
   '/api/github/install/callback': typeof ApiGithubInstallCallbackRoute
   '/api/github/install/start': typeof ApiGithubInstallStartRoute
-  '/_authenticated/_organization/settings/': typeof AuthenticatedOrganizationSettingsIndexRoute
+  '/_authenticated/settings/account/': typeof AuthenticatedSettingsAccountIndexRoute
+  '/_authenticated/settings/organization/': typeof AuthenticatedSettingsOrganizationIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRouteWithChildren
-  '/_authenticated/_organization/settings/_appAccess/api-keys': typeof AuthenticatedOrganizationSettingsAppAccessApiKeysRoute
-  '/_authenticated/_organization/settings/_appAccess/general': typeof AuthenticatedOrganizationSettingsAppAccessGeneralRoute
-  '/_authenticated/_organization/settings/_appAccess/integrations': typeof AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute
-  '/_authenticated/_organization/settings/_appAccess/members': typeof AuthenticatedOrganizationSettingsAppAccessMembersRoute
+  '/_authenticated/settings/organization/_appAccess/api-keys': typeof AuthenticatedSettingsOrganizationAppAccessApiKeysRoute
+  '/_authenticated/settings/organization/_appAccess/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
+  '/_authenticated/settings/organization/_appAccess/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
+  '/_authenticated/settings/organization/_appAccess/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWithChildren
@@ -967,6 +1001,8 @@ export interface FileRouteTypes {
     | '/'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/account'
+    | '/settings'
     | '/setup'
     | '/api/apply'
     | '/api/cli'
@@ -978,8 +1014,8 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/device'
     | '/github'
-    | '/settings'
     | '/users-management'
+    | '/settings/organization'
     | '/access-required'
     | '/auth/error'
     | '/invite/$invitationId'
@@ -989,8 +1025,10 @@ export interface FileRouteTypes {
     | '/api/cli/sql'
     | '/api/events/stream'
     | '/api/internal/verify-key'
+    | '/settings/'
     | '/.well-known/oauth-authorization-server/api/auth'
-    | '/account'
+    | '/settings/account/profile'
+    | '/settings/account/security'
     | '/auth/forgot-password'
     | '/auth/reset-password'
     | '/auth/sign-in'
@@ -998,11 +1036,12 @@ export interface FileRouteTypes {
     | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
-    | '/settings/'
-    | '/settings/api-keys'
-    | '/settings/general'
-    | '/settings/integrations'
-    | '/settings/members'
+    | '/settings/account/'
+    | '/settings/organization/'
+    | '/settings/organization/api-keys'
+    | '/settings/organization/general'
+    | '/settings/organization/integrations'
+    | '/settings/organization/members'
     | '/runs'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/dashboards'
@@ -1045,6 +1084,7 @@ export interface FileRouteTypes {
     | '/'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/account'
     | '/setup'
     | '/api/apply'
     | '/api/cli'
@@ -1066,9 +1106,11 @@ export interface FileRouteTypes {
     | '/api/cli/sql'
     | '/api/events/stream'
     | '/api/internal/verify-key'
-    | '/.well-known/oauth-authorization-server/api/auth'
-    | '/account'
     | '/settings'
+    | '/.well-known/oauth-authorization-server/api/auth'
+    | '/settings/account/profile'
+    | '/settings/account/security'
+    | '/settings/organization'
     | '/auth/forgot-password'
     | '/auth/reset-password'
     | '/auth/sign-in'
@@ -1076,10 +1118,11 @@ export interface FileRouteTypes {
     | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
-    | '/settings/api-keys'
-    | '/settings/general'
-    | '/settings/integrations'
-    | '/settings/members'
+    | '/settings/account'
+    | '/settings/organization/api-keys'
+    | '/settings/organization/general'
+    | '/settings/organization/integrations'
+    | '/settings/organization/members'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/errors'
     | '/logs'
@@ -1116,8 +1159,9 @@ export interface FileRouteTypes {
     | '/_welcome'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
-    | '/_authenticated/_dashboard'
     | '/_authenticated/_organization'
+    | '/_authenticated/account'
+    | '/_authenticated/settings'
     | '/_welcome/_guest'
     | '/_welcome/_signedIn'
     | '/_welcome/setup'
@@ -1128,13 +1172,12 @@ export interface FileRouteTypes {
     | '/mcp/blocked-client'
     | '/mcp/consent'
     | '/webhook/github'
-    | '/_authenticated/_dashboard/_padded'
     | '/_authenticated/_organization/_dashboard'
     | '/_authenticated/_organization/api-keys'
     | '/_authenticated/_organization/device'
     | '/_authenticated/_organization/github'
-    | '/_authenticated/_organization/settings'
     | '/_authenticated/_organization/users-management'
+    | '/_authenticated/settings/organization'
     | '/_welcome/_signedIn/access-required'
     | '/_welcome/auth/error'
     | '/_welcome/invite/$invitationId'
@@ -1144,10 +1187,12 @@ export interface FileRouteTypes {
     | '/api/cli/sql'
     | '/api/events/stream'
     | '/api/internal/verify-key'
+    | '/_authenticated/settings/'
     | '/.well-known/oauth-authorization-server/api/auth'
-    | '/_authenticated/_dashboard/_padded/account'
     | '/_authenticated/_organization/_dashboard/_appAccess'
-    | '/_authenticated/_organization/settings/_appAccess'
+    | '/_authenticated/settings/account/profile'
+    | '/_authenticated/settings/account/security'
+    | '/_authenticated/settings/organization/_appAccess'
     | '/_welcome/_guest/auth/forgot-password'
     | '/_welcome/_guest/auth/reset-password'
     | '/_welcome/_guest/auth/sign-in'
@@ -1155,12 +1200,13 @@ export interface FileRouteTypes {
     | '/api/cli/recordings/segments'
     | '/api/github/install/callback'
     | '/api/github/install/start'
-    | '/_authenticated/_organization/settings/'
+    | '/_authenticated/settings/account/'
+    | '/_authenticated/settings/organization/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned'
-    | '/_authenticated/_organization/settings/_appAccess/api-keys'
-    | '/_authenticated/_organization/settings/_appAccess/general'
-    | '/_authenticated/_organization/settings/_appAccess/integrations'
-    | '/_authenticated/_organization/settings/_appAccess/members'
+    | '/_authenticated/settings/organization/_appAccess/api-keys'
+    | '/_authenticated/settings/organization/_appAccess/general'
+    | '/_authenticated/settings/organization/_appAccess/integrations'
+    | '/_authenticated/settings/organization/_appAccess/members'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
@@ -1253,18 +1299,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotChar93wellKnownOauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/_dashboard': {
-      id: '/_authenticated/_dashboard'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof routesAuthenticated_dashboardRouteImport
-      parentRoute: typeof routes_authenticatedRoute
-    }
     '/_authenticated/_organization': {
       id: '/_authenticated/_organization'
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof routesAuthenticated_organizationRouteImport
+      parentRoute: typeof routes_authenticatedRoute
+    }
+    '/_authenticated/account': {
+      id: '/_authenticated/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AuthenticatedAccountRouteImport
+      parentRoute: typeof routes_authenticatedRoute
+    }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof routesAuthenticatedSettingsRouteImport
       parentRoute: typeof routes_authenticatedRoute
     }
     '/_welcome/_guest': {
@@ -1337,13 +1390,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WebhookGithubRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/_dashboard/_padded': {
-      id: '/_authenticated/_dashboard/_padded'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedDashboardPaddedRouteImport
-      parentRoute: typeof routesAuthenticated_dashboardRoute
-    }
     '/_authenticated/_organization/_dashboard': {
       id: '/_authenticated/_organization/_dashboard'
       path: ''
@@ -1372,19 +1418,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationGithubRouteImport
       parentRoute: typeof routesAuthenticated_organizationRoute
     }
-    '/_authenticated/_organization/settings': {
-      id: '/_authenticated/_organization/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof routesAuthenticatedOrganization_settingsRouteImport
-      parentRoute: typeof routesAuthenticated_organizationRoute
-    }
     '/_authenticated/_organization/users-management': {
       id: '/_authenticated/_organization/users-management'
       path: '/users-management'
       fullPath: '/users-management'
       preLoaderRoute: typeof AuthenticatedOrganizationUsersManagementRouteImport
       parentRoute: typeof routesAuthenticated_organizationRoute
+    }
+    '/_authenticated/settings/': {
+      id: '/_authenticated/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AuthenticatedSettingsIndexRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsRoute
+    }
+    '/_authenticated/settings/organization': {
+      id: '/_authenticated/settings/organization'
+      path: '/organization'
+      fullPath: '/settings/organization'
+      preLoaderRoute: typeof routesAuthenticatedSettingsOrganizationRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsRoute
     }
     '/_welcome/_signedIn/access-required': {
       id: '/_welcome/_signedIn/access-required'
@@ -1456,13 +1509,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRouteImport
       parentRoute: typeof Char91DotChar93wellKnownOauthAuthorizationServerRoute
     }
-    '/_authenticated/_dashboard/_padded/account': {
-      id: '/_authenticated/_dashboard/_padded/account'
-      path: '/account'
-      fullPath: '/account'
-      preLoaderRoute: typeof AuthenticatedDashboardPaddedAccountRouteImport
-      parentRoute: typeof AuthenticatedDashboardPaddedRoute
-    }
     '/_authenticated/_organization/_dashboard/_appAccess': {
       id: '/_authenticated/_organization/_dashboard/_appAccess'
       path: ''
@@ -1470,19 +1516,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessRouteImport
       parentRoute: typeof routesAuthenticatedOrganization_dashboardRoute
     }
-    '/_authenticated/_organization/settings/': {
-      id: '/_authenticated/_organization/settings/'
-      path: '/'
-      fullPath: '/settings/'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsIndexRouteImport
-      parentRoute: typeof routesAuthenticatedOrganization_settingsRoute
+    '/_authenticated/settings/account/': {
+      id: '/_authenticated/settings/account/'
+      path: '/account'
+      fullPath: '/settings/account/'
+      preLoaderRoute: typeof AuthenticatedSettingsAccountIndexRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsRoute
     }
-    '/_authenticated/_organization/settings/_appAccess': {
-      id: '/_authenticated/_organization/settings/_appAccess'
+    '/_authenticated/settings/account/profile': {
+      id: '/_authenticated/settings/account/profile'
+      path: '/account/profile'
+      fullPath: '/settings/account/profile'
+      preLoaderRoute: typeof AuthenticatedSettingsAccountProfileRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsRoute
+    }
+    '/_authenticated/settings/account/security': {
+      id: '/_authenticated/settings/account/security'
+      path: '/account/security'
+      fullPath: '/settings/account/security'
+      preLoaderRoute: typeof AuthenticatedSettingsAccountSecurityRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsRoute
+    }
+    '/_authenticated/settings/organization/': {
+      id: '/_authenticated/settings/organization/'
+      path: '/'
+      fullPath: '/settings/organization/'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationIndexRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsOrganizationRoute
+    }
+    '/_authenticated/settings/organization/_appAccess': {
+      id: '/_authenticated/settings/organization/_appAccess'
       path: ''
-      fullPath: '/settings'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsAppAccessRouteImport
-      parentRoute: typeof routesAuthenticatedOrganization_settingsRoute
+      fullPath: '/settings/organization'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessRouteImport
+      parentRoute: typeof routesAuthenticatedSettingsOrganizationRoute
     }
     '/_welcome/_guest/auth/forgot-password': {
       id: '/_welcome/_guest/auth/forgot-password'
@@ -1540,33 +1607,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessRoute
     }
-    '/_authenticated/_organization/settings/_appAccess/api-keys': {
-      id: '/_authenticated/_organization/settings/_appAccess/api-keys'
+    '/_authenticated/settings/organization/_appAccess/api-keys': {
+      id: '/_authenticated/settings/organization/_appAccess/api-keys'
       path: '/api-keys'
-      fullPath: '/settings/api-keys'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsAppAccessApiKeysRouteImport
-      parentRoute: typeof AuthenticatedOrganizationSettingsAppAccessRoute
+      fullPath: '/settings/organization/api-keys'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessApiKeysRouteImport
+      parentRoute: typeof AuthenticatedSettingsOrganizationAppAccessRoute
     }
-    '/_authenticated/_organization/settings/_appAccess/general': {
-      id: '/_authenticated/_organization/settings/_appAccess/general'
+    '/_authenticated/settings/organization/_appAccess/general': {
+      id: '/_authenticated/settings/organization/_appAccess/general'
       path: '/general'
-      fullPath: '/settings/general'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsAppAccessGeneralRouteImport
-      parentRoute: typeof AuthenticatedOrganizationSettingsAppAccessRoute
+      fullPath: '/settings/organization/general'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessGeneralRouteImport
+      parentRoute: typeof AuthenticatedSettingsOrganizationAppAccessRoute
     }
-    '/_authenticated/_organization/settings/_appAccess/integrations': {
-      id: '/_authenticated/_organization/settings/_appAccess/integrations'
+    '/_authenticated/settings/organization/_appAccess/integrations': {
+      id: '/_authenticated/settings/organization/_appAccess/integrations'
       path: '/integrations'
-      fullPath: '/settings/integrations'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsAppAccessIntegrationsRouteImport
-      parentRoute: typeof AuthenticatedOrganizationSettingsAppAccessRoute
+      fullPath: '/settings/organization/integrations'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRouteImport
+      parentRoute: typeof AuthenticatedSettingsOrganizationAppAccessRoute
     }
-    '/_authenticated/_organization/settings/_appAccess/members': {
-      id: '/_authenticated/_organization/settings/_appAccess/members'
+    '/_authenticated/settings/organization/_appAccess/members': {
+      id: '/_authenticated/settings/organization/_appAccess/members'
       path: '/members'
-      fullPath: '/settings/members'
-      preLoaderRoute: typeof AuthenticatedOrganizationSettingsAppAccessMembersRouteImport
-      parentRoute: typeof AuthenticatedOrganizationSettingsAppAccessRoute
+      fullPath: '/settings/organization/members'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessMembersRouteImport
+      parentRoute: typeof AuthenticatedSettingsOrganizationAppAccessRoute
     }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
@@ -1857,36 +1924,6 @@ declare module '@tanstack/react-router' {
     }
   }
 }
-
-interface AuthenticatedDashboardPaddedRouteChildren {
-  AuthenticatedDashboardPaddedAccountRoute: typeof AuthenticatedDashboardPaddedAccountRoute
-}
-
-const AuthenticatedDashboardPaddedRouteChildren: AuthenticatedDashboardPaddedRouteChildren =
-  {
-    AuthenticatedDashboardPaddedAccountRoute:
-      AuthenticatedDashboardPaddedAccountRoute,
-  }
-
-const AuthenticatedDashboardPaddedRouteWithChildren =
-  AuthenticatedDashboardPaddedRoute._addFileChildren(
-    AuthenticatedDashboardPaddedRouteChildren,
-  )
-
-interface routesAuthenticated_dashboardRouteChildren {
-  AuthenticatedDashboardPaddedRoute: typeof AuthenticatedDashboardPaddedRouteWithChildren
-}
-
-const routesAuthenticated_dashboardRouteChildren: routesAuthenticated_dashboardRouteChildren =
-  {
-    AuthenticatedDashboardPaddedRoute:
-      AuthenticatedDashboardPaddedRouteWithChildren,
-  }
-
-const routesAuthenticated_dashboardRouteWithChildren =
-  routesAuthenticated_dashboardRoute._addFileChildren(
-    routesAuthenticated_dashboardRouteChildren,
-  )
 
 interface AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteChildren {
   AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRoute
@@ -2191,54 +2228,11 @@ const routesAuthenticatedOrganization_dashboardRouteWithChildren =
     routesAuthenticatedOrganization_dashboardRouteChildren,
   )
 
-interface AuthenticatedOrganizationSettingsAppAccessRouteChildren {
-  AuthenticatedOrganizationSettingsAppAccessApiKeysRoute: typeof AuthenticatedOrganizationSettingsAppAccessApiKeysRoute
-  AuthenticatedOrganizationSettingsAppAccessGeneralRoute: typeof AuthenticatedOrganizationSettingsAppAccessGeneralRoute
-  AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute: typeof AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute
-  AuthenticatedOrganizationSettingsAppAccessMembersRoute: typeof AuthenticatedOrganizationSettingsAppAccessMembersRoute
-}
-
-const AuthenticatedOrganizationSettingsAppAccessRouteChildren: AuthenticatedOrganizationSettingsAppAccessRouteChildren =
-  {
-    AuthenticatedOrganizationSettingsAppAccessApiKeysRoute:
-      AuthenticatedOrganizationSettingsAppAccessApiKeysRoute,
-    AuthenticatedOrganizationSettingsAppAccessGeneralRoute:
-      AuthenticatedOrganizationSettingsAppAccessGeneralRoute,
-    AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute:
-      AuthenticatedOrganizationSettingsAppAccessIntegrationsRoute,
-    AuthenticatedOrganizationSettingsAppAccessMembersRoute:
-      AuthenticatedOrganizationSettingsAppAccessMembersRoute,
-  }
-
-const AuthenticatedOrganizationSettingsAppAccessRouteWithChildren =
-  AuthenticatedOrganizationSettingsAppAccessRoute._addFileChildren(
-    AuthenticatedOrganizationSettingsAppAccessRouteChildren,
-  )
-
-interface routesAuthenticatedOrganization_settingsRouteChildren {
-  AuthenticatedOrganizationSettingsAppAccessRoute: typeof AuthenticatedOrganizationSettingsAppAccessRouteWithChildren
-  AuthenticatedOrganizationSettingsIndexRoute: typeof AuthenticatedOrganizationSettingsIndexRoute
-}
-
-const routesAuthenticatedOrganization_settingsRouteChildren: routesAuthenticatedOrganization_settingsRouteChildren =
-  {
-    AuthenticatedOrganizationSettingsAppAccessRoute:
-      AuthenticatedOrganizationSettingsAppAccessRouteWithChildren,
-    AuthenticatedOrganizationSettingsIndexRoute:
-      AuthenticatedOrganizationSettingsIndexRoute,
-  }
-
-const routesAuthenticatedOrganization_settingsRouteWithChildren =
-  routesAuthenticatedOrganization_settingsRoute._addFileChildren(
-    routesAuthenticatedOrganization_settingsRouteChildren,
-  )
-
 interface routesAuthenticated_organizationRouteChildren {
   routesAuthenticatedOrganization_dashboardRoute: typeof routesAuthenticatedOrganization_dashboardRouteWithChildren
   AuthenticatedOrganizationApiKeysRoute: typeof AuthenticatedOrganizationApiKeysRoute
   AuthenticatedOrganizationDeviceRoute: typeof AuthenticatedOrganizationDeviceRoute
   AuthenticatedOrganizationGithubRoute: typeof AuthenticatedOrganizationGithubRoute
-  routesAuthenticatedOrganization_settingsRoute: typeof routesAuthenticatedOrganization_settingsRouteWithChildren
   AuthenticatedOrganizationUsersManagementRoute: typeof AuthenticatedOrganizationUsersManagementRoute
 }
 
@@ -2250,8 +2244,6 @@ const routesAuthenticated_organizationRouteChildren: routesAuthenticated_organiz
       AuthenticatedOrganizationApiKeysRoute,
     AuthenticatedOrganizationDeviceRoute: AuthenticatedOrganizationDeviceRoute,
     AuthenticatedOrganizationGithubRoute: AuthenticatedOrganizationGithubRoute,
-    routesAuthenticatedOrganization_settingsRoute:
-      routesAuthenticatedOrganization_settingsRouteWithChildren,
     AuthenticatedOrganizationUsersManagementRoute:
       AuthenticatedOrganizationUsersManagementRoute,
   }
@@ -2261,16 +2253,86 @@ const routesAuthenticated_organizationRouteWithChildren =
     routesAuthenticated_organizationRouteChildren,
   )
 
+interface AuthenticatedSettingsOrganizationAppAccessRouteChildren {
+  AuthenticatedSettingsOrganizationAppAccessApiKeysRoute: typeof AuthenticatedSettingsOrganizationAppAccessApiKeysRoute
+  AuthenticatedSettingsOrganizationAppAccessGeneralRoute: typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
+  AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute: typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
+  AuthenticatedSettingsOrganizationAppAccessMembersRoute: typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
+}
+
+const AuthenticatedSettingsOrganizationAppAccessRouteChildren: AuthenticatedSettingsOrganizationAppAccessRouteChildren =
+  {
+    AuthenticatedSettingsOrganizationAppAccessApiKeysRoute:
+      AuthenticatedSettingsOrganizationAppAccessApiKeysRoute,
+    AuthenticatedSettingsOrganizationAppAccessGeneralRoute:
+      AuthenticatedSettingsOrganizationAppAccessGeneralRoute,
+    AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute:
+      AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute,
+    AuthenticatedSettingsOrganizationAppAccessMembersRoute:
+      AuthenticatedSettingsOrganizationAppAccessMembersRoute,
+  }
+
+const AuthenticatedSettingsOrganizationAppAccessRouteWithChildren =
+  AuthenticatedSettingsOrganizationAppAccessRoute._addFileChildren(
+    AuthenticatedSettingsOrganizationAppAccessRouteChildren,
+  )
+
+interface routesAuthenticatedSettingsOrganizationRouteChildren {
+  AuthenticatedSettingsOrganizationAppAccessRoute: typeof AuthenticatedSettingsOrganizationAppAccessRouteWithChildren
+  AuthenticatedSettingsOrganizationIndexRoute: typeof AuthenticatedSettingsOrganizationIndexRoute
+}
+
+const routesAuthenticatedSettingsOrganizationRouteChildren: routesAuthenticatedSettingsOrganizationRouteChildren =
+  {
+    AuthenticatedSettingsOrganizationAppAccessRoute:
+      AuthenticatedSettingsOrganizationAppAccessRouteWithChildren,
+    AuthenticatedSettingsOrganizationIndexRoute:
+      AuthenticatedSettingsOrganizationIndexRoute,
+  }
+
+const routesAuthenticatedSettingsOrganizationRouteWithChildren =
+  routesAuthenticatedSettingsOrganizationRoute._addFileChildren(
+    routesAuthenticatedSettingsOrganizationRouteChildren,
+  )
+
+interface routesAuthenticatedSettingsRouteChildren {
+  routesAuthenticatedSettingsOrganizationRoute: typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
+  AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
+  AuthenticatedSettingsAccountProfileRoute: typeof AuthenticatedSettingsAccountProfileRoute
+  AuthenticatedSettingsAccountSecurityRoute: typeof AuthenticatedSettingsAccountSecurityRoute
+  AuthenticatedSettingsAccountIndexRoute: typeof AuthenticatedSettingsAccountIndexRoute
+}
+
+const routesAuthenticatedSettingsRouteChildren: routesAuthenticatedSettingsRouteChildren =
+  {
+    routesAuthenticatedSettingsOrganizationRoute:
+      routesAuthenticatedSettingsOrganizationRouteWithChildren,
+    AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
+    AuthenticatedSettingsAccountProfileRoute:
+      AuthenticatedSettingsAccountProfileRoute,
+    AuthenticatedSettingsAccountSecurityRoute:
+      AuthenticatedSettingsAccountSecurityRoute,
+    AuthenticatedSettingsAccountIndexRoute:
+      AuthenticatedSettingsAccountIndexRoute,
+  }
+
+const routesAuthenticatedSettingsRouteWithChildren =
+  routesAuthenticatedSettingsRoute._addFileChildren(
+    routesAuthenticatedSettingsRouteChildren,
+  )
+
 interface routes_authenticatedRouteChildren {
-  routesAuthenticated_dashboardRoute: typeof routesAuthenticated_dashboardRouteWithChildren
   routesAuthenticated_organizationRoute: typeof routesAuthenticated_organizationRouteWithChildren
+  AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
+  routesAuthenticatedSettingsRoute: typeof routesAuthenticatedSettingsRouteWithChildren
 }
 
 const routes_authenticatedRouteChildren: routes_authenticatedRouteChildren = {
-  routesAuthenticated_dashboardRoute:
-    routesAuthenticated_dashboardRouteWithChildren,
   routesAuthenticated_organizationRoute:
     routesAuthenticated_organizationRouteWithChildren,
+  AuthenticatedAccountRoute: AuthenticatedAccountRoute,
+  routesAuthenticatedSettingsRoute:
+    routesAuthenticatedSettingsRouteWithChildren,
 }
 
 const routes_authenticatedRouteWithChildren =
