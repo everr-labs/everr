@@ -39,7 +39,6 @@ import (
 
 const (
 	scopeName = "github.com/everr-labs/everr/sdk/go/profiler"
-	version   = "0.1.0"
 
 	defaultInterval = 15 * time.Second
 	profilesPath    = "/v1development/profiles"
