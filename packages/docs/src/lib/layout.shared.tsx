@@ -2,7 +2,7 @@ import { cn } from "@everr/ui/lib/utils";
 import type { DocsLayoutProps } from "fumadocs-ui/layouts/notebook";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import type { ComponentProps, CSSProperties } from "react";
-import { DocsHeader } from "@/components/docs/section-tabs";
+import { DocsHeader, SectionMenu } from "@/components/docs/section-tabs";
 import { sectionAccent } from "@/components/docs/sections";
 import { sidebarComponents } from "@/components/docs/sidebar";
 import { SiteHeader } from "@/components/site-header";
@@ -53,6 +53,7 @@ export function docsOptions(url = "/docs"): DocsLayoutOptions {
     sidebar: {
       collapsible: false,
       components: sidebarComponents,
+      banner: SectionMenu,
     },
     containerProps: {
       style: containerStyle,

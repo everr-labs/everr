@@ -9,7 +9,6 @@ import {
 } from "fumadocs-ui/layouts/shared";
 import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { useNotebookLayout } from "fumadocs-ui/layouts/notebook";
-import { PanelLeft } from "lucide-react";
 import { sectionAccent } from "./sections";
 import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { useGlide } from "@/components/ui/use-glide";
@@ -84,34 +83,77 @@ function SectionTabs({ tabs, className }: { tabs: LayoutTab[]; className?: strin
 // Replaces the Notebook layout's own header with the docs bar: the site logo, the docs sections in
 // place of the site links, and the site actions. It spans the full width (the layout gives its
 // header only the centered columns) and lives inside the layout, so it stays mounted from page to
-// page and can reach the page tree and the sidebar
+// page and can reach the page tree and the sidebar. Small screens have no room for the sections:
+// the menu button opens the sidebar, which lists them first (SectionMenu)
 export function DocsHeader(props: ComponentProps<"header">) {
   const { slots } = useNotebookLayout();
-  // The layout gets no tabs, so it draws no section switcher of its own in the sidebar
-  const { full } = useTreeContext();
-  const tabs = useMemo(() => getLayoutTabs(full, sectionTabsOptions), [full]);
+  const tabs = useSectionTabs();
   const pathname = usePathname();
   return (
     <header
       id="nd-nav"
       {...props}
-      className="sticky top-0 z-40 flex flex-wrap items-stretch gap-x-2 bg-background px-4 [grid-area:header] max-md:border-b md:h-14 md:flex-nowrap md:bg-sidebar"
+      className="sticky top-0 z-40 flex h-14 items-stretch gap-2 bg-background px-4 [grid-area:header] max-md:border-b md:bg-sidebar"
     >
-      <slots.sidebar.trigger className="-ml-1 inline-flex h-14 items-center px-1 text-fd-muted-foreground md:hidden">
-        <PanelLeft className="size-4" />
-        <span className="sr-only">Open sidebar</span>
-      </slots.sidebar.trigger>
-      <div className="mr-3 flex h-14 items-center">
+      <div className="mr-3 flex items-center">
         <SiteLogo />
       </div>
-      {/* Small screens have no room beside the logo: the sections take a row of their own */}
-      <SectionTabs
-        tabs={tabs}
-        className="max-md:order-last max-md:-mx-4 max-md:h-11 max-md:basis-[calc(100%+2rem)] max-md:border-t max-md:px-2"
-      />
-      <div className="ml-auto flex h-14 shrink-0 items-center">
+      <SectionTabs tabs={tabs} className="max-md:hidden" />
+      <div className="ml-auto flex shrink-0 items-center">
         <Actions pathname={pathname} menu={false} />
+        {/* The site menu's two-line glyph; the open sidebar has its own close button */}
+        <slots.sidebar.trigger
+          aria-label="Open menu"
+          className="-mr-1.5 ml-1 grid size-9 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-primary md:hidden"
+        >
+          <span className="relative block h-3 w-5" aria-hidden="true">
+            <span className="absolute inset-x-0 top-0 h-0.5 rounded-full bg-foreground" />
+            <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground" />
+          </span>
+        </slots.sidebar.trigger>
       </div>
     </header>
   );
+}
+
+// The sections, for the sidebar on small screens where the docs bar has no room for its tabs.
+// Fumadocs draws it at the top of both sidebars and passes the drawer's close button as children;
+// the desktop sidebar sits beside the tabs, so it hides there
+export function SectionMenu({ children, className, ...props }: ComponentProps<"div">) {
+  const tabs = useSectionTabs();
+  const pathname = usePathname();
+  return (
+    <div {...props} className={cn("flex flex-col gap-3 p-4 pb-2 md:hidden", className)}>
+      {children}
+      <nav aria-label="Docs sections" className="grid grid-cols-2 gap-1.5 border-b pb-4">
+        {tabs.map((tab) => {
+          const active = isLayoutTabActive(tab, pathname);
+          return (
+            <Link
+              key={tab.url}
+              href={tab.url}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                sectionAccent(tab.url),
+                "flex items-center gap-2 rounded-md border px-2.5 py-2 text-sm font-medium transition-colors [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-(--nav-accent)",
+                active
+                  ? "border-(--nav-accent)/40 bg-(--nav-accent)/10 text-white"
+                  : "text-fd-muted-foreground hover:text-fd-foreground",
+              )}
+            >
+              {tab.icon}
+              {tab.title}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+
+// The layout gets no tabs, so it draws no section switcher of its own: the docs bar and the
+// small-screen menu draw these
+function useSectionTabs() {
+  const { full } = useTreeContext();
+  return useMemo(() => getLayoutTabs(full, sectionTabsOptions), [full]);
 }

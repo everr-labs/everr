@@ -1,10 +1,10 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "@everr/ui/lib/utils";
-import { SiDiscord } from "@icons-pack/react-simple-icons";
+import { SiDiscord, SiGithub } from "@icons-pack/react-simple-icons";
 import { Link, useLocation } from "@tanstack/react-router";
 import FumaLink from "fumadocs-core/link";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
-import { ArrowUpRight, Globe, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useGlide } from "@/components/ui/use-glide";
@@ -275,10 +275,18 @@ function SearchButton() {
 
 function MobileMenu({ pathname }: { pathname: string }) {
   const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  // A full modal would also lock the page, but it makes the header inert, and the trigger there
+  // is the menu's close button. So the menu only traps focus and holds the page still itself
+  const setMenu = (next: boolean) => {
+    setOpen(next);
+    document.documentElement.style.overflow = next ? "hidden" : "";
+  };
+  const close = () => setMenu(false);
+  // Leaving for the docs or going back while it is open drops the header, so let the page go
+  useEffect(() => () => void (document.documentElement.style.overflow = ""), []);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen} modal="trap-focus">
+    <Dialog.Root open={open} onOpenChange={setMenu} modal="trap-focus">
       <Dialog.Trigger
         aria-label={open ? m.nav_menu_close() : m.nav_menu_open()}
         className={cn(
@@ -329,9 +337,9 @@ function MobileMenu({ pathname }: { pathname: string }) {
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 text-base"
+              className="inline-flex items-center gap-2 text-base"
             >
-              GitHub <ArrowUpRight className="size-4" aria-hidden="true" />
+              <SiGithub className="size-4" aria-hidden="true" /> GitHub
             </a>
             <a
               href={DISCORD_URL}
@@ -342,10 +350,7 @@ function MobileMenu({ pathname }: { pathname: string }) {
               <SiDiscord className="size-4" aria-hidden="true" /> Discord
             </a>
           </div>
-          <div className="mt-6 flex items-center gap-3 border-t border-border pt-6 text-base">
-            <Globe className="size-4 shrink-0 text-foreground/55" aria-hidden="true" />
-            <LanguageList />
-          </div>
+          <LanguageList className="mt-6 border-t border-border pt-6 text-base" />
           <a
             href={SIGN_UP_URL}
             className="mt-auto inline-flex h-13 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground"

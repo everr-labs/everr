@@ -73,20 +73,23 @@ export function LanguageList({ className }: { className?: string }) {
   const current = getLocale();
 
   return (
-    <ul aria-label={m.language_label()} className={cn("flex flex-wrap gap-x-5 gap-y-2", className)}>
-      {locales.map((locale) => (
-        <li key={locale}>
-          <a
-            href={localizeHref(pathname, { locale })}
-            hrefLang={locale}
-            lang={locale}
-            aria-current={locale === current ? "true" : undefined}
-            className="text-foreground/55 aria-[current=true]:text-foreground"
-          >
-            {NAMES[locale]}
-          </a>
-        </li>
-      ))}
-    </ul>
+    <div className={cn("flex items-center gap-3", className)}>
+      <Globe className="size-4 shrink-0 text-foreground/55" aria-hidden="true" />
+      <ul aria-label={m.language_label()} className="flex flex-wrap gap-x-5 gap-y-2">
+        {locales.map((locale) => (
+          <li key={locale}>
+            <a
+              href={localizeHref(pathname, { locale })}
+              hrefLang={locale}
+              lang={locale}
+              aria-current={locale === current ? "true" : undefined}
+              className="text-foreground/55 aria-[current=true]:text-foreground"
+            >
+              {NAMES[locale]}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

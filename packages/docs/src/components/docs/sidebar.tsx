@@ -62,7 +62,7 @@ export function ShellPanel({ children }: { children: ReactNode }) {
       data-page-panel=""
       onClickCapture={smoothAnchorJump}
       style={{ gridTemplate: panelTemplate }}
-      className="grid min-h-0 overflow-y-auto overscroll-y-contain bg-background [contain:paint] [grid-area:panel] [--fd-docs-height:calc(100dvh-6.25rem)] [--fd-docs-row-2:0px] [--fd-docs-row-3:var(--fd-toc-popover-height)] md:mr-2 md:mb-2 md:rounded-xl md:border md:[--fd-docs-height:calc(100dvh-4rem)]"
+      className="grid min-h-0 overflow-y-auto overscroll-y-contain bg-background [contain:paint] [grid-area:panel] [--fd-docs-height:calc(100dvh-3.5rem)] [--fd-docs-row-2:0px] [--fd-docs-row-3:var(--fd-toc-popover-height)] md:mr-2 md:mb-2 md:rounded-xl md:border md:[--fd-docs-height:calc(100dvh-4rem)]"
     >
       {children}
     </div>
