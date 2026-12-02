@@ -1,3 +1,4 @@
+import { layouts } from "@composition/layouts";
 import { settings } from "@composition/settings";
 import { AppShell } from "@everr/telemetry-explorer/shell";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@everr/ui/components/empty";
@@ -65,7 +66,8 @@ function OrganizationSettingsLayout() {
 
   return (
     <AppShell
-      sidebarTitle={organization.name}
+      sidebarNavLabel="Organization settings"
+      sidebarFooter={<layouts.UserMenu />}
       nav={[
         {
           accent: "[--nav-accent:var(--ctp-lavender)]",

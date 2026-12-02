@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useLocation: () => mocks.pathname,
+  useMatch: () => undefined,
   useRouteContext: () => ({ githubEnabled: mocks.githubEnabled }),
   Link: forwardRef<HTMLAnchorElement, { children?: ReactNode; className?: string; to: string }>(
     function MockLink({ children, className, to, ...props }, ref) {
