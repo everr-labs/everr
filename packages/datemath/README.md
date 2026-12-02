@@ -1,6 +1,6 @@
 # @everr/datemath
 
-Elasticsearch-compatible date math expression parser and evaluator.
+Elasticsearch-compatible datemath expression parser and evaluator.
 
 ## Installation
 
@@ -24,7 +24,7 @@ if (isValid("now-7d/d")) {
 
 ## Expression syntax
 
-A date math expression consists of an **anchor** followed by zero or more **operators**.
+A datemath expression consists of an **anchor** followed by zero or more **operators**.
 
 ### Anchor
 
@@ -61,7 +61,7 @@ The `/` operator truncates to the start of the period by default. Pass `roundUp:
 
 ### `resolve(expression, options?)`
 
-Parse and evaluate a date math expression in one call. Shorthand for `evaluate(parse(expression), options)`.
+Parse and evaluate a datemath expression in one call. Shorthand for `evaluate(parse(expression), options)`.
 
 ### `parse(expression)`
 

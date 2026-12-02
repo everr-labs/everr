@@ -1,0 +1,9 @@
+{
+  "title": "Resources as code",
+  "icon": "FileCode",
+  "defaultOpen": true,
+  "pages": [
+    "observability-as-code",
+    "publishing-resources"
+  ]
+}

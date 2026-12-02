@@ -20,7 +20,7 @@ import { SEVERITY_DOT, TIER_LABEL } from "./alert-status";
 import { ChannelMark, channelDetail } from "./channel-mark";
 import { LoadingRows, ROW_HOVER, ROW_TARGET } from "./list-row";
 
-const DOCS_HREF = "https://everr.dev/docs/guides/set-up-notifications";
+const DOCS_HREF = "https://everr.dev/docs/alerts/set-up-alert-notifications";
 
 /**
  * Narrow, the row is the channel with its facts wrapped on a line beneath;

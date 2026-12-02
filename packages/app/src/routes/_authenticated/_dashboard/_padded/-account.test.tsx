@@ -332,7 +332,7 @@ describe("/account route", () => {
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "Connect an AI client" })).toHaveAttribute(
       "href",
-      "https://everr.dev/docs/reference/mcp",
+      "https://everr.dev/docs/coding-agents/mcp-server",
     );
   });
 });

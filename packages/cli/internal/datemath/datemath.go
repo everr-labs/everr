@@ -16,7 +16,7 @@ import (
 // Accepted:
 //  1. RFC 3339 with a zone, milliseconds kept, converted to UTC.
 //  2. Epoch time as digits only: 13 digits are milliseconds, 10 are seconds.
-//  3. Date math: `now`, `now-1h`, `now-7d/d`, `2024-01-01||+1M`.
+//  3. Datemath: `now`, `now-1h`, `now-7d/d`, `2024-01-01||+1M`.
 //
 // Refused: a civil date-time with no zone (what `everr cloud query` prints
 // for a DateTime64). The server would read it in its own zone and shift the
@@ -51,12 +51,12 @@ func ResolveInstant(raw string, now time.Time) (time.Time, error) {
 
 	resolved, err := Resolve(raw, now)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w; expected RFC 3339 with a zone (2026-11-14T10:21:41.730Z), epoch milliseconds or seconds, or date math (now-6h)", err)
+		return time.Time{}, fmt.Errorf("%w; expected RFC 3339 with a zone (2026-11-14T10:21:41.730Z), epoch milliseconds or seconds, or datemath (now-6h)", err)
 	}
 	return resolved.UTC(), nil
 }
 
-// Resolve evaluates a date math expression: `now` or an ISO-8601 date (before
+// Resolve evaluates a datemath expression: `now` or an ISO-8601 date (before
 // `||` when math follows), then operators `+`, `-`, and `/` (round down)
 // with an optional amount and a unit (s, m, h, d, w, M, y). The anchor keeps
 // its milliseconds. A result outside years 1900 to 2299 (what the server stores) is an error.

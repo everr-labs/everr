@@ -9,11 +9,11 @@ import { parse } from "./parse.js";
 import type { DateMathOptions } from "./types.js";
 
 /**
- * Parse and evaluate a date math expression in a single call.
+ * Parse and evaluate a datemath expression in a single call.
  *
  * This is a convenience wrapper around {@link parse} + {@link evaluate}.
  *
- * @param expression - The date math expression (e.g. `"now-1d/d"`).
+ * @param expression - The datemath expression (e.g. `"now-1d/d"`).
  * @param options - Optional evaluation settings.
  * @returns The resolved `Date`.
  * @throws {DateMathError} If the expression is invalid.
@@ -29,7 +29,7 @@ export function resolve(expression: string, options?: DateMathOptions): Date {
 }
 
 /**
- * Check whether a date math expression string is syntactically valid.
+ * Check whether a datemath expression string is syntactically valid.
  *
  * @param expression - The expression to validate.
  * @returns `true` if the expression can be parsed without errors, `false` otherwise.

@@ -1,23 +1,118 @@
 ---
-title: What Everr is
-description: Observability made simple
+title: Introduction
+heading: Observability made simple
+description: Everr is an observability platform built on OpenTelemetry. Instrument your app, see what it does at runtime, and get alerted when it matters, from your laptop to production.
+layout: home
+icon: House
 ---
 
-Most observability tools are complex, built for organizations that can afford dedicated telemetry engineers and the time to wire everything up.
+import { Bot, Code, FileCode, Laptop, Siren, Unplug, Workflow } from "lucide-react";
 
-At Everr, our mission is to make observability a baseline for software at every level and deliver value from day one. Explore how your software works at runtime and gain insights into your system—without spending days on setup or building a team to manage it.
+Most observability tools are built for organizations that can afford dedicated telemetry engineers and weeks of setup. Everyone else ships blind until something breaks.
 
-We’re pursuing our vision of an opinionated yet versatile observability platform that guides you from your first steps in instrumentation through issue investigations, connecting metrics, signals, and logs.
+We believe observability should be a first-class citizen in every project, from the first commit. At Everr, our mission is to make it a baseline for software at every level and deliver value from day one: no days of setup, no team to run it.
+
+## How it works
+
+<Steps>
+<Step>
+
+### Instrument
+
+Your coding agent adds OpenTelemetry to your app with the Everr skills and checks the data against a local collector before you push. Or wire it up by hand: Everr speaks OTLP.
+
+</Step>
+<Step>
+
+### Explore
+
+Traces, logs, and metrics land in one place, linked by trace. Query them in SQL from the CLI or the browser, locally while you develop and in Everr Cloud or your own installation in production.
+
+</Step>
+<Step>
+
+### Act
+
+Dashboards, alerts, and runbooks are files in your repo, reviewed in a pull request and published with `everr apply`. Alerts reach Slack, Discord, Telegram, or any webhook, with the runbook attached.
+
+</Step>
+</Steps>
 
 ## Our pillars
 
-- **Open**: We love open standards and avoid vendor lock-in. We push [OpenTelemetry](/docs/concepts/whats-opentelemetry) to its limits, releasing additional open-source features when needed.
-- **AI-native era**: our skills are specialized capabilities that help AI agents handle observability tasks, such as instrumenting code, querying metrics, and investigating bugs.
-- **Local telemetry**: Everr can run a local collector and browser UI, allowing you and your coding assistant to validate ongoing development using telemetry before pushing to production.
-- **Configured as code.** Dashboards, alerts, and runbooks are files in your repo, queried in SQL. See [Observability as code](/docs/concepts/observability-as-code).
+<Cards>
+  <Card icon={<Unplug />} title="Open" href="/docs/whats-opentelemetry">
+    We love open standards and avoid vendor lock-in. We push OpenTelemetry to its limits, releasing
+    additional open-source features when needed.
+  </Card>
+  <Card icon={<Bot />} title="AI-native" href="/docs/coding-agents/skills">
+    Skills are specialized capabilities that help AI agents handle observability tasks, such as
+    instrumenting code, querying metrics, and investigating bugs.
+  </Card>
+  <Card icon={<Laptop />} title="Local telemetry" href="/docs/quick-start/instrument-your-app">
+    Everr can run a local collector and browser UI, so you and your coding assistant can validate
+    ongoing development with telemetry before pushing to production.
+  </Card>
+  <Card
+    icon={<Code />}
+    title="Configured as code"
+    href="/docs/resources-as-code/observability-as-code"
+  >
+    Dashboards, alerts, and runbooks are files in your repo, queried in SQL.
+  </Card>
+</Cards>
 
-## Get started
+## Browse the docs
 
-We strongly believe observability should be a first-class citizen in every project. It can be, with the best observability platform everr.
+<SectionPanels />
 
-Follow [Install Everr](/docs/learn/install) and go from your first trace to your first alert.
+## Features
+
+<FeatureGrid>
+  <FeatureCard
+    icon={<FileCode />}
+    title="Resources as code"
+    description="Dashboards, alerts, and runbooks are files in your repo. Review them in a pull request, preview them, and publish with everr apply."
+    links={[
+      { label: "Observability as code", href: "/docs/resources-as-code/observability-as-code" },
+      { label: "Publishing resources", href: "/docs/resources-as-code/publishing-resources" },
+      { label: "Build your first dashboard", href: "/docs/quick-start/build-your-first-dashboard" },
+    ]}
+  />
+  <FeatureCard
+    icon={<Siren />}
+    title="Alerts"
+    description="SQL rules evaluated on a loop. Each breaching row becomes an instance, delivered to your channels and linked to a runbook."
+    links={[
+      { label: "How alerts work", href: "/docs/alerts/how-alerts-work" },
+      { label: "Writing good alerts", href: "/docs/alerts/writing-good-alerts" },
+      { label: "Set up notifications", href: "/docs/alerts/set-up-alert-notifications" },
+      { label: "Link alerts to runbooks", href: "/docs/alerts/link-alerts-to-runbooks" },
+    ]}
+  />
+  <FeatureCard
+    icon={<Workflow />}
+    title="CI insights"
+    badge="Everr Cloud"
+    description="GitHub Actions runs, failures, runner metrics, and an estimate of what each job costs."
+    links={[
+      { label: "Connect GitHub Actions", href: "/docs/integrations/github-actions" },
+      { label: "Debug your CI", href: "/docs/ci-insights/debug-your-ci" },
+      { label: "Resource monitoring", href: "/docs/ci-insights/resource-monitoring" },
+      { label: "Cost analysis", href: "/docs/ci-insights/cost-analysis" },
+    ]}
+  />
+  <FeatureCard
+    icon={<Bot />}
+    title="Coding agents"
+    description="Skills teach your agent to instrument code and investigate with telemetry. The MCP server lets it query your data."
+    links={[
+      { label: "Skills", href: "/docs/coding-agents/skills" },
+      { label: "MCP server", href: "/docs/coding-agents/mcp-server" },
+    ]}
+  />
+</FeatureGrid>
+
+## Integrations
+
+<IntegrationGrid />

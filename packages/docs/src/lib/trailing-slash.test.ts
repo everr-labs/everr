@@ -23,6 +23,6 @@ describe("trailing slash redirect", () => {
   it("leaves the home page and paths without a trailing slash alone", () => {
     expect(redirectFor("/")).toBeUndefined();
     expect(redirectFor("/pricing")).toBeUndefined();
-    expect(redirectFor("/docs/learn/install?q=a/")).toBeUndefined();
+    expect(redirectFor("/docs/quick-start/installation?q=a/")).toBeUndefined();
   });
 });

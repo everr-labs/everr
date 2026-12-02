@@ -158,3 +158,46 @@
     transition-duration: 0.01ms;
   }
 }
+
+/* The docs sidebar follows the app's: page icons wear the section's --nav-accent, and the
+   current page is tinted with it. The id outranks the fumadocs utility classes. */
+#nd-sidebar a svg {
+  color: color-mix(in oklab, var(--nav-accent) 75%, transparent);
+  transition: color 200ms ease;
+}
+#nd-sidebar a:hover svg,
+#nd-sidebar a[data-active="true"] svg {
+  color: var(--nav-accent);
+}
+#nd-sidebar a[data-active="true"] {
+  background-color: color-mix(in oklab, var(--nav-accent) 12%, transparent);
+  color: white;
+}
+#nd-sidebar a[data-active="true"]:hover {
+  background-color: color-mix(in oklab, var(--nav-accent) 16%, transparent);
+}
+
+/* The page panel (ShellPanel) wraps the docs page, and fumadocs' `layout:` variant only reaches
+   the layout's direct children, so the page's table of contents can no longer size its column
+   and the bar that replaces it on small screens. The panel sets both, when the page has one. */
+[data-page-panel] {
+  --fd-toc-width: 0px;
+  --fd-toc-popover-height: 0px;
+}
+@media (width >= 80rem) {
+  [data-page-panel]:has(> #nd-toc) {
+    --fd-toc-width: 268px;
+  }
+}
+@media (width < 80rem) {
+  [data-page-panel]:has(> #nd-toc) {
+    --fd-toc-popover-height: 2.5rem;
+  }
+}
+
+/* Set by the panel for a jump to a heading on the same page (ShellPanel) */
+@media (prefers-reduced-motion: no-preference) {
+  [data-page-panel][data-smooth] {
+    scroll-behavior: smooth;
+  }
+}

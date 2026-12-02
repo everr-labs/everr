@@ -1,12 +1,23 @@
 import browserCollections from "fumadocs-mdx:collections/browser";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { flattenTree } from "fumadocs-core/page-tree";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
-import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
-import defaultMdxComponents from "fumadocs-ui/mdx";
+import { DocsLayout } from "fumadocs-ui/layouts/notebook";
+import {
+  DocsBody,
+  DocsDescription,
+  DocsPage,
+  DocsTitle,
+  MarkdownCopyButton,
+} from "fumadocs-ui/layouts/notebook/page";
 import { Suspense } from "react";
 import { z } from "zod";
+import { HomeTreeContext } from "@/components/docs/home";
+import { getDocsMdxComponents } from "@/components/docs/mdx";
+import { PageMeta } from "@/components/docs/page-meta";
+import { ShellPanel } from "@/components/docs/sidebar";
+import { type TutorialStep, TutorialSteps } from "@/components/docs/tutorial-steps";
 import { docsOptions } from "@/lib/layout.shared";
 import { seoHead } from "@/lib/page-head";
 import { source } from "@/lib/source";
@@ -37,34 +48,103 @@ const serverLoader = createServerFn({
     const page = source.getPage(slugs);
     if (!page) throw notFound();
 
+    const tree = source.getPageTree();
     return {
       path: page.path,
       url: page.url,
       isIndex: page.slugs.length === 0,
       title: page.data.title,
       description: page.data.description,
-      pageTree: await source.serializePageTree(source.getPageTree()),
+      tutorial: page.data.layout === "tutorial" ? tutorialSteps(tree) : undefined,
+      pageTree: await source.serializePageTree(tree),
     };
   });
 
+// The tutorial is every page marked `layout: tutorial`, in sidebar order
+function tutorialSteps(tree: ReturnType<typeof source.getPageTree>): TutorialStep[] {
+  const byUrl = new Map(source.getPages().map((page) => [page.url, page]));
+  return flattenTree(tree.children).flatMap((item) => {
+    const page = byUrl.get(item.url);
+    return page?.data.layout === "tutorial" ? [{ url: page.url, title: page.data.title }] : [];
+  });
+}
+
+function tutorialItem(step: TutorialStep | undefined) {
+  return step && { name: step.title, url: step.url };
+}
+
+type PageProps = { url: string; tutorial?: TutorialStep[] };
+
 const clientLoader = browserCollections.docs.createClientLoader({
-  component(
-    { toc, frontmatter, default: MDX },
-    // you can define props for the component
-    props: {
-      className?: string;
-    },
-  ) {
+  component({ toc, frontmatter, default: MDX }, { url, tutorial }: PageProps) {
+    const components = getDocsMdxComponents();
+    const { layout } = frontmatter;
+
+    // The docs home reads like any page: title, lead, body and table of contents
+    if (layout === "home") {
+      return (
+        <DocsPage toc={toc} footer={{ enabled: false }}>
+          <DocsTitle>{frontmatter.heading ?? frontmatter.title}</DocsTitle>
+          <DocsDescription className="mb-0 border-b pb-6">
+            {frontmatter.description}
+          </DocsDescription>
+          <DocsBody>
+            <MDX components={components} />
+          </DocsBody>
+        </DocsPage>
+      );
+    }
+
+    if (layout === "hub") {
+      return (
+        <DocsPage full toc={[]} footer={{ enabled: false }}>
+          <header className="flex flex-col gap-3 border-b pb-8">
+            <DocsTitle className="text-4xl tracking-tight">{frontmatter.title}</DocsTitle>
+            <DocsDescription className="mb-0 max-w-2xl text-lg">
+              {frontmatter.description}
+            </DocsDescription>
+          </header>
+          <DocsBody>
+            <MDX components={components} />
+          </DocsBody>
+        </DocsPage>
+      );
+    }
+
+    const step = tutorial?.findIndex((s) => s.url === url) ?? -1;
+    const steps = tutorial && step >= 0 && <TutorialSteps steps={tutorial} current={step} />;
+    // The tutorial's parts lead to each other, not on into the rest of the docs
+    const footer =
+      tutorial && step >= 0
+        ? {
+            items: {
+              previous: tutorialItem(tutorial[step - 1]),
+              next: tutorialItem(tutorial[step + 1]),
+            },
+          }
+        : {};
     return (
-      <DocsPage toc={toc} {...props}>
+      <DocsPage
+        toc={toc}
+        tableOfContent={{ style: layout === "reference" ? "clerk" : "normal", header: steps }}
+        tableOfContentPopover={{ header: steps }}
+        footer={footer}
+        // The parts above the table of contents already name the quick start
+        breadcrumb={{ enabled: step < 0 }}
+      >
+        {layout === "reference" && (
+          <p className="text-xs font-medium tracking-wide text-(--nav-accent) uppercase">
+            Reference
+          </p>
+        )}
         <DocsTitle>{frontmatter.title}</DocsTitle>
-        <DocsDescription>{frontmatter.description}</DocsDescription>
+        <DocsDescription className="mb-0">{frontmatter.description}</DocsDescription>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-6">
+          <PageMeta availability={frontmatter.availability} signals={frontmatter.signals} />
+          <MarkdownCopyButton markdownUrl={`${url}.md`} />
+        </div>
         <DocsBody>
-          <MDX
-            components={{
-              ...defaultMdxComponents,
-            }}
-          />
+          <MDX components={components} />
         </DocsBody>
       </DocsPage>
     );
@@ -73,14 +153,16 @@ const clientLoader = browserCollections.docs.createClientLoader({
 
 function Page() {
   const data = useFumadocsLoader(Route.useLoaderData());
+  const content = clientLoader.useContent(data.path, { url: data.url, tutorial: data.tutorial });
 
   return (
-    <DocsLayout {...docsOptions()} tree={data.pageTree}>
-      <Suspense>
-        {clientLoader.useContent(data.path, {
-          className: "",
-        })}
-      </Suspense>
+    <DocsLayout {...docsOptions(data.url)} tree={data.pageTree}>
+      {/* Keyed by page, so a new page starts at the top of the panel's own scroll */}
+      <ShellPanel key={data.path}>
+        <HomeTreeContext value={data.pageTree}>
+          <Suspense>{content}</Suspense>
+        </HomeTreeContext>
+      </ShellPanel>
     </DocsLayout>
   );
 }

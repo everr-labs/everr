@@ -6,7 +6,7 @@ Use this rule when a question needs the page a user saw at a moment: which eleme
 everr cloud recording show --stream ID --at T [--html]
 ```
 
-`T` is RFC 3339 with a zone (`2026-11-14T10:21:41.730Z`), epoch milliseconds, or date math (`now-6h`). Query output prints `Timestamp` without a zone, and the CLI refuses a time without one: select `toUnixTimestamp64Milli(Timestamp) AS at_ms` and pass that number.
+`T` is RFC 3339 with a zone (`2026-11-14T10:21:41.730Z`), epoch milliseconds, or datemath (`now-6h`). Query output prints `Timestamp` without a zone, and the CLI refuses a time without one: select `toUnixTimestamp64Milli(Timestamp) AS at_ms` and pass that number.
 
 ## What A Recording Holds
 

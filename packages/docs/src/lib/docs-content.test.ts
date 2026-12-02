@@ -6,35 +6,6 @@ import { describe, expect, it } from "vite-plus/test";
 const docsRoot = join(dirname(fileURLToPath(import.meta.url)), "../../content/docs");
 
 describe("docs content", () => {
-  it("removes app, features, and the reference index while keeping reference subpages", () => {
-    const meta = JSON.parse(readFileSync(join(docsRoot, "meta.json"), "utf8")) as {
-      pages: string[];
-    };
-    const index = readFileSync(join(docsRoot, "index.mdx"), "utf8");
-    const referenceMeta = JSON.parse(
-      readFileSync(join(docsRoot, "reference/meta.json"), "utf8"),
-    ) as { pages: string[] };
-
-    expect(meta.pages).not.toContain("app");
-    expect(meta.pages).not.toContain("features");
-    expect(meta.pages).toContain("reference");
-
-    expect(index).not.toContain("/docs/app");
-    expect(index).not.toContain("/docs/features");
-    expect(index).not.toMatch(/href="\/docs\/reference"/);
-
-    expect(existsSync(join(docsRoot, "app"))).toBe(false);
-    expect(existsSync(join(docsRoot, "features"))).toBe(false);
-    expect(existsSync(join(docsRoot, "reference/index.mdx"))).toBe(false);
-    expect(existsSync(join(docsRoot, "reference/cli.mdx"))).toBe(true);
-    expect(existsSync(join(docsRoot, "reference/skills.mdx"))).toBe(true);
-    expect(existsSync(join(docsRoot, "reference/datemath.mdx"))).toBe(true);
-    expect(existsSync(join(docsRoot, "reference/retention.mdx"))).toBe(true);
-    expect(referenceMeta.pages).toEqual(
-      expect.arrayContaining(["cli", "skills", "datemath", "retention"]),
-    );
-  });
-
   // The listing and the tree drift apart in both directions: a page renamed or
   // moved leaves a dangling entry (a sidebar link to nothing), and a page added
   // without a listing entry is unreachable from the sidebar. Neither shows up in
@@ -71,8 +42,10 @@ describe("docs content", () => {
 
       // Separators ("---Title---") and external links are listing-only. `index`
       // is the section's own landing page: listing it is optional, so it is not
-      // evidence either way.
-      const listed = pages.filter((p) => !p.startsWith("---") && !p.includes("/") && p !== "index");
+      // evidence either way. "...folder" lists a subfolder's pages in place.
+      const listed = pages
+        .filter((p) => !p.startsWith("---") && !p.includes("/") && p !== "index")
+        .map((p) => p.replace(/^\.\.\./, ""));
 
       expect(
         listed.filter((p) => !onDisk.includes(p)),

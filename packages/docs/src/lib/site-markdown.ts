@@ -78,12 +78,12 @@ Ask the user before publishing resources with \`everr apply\` or deleting them.
 ## Developer resources
 
 - [CLI reference](/docs/reference/cli.md): every Everr CLI command and flag
-- [MCP server](/docs/reference/mcp.md): endpoint, transport, auth, and client setup
-- [Skills](/docs/reference/skills.md): bundled agent skills and how to install them
-- [Production telemetry](/docs/guides/production-telemetry.md): send OTLP traces, logs, and metrics to Everr
-- [Browser telemetry](/docs/guides/browser-telemetry.md): the \`@everr/otel-web\` SDK and public ingest keys
+- [MCP server](/docs/coding-agents/mcp-server.md): endpoint, transport, auth, and client setup
+- [Skills](/docs/coding-agents/skills.md): bundled agent skills and how to install them
+- [Production telemetry](/docs/integrations/production-telemetry.md): send OTLP traces, logs, and metrics to Everr
+- [Browser telemetry](/docs/integrations/browser-telemetry.md): the \`@everr/otel-web\` SDK and public ingest keys
 - [Dashboard spec](/docs/reference/dashboard-spec.md): the dashboard file format
-- [AlertRule spec](/docs/reference/alert-spec.md): the alert rule file format
+- [AlertRule spec](/docs/reference/alert-rule-spec.md): the alert rule file format
 - [Runbook spec](/docs/reference/runbook-spec.md): the runbook file format
 - [Homebrew tap](${HOMEBREW_TAP_URL}): \`brew install everr-labs/tap/everr\` installs the \`everr\` CLI
 - [Install script](${SITE_URL}/install.sh): installs the \`everr\` binary
@@ -148,7 +148,7 @@ ${features.join("\n")}
     ],
     [
       m.pricing_faq_3_q({}, options),
-      partsToMarkdown(m.pricing_faq_3_a.parts({}, options), "/docs/reference/retention"),
+      partsToMarkdown(m.pricing_faq_3_a.parts({}, options), "/docs/reference/data-retention"),
     ],
     [m.pricing_faq_4_q({}, options), m.pricing_faq_4_a({}, options)],
     [m.pricing_faq_5_q({}, options), m.pricing_faq_5_a({}, options)],

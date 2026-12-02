@@ -3,7 +3,7 @@ import type { DateMathExpression, DateMathOptions, DateMathUnit } from "./types.
 import { DateMathError } from "./types.js";
 
 /**
- * Evaluate a parsed date math expression into a concrete `Date`.
+ * Evaluate a parsed datemath expression into a concrete `Date`.
  *
  * Resolves the anchor to a `Date`, then applies each operation (add, subtract, round)
  * in order.

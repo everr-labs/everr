@@ -118,7 +118,7 @@ it("walks the agent path through local verification and finishes onboarding", as
   await user.click(screen.getByRole("button", { name: "I can see my local telemetry" }));
   expect(screen.getByRole("link", { name: /production guide/i })).toHaveAttribute(
     "href",
-    "https://everr.dev/docs/guides/production-telemetry",
+    "https://everr.dev/docs/integrations/production-telemetry",
   );
   expect(screen.queryByRole("button", { name: "Copy setup command" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Copy production endpoint" }));
@@ -136,7 +136,7 @@ it("skips project skills for manual setup and lets members finish without keys",
   const guide = screen.getByRole("link", {
     name: "Open the instrumentation guide",
   });
-  expect(guide).toHaveAttribute("href", "https://everr.dev/docs/learn/instrument-your-app");
+  expect(guide).toHaveAttribute("href", "https://everr.dev/docs/quick-start/instrument-your-app");
   expect(screen.queryByRole("button", { name: "Copy skills command" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Copy setup command" })).toBeNull();
   await user.click(guide);

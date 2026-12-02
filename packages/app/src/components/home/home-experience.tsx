@@ -22,8 +22,8 @@ import { homeStatusQueryOptions, useCompleteOnboarding } from "#app/data/onboard
 import { type OnboardingStep, onboardingProgressKey, useSetupProgress } from "./use-setup-progress";
 import { mutationErrorStatus } from "#app/lib/mutation-status.ts";
 
-const LOCAL_GUIDE = "https://everr.dev/docs/learn/instrument-your-app";
-const PRODUCTION_GUIDE = "https://everr.dev/docs/guides/production-telemetry";
+const LOCAL_GUIDE = "https://everr.dev/docs/quick-start/instrument-your-app";
+const PRODUCTION_GUIDE = "https://everr.dev/docs/integrations/production-telemetry";
 const SETUP_COMMAND = "/everr-setup-telemetry";
 
 function CopyBlock({ text, label }: { text: string; label: string }) {

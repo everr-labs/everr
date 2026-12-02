@@ -1,5 +1,6 @@
 import { llms } from "fumadocs-core/source";
 import { getLLMText, markdownDocsLinks } from "./llms";
+import { docsMarkdownPageOptions } from "./markdown-components";
 import {
   blogIndexMarkdown,
   type DevlogEntry,
@@ -51,7 +52,7 @@ export async function markdownForPath(
   if (path === "/blog") return blogIndexMarkdown(blogPosts(locale), locale);
 
   if (slugs[0] === "docs") {
-    const page = source.getPage(slugs.slice(1));
+    const page = source.getPage(slugs.slice(1), docsMarkdownPageOptions(source.getPageTree()));
     return page ? getLLMText(page) : undefined;
   }
 

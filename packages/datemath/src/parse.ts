@@ -8,13 +8,13 @@ function isValidUnit(unit: string): unit is DateMathUnit {
 }
 
 /**
- * Parse a date math expression string into a structured {@link DateMathExpression}.
+ * Parse a datemath expression string into a structured {@link DateMathExpression}.
  *
  * Supports `"now"` as a relative anchor or an ISO-8601 date string separated
  * from math operators by `||`. Operators are `+`, `-`, and `/` (round) followed
  * by an optional amount and a unit.
  *
- * @param expression - The date math expression to parse (e.g. `"now-1d/d"`, `"2024-01-01||+1M"`).
+ * @param expression - The datemath expression to parse (e.g. `"now-1d/d"`, `"2024-01-01||+1M"`).
  * @returns The parsed expression object.
  * @throws {DateMathError} If the expression is empty, has an invalid anchor, or contains invalid operators.
  *

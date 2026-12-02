@@ -1,0 +1,9 @@
+{
+  "title": "Coding agents",
+  "icon": "Bot",
+  "defaultOpen": true,
+  "pages": [
+    "skills",
+    "mcp-server"
+  ]
+}

@@ -1,6 +1,8 @@
 ---
 title: CLI
 description: Reference for all Everr CLI commands.
+layout: reference
+icon: Terminal
 ---
 
 The Everr CLI queries local telemetry and remote Cloud or self-hosted installations, manages bundled skills, and reconciles resources as code. Run `everr --help` or `everr <command> --help` for the help included with your installed version.
@@ -19,7 +21,7 @@ Or run the install script, which supports macOS arm64 and Linux x86_64 and arm64
 curl -fsSL https://everr.dev/install.sh | sh
 ```
 
-See [Installation](/docs/learn/install) for updating and removing the CLI under each method.
+See [Installation](/docs/quick-start/installation) for updating and removing the CLI under each method.
 
 ## Authentication and remote queries
 
@@ -52,7 +54,7 @@ These commands also work with the self-hosted installation selected by the saved
   - `--format <json|ndjson|table>`: choose the output format (default: `table` in a terminal, `ndjson` otherwise)
 - `everr cloud recording show --stream <id> --at <time>`: print the page of a recorded browser visit 0.75 seconds after a moment, as an outline: its elements, their state, and the text the app did not mask. Clicks, requests, errors, and navigations are in traces and logs: read them with `everr cloud query`
   - `--stream <id>`: the `everr.recording.stream.id` of the browser record of the moment
-  - `--at <time>`: the moment, as RFC 3339 with a zone, epoch milliseconds or seconds, or date math such as `now-5m`. A time without a zone is refused
+  - `--at <time>`: the moment, as RFC 3339 with a zone, epoch milliseconds or seconds, or datemath such as `now-5m`. A time without a zone is refused
   - `--html`: print the page as HTML instead
 
 During exporter setup, use `everr cloud status --json` to discover `ingestEndpoint`, the installation's OTLP/HTTP base URL. Save that URL in your exporter's configuration. It is fetched from the server when status is called and is not cached in the session file. A null endpoint means the server has not advertised one; app and ingestion URLs can differ.
@@ -106,7 +108,7 @@ Detached diagnostic logs are stored in `~/Library/Logs/everr/local.log` on macOS
 
 By convention, use an `everr/` directory with files such as `*.dashboard.yaml`, `*.alert.yaml`, and `*.runbook.yaml`. The `kind` field, not the filename suffix, determines the resource kind. `kind: Notebook` and the `*.notebook.yaml` suffix remain supported for compatibility, but Runbook is the current name.
 
-The Repoid is inferred from the repository's `origin` remote and normalized to `host/owner/repo`. An optional `everr.yaml` or `everr.yml` Manifest at the apply root can override it with a single non-empty `repoid` key. See [Observability as code](/docs/concepts/observability-as-code).
+The Repoid is inferred from the repository's `origin` remote and normalized to `host/owner/repo`. An optional `everr.yaml` or `everr.yml` Manifest at the apply root can override it with a single non-empty `repoid` key. See [Observability as code](/docs/resources-as-code/observability-as-code).
 
 - `<dir>`: directory to read recursively, for example `./everr`
 - `--preview [NAME]`: reconcile into a preview instead of live state and print a shareable link. `NAME` defaults to the current branch and must be explicit in CI or a detached HEAD. Previews do not prompt, never send alert notifications, and expire seven days after their latest apply.
