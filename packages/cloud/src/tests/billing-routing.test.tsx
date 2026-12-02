@@ -1,3 +1,4 @@
+import { ConsentGate } from "@everr/app/telemetry/consent-gate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
 import {
@@ -7,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
@@ -16,12 +17,32 @@ const billing = vi.hoisted(() => ({
   getOrgEntitlement: vi.fn(),
 }));
 const organization = vi.hoisted(() => ({
+  activeId: "org-1",
   memberRole: "owner",
   name: "Acme",
   githubEnabled: true,
   ready: true,
   suspended: false,
   inSetup: false,
+}));
+
+vi.mock("@everr/app/identity/client", () => ({
+  authClient: {
+    organization: {
+      setActive: async ({ organizationId }: { organizationId: string }) => {
+        organization.activeId = organizationId;
+        return { error: null };
+      },
+    },
+    useSession: () => ({ data: { user: { id: "user-1", name: "Test User" } } }),
+    useActiveOrganization: () => ({ data: { id: organization.activeId, name: organization.name } }),
+    useListOrganizations: () => ({
+      data: [
+        { id: "org-1", name: organization.name },
+        { id: "org-2", name: "Other Organization" },
+      ],
+    }),
+  },
 }));
 
 vi.mock("../data/billing", () => ({
@@ -38,11 +59,11 @@ vi.mock("@everr/app/data/organization-access", () => ({
   getActiveOrganizationAccess: async () => ({
     status: "available",
     organization: {
-      id: "org-1",
+      id: organization.activeId,
       name: organization.name,
       metadata: { clickhouseReady: organization.ready },
     },
-    memberRole: organization.memberRole,
+    memberRole: organization.activeId === "org-1" ? organization.memberRole : "member",
     entryRedirect: organization.inSetup ? { to: "/organization-setup" } : undefined,
   }),
 }));
@@ -80,7 +101,7 @@ for (const path of [
               githubEnabled: organization.githubEnabled,
               session: {
                 user: { id: "user-1" },
-                session: { id: "session-1", activeOrganizationId: "org-1" },
+                session: { id: "session-1", activeOrganizationId: organization.activeId },
               },
             }),
           })
@@ -91,6 +112,7 @@ for (const path of [
 const { routeTree } = await import("@composition/routes");
 
 beforeEach(() => {
+  organization.activeId = "org-1";
   organization.memberRole = "owner";
   organization.githubEnabled = true;
   organization.ready = true;
@@ -120,7 +142,9 @@ async function visit(path: string) {
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ConsentGate initialConsent="denied">
+        <RouterProvider router={router} />
+      </ConsentGate>
     </QueryClientProvider>,
   );
   return router;
@@ -185,6 +209,20 @@ test("opens General by default and links back to the active Organization home", 
 
   await userEvent.click(screen.getByRole("link", { name: "Back to app" }));
   expect(router.state.location.pathname).toBe("/");
+});
+
+test("switches to another Organization from the Settings sidebar and opens its home", async () => {
+  const router = await visit("/settings");
+  const user = userEvent.setup();
+
+  expect(
+    await screen.findByRole("link", { name: /everr.*observability made simple/i }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Test User/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Other Organization" }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(organization.activeId).toBe("org-2");
 });
 
 test.each(["suspended", "provisioning"])("keeps Billing available while %s", async (state) => {

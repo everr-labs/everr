@@ -4,7 +4,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@everr/ui/components/dropdown-menu";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 import { Check, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useOrganizationActivation } from "../components/use-organization-activation";
@@ -17,11 +17,17 @@ export function WelcomeActions(props: { activeOrganizationId?: string | null }) 
 }
 export function WorkspaceMenu() {
   const activateOrganization = useOrganizationActivation();
+  const inSettings = useMatch({
+    from: "/_authenticated/_organization/settings",
+    shouldThrow: false,
+    select: () => true,
+  });
   const { data: orgs } = authClient.useListOrganizations();
   const { data: activeOrg } = authClient.useActiveOrganization();
   async function handleSwitchOrg(orgId: string) {
     try {
-      await activateOrganization(orgId);
+      const returnToHome = inSettings && orgId !== activeOrg?.id;
+      await activateOrganization(orgId, returnToHome ? "/" : undefined);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not switch organization.");
     }

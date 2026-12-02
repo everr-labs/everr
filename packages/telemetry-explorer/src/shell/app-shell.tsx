@@ -16,7 +16,6 @@ import {
 } from "@everr/ui/components/sidebar";
 import { cn } from "@everr/ui/lib/utils";
 import { Link, useMatches } from "@tanstack/react-router";
-import { Building2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { ShellBreadcrumb } from "./breadcrumb";
 import { RefreshPicker, TimeRangePicker } from "./header-controls";
@@ -31,7 +30,7 @@ import { useOnNavigate } from "./use-on-navigate";
  */
 export function AppShell({
   nav,
-  sidebarTitle,
+  sidebarNavLabel = "Main navigation",
   sidebarFooter,
   dataActions,
   hideTimeRangePicker: hideTimeRangePickerOverride,
@@ -39,8 +38,8 @@ export function AppShell({
 }: {
   /** The sidebar groups, top to bottom. */
   nav: readonly NavGroup[];
-  sidebarTitle?: string;
-  sidebarFooter?: ReactNode;
+  sidebarNavLabel?: string;
+  sidebarFooter: ReactNode;
   /** Header items before the time range, on the pages that show data controls. */
   dataActions?: ReactNode;
   /** When set, wins over what the matched routes declare in `staticData`. */
@@ -79,7 +78,7 @@ export function AppShell({
       {/* The sidebar and the topnav are one frame in the shell colour; the page
           sits inside it as a lighter panel, so the content reads as the top
           layer. */}
-      <AppSidebar nav={nav} title={sidebarTitle} footer={sidebarFooter} />
+      <AppSidebar nav={nav} navLabel={sidebarNavLabel} footer={sidebarFooter} />
       <SidebarInset className="bg-sidebar min-h-0 min-w-0 pt-12">
         {/* `fixed` (not sticky): the macOS rubber-band translates in-flow
             content but leaves fixed elements pinned, so the topnav stays put.
@@ -121,12 +120,12 @@ export function AppShell({
 
 function AppSidebar({
   nav,
-  title,
+  navLabel,
   footer,
 }: {
   nav: readonly NavGroup[];
-  title?: string;
-  footer?: ReactNode;
+  navLabel: string;
+  footer: ReactNode;
 }) {
   // On a phone the sidebar is a sheet over the page, which a navigation from
   // it, or from a menu portaled outside it, should leave.
@@ -135,33 +134,24 @@ function AppSidebar({
   return (
     <Sidebar collapsible="icon" className="group-data-[side=left]:border-r-0">
       <SidebarHeader>
-        {title !== undefined ? (
-          <div className="flex h-12 items-center gap-2 px-2" title={title}>
-            <Building2 className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate text-sm font-semibold group-data-[collapsible=icon]:sr-only">
-              {title}
-            </span>
-          </div>
-        ) : (
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="lg" render={<Link to="/" />}>
-                <EverrLogoMark className="size-8!" aria-hidden="true" />
-                <div className="grid flex-1 text-left text-sm leading-tight transition-opacity duration-200 ease-sidebar motion-reduce:transition-none group-data-[collapsible=icon]:opacity-0">
-                  <span className="overflow-hidden whitespace-nowrap font-semibold text-white">
-                    everr
-                  </span>
-                  <span className="overflow-hidden whitespace-nowrap text-xs">
-                    Observability made simple
-                  </span>
-                </div>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        )}
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" render={<Link to="/" />}>
+              <EverrLogoMark className="size-8!" aria-hidden="true" />
+              <div className="grid flex-1 text-left text-sm leading-tight transition-opacity duration-200 ease-sidebar motion-reduce:transition-none group-data-[collapsible=icon]:opacity-0">
+                <span className="overflow-hidden whitespace-nowrap font-semibold text-white">
+                  everr
+                </span>
+                <span className="overflow-hidden whitespace-nowrap text-xs">
+                  Observability made simple
+                </span>
+              </div>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label={title === undefined ? "Main navigation" : "Organization settings"}>
+        <nav aria-label={navLabel}>
           <NavMain groups={nav} />
         </nav>
       </SidebarContent>

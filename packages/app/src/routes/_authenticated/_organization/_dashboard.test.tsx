@@ -230,6 +230,8 @@ describe("dashboard layout", () => {
 
     await user.click(await screen.findByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();
+    expect(screen.getByRole("link", { name: /everr.*observability made simple/i })).toBeVisible();
+    expect(screen.getByText("User menu")).toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/general");
     expect(screen.queryByRole("link", { name: "Billing" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Third-party integrations" })).toBeNull();
@@ -240,7 +242,7 @@ describe("dashboard layout", () => {
     await user.type(name, "Renamed Organization");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization name saved.")).toBeVisible();
-    expect(screen.getByText("Renamed Organization")).toBeVisible();
+    expect(screen.getByLabelText("Organization name")).toHaveValue("Renamed Organization");
 
     await user.click(screen.getByRole("link", { name: "Back to app" }));
     expect(await screen.findByText("Route content")).toBeVisible();
