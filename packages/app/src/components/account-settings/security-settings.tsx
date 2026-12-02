@@ -47,6 +47,10 @@ export function SecuritySettings({ googleSignInEnabled }: { googleSignInEnabled:
           <SessionsSettings
             key={session.session.id}
             userId={session.user.id}
+            email={session.user.email}
+            hasPassword={
+              accounts.data?.some((account) => account.providerId === "credential") ?? true
+            }
             currentSessionId={session.session.id}
           />
           <McpConnectionsSettings userId={session.user.id} />

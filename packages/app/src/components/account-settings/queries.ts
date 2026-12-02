@@ -18,8 +18,11 @@ export function linkedAccountsQueryOptions(userId: string) {
 export function accountSessionsQueryOptions(userId: string) {
   return appQueryOptions({
     queryKey: ["account-settings", userId, "sessions"],
+    // `null` when the session is older than Better Auth's `freshAge`: it lists
+    // sessions, tokens included, only after a recent sign-in.
     queryFn: async () => {
       const result = await authClient.listSessions();
+      if (result.error?.code === "SESSION_NOT_FRESH") return null;
       if (result.error) throw new Error(result.error.message ?? "Could not load your sessions.");
       return result.data;
     },

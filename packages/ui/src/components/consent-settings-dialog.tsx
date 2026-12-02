@@ -1,7 +1,8 @@
+import { Button } from "@everr/ui/components/button";
 import {
-  ConsentSettingsForm,
-  type ConsentSettingsFormProps,
-} from "@everr/ui/components/consent-settings-form";
+  ConsentCategories,
+  type ConsentCategoriesProps,
+} from "@everr/ui/components/consent-categories";
 import {
   Dialog,
   DialogContent,
@@ -26,8 +27,11 @@ function ConsentSettingsDialog({
   onOpenChange,
   description = "This site uses tracking technologies. You may opt in or opt out of the use of these technologies.",
   privacyPolicyHref,
-  ...formProps
-}: ConsentSettingsFormProps & {
+  analyticsEnabled,
+  onAnalyticsChange,
+  onSave,
+}: Omit<ConsentCategoriesProps, "className"> & {
+  onSave: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   description?: string;
@@ -40,7 +44,24 @@ function ConsentSettingsDialog({
           <DialogTitle>Your Privacy</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <ConsentSettingsForm {...formProps} />
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave();
+          }}
+        >
+          <ConsentCategories
+            className="rounded-lg px-3 ring-1 ring-foreground/10"
+            analyticsEnabled={analyticsEnabled}
+            onAnalyticsChange={onAnalyticsChange}
+          />
+          <div className="flex justify-end">
+            <Button type="submit" size="sm">
+              Save
+            </Button>
+          </div>
+        </form>
         {privacyPolicyHref && (
           <p className="text-muted-foreground text-xs/relaxed">
             Read how we handle your data in our{" "}

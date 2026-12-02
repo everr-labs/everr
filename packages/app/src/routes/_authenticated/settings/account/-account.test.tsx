@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   updateUser: vi.fn(),
   changePassword: vi.fn(),
   listSessions: vi.fn(),
+  signInEmail: vi.fn(),
   revokeSession: vi.fn(),
   revokeOtherSessions: vi.fn(),
   deleteCurrentUserAccount: vi.fn().mockResolvedValue(undefined),
@@ -48,6 +49,7 @@ vi.mock("#app/lib/auth-client.ts", () => ({
     updateUser: mocks.updateUser,
     changePassword: mocks.changePassword,
     listSessions: mocks.listSessions,
+    signIn: { email: mocks.signInEmail },
     revokeSession: mocks.revokeSession,
     revokeOtherSessions: mocks.revokeOtherSessions,
     linkSocial: mocks.linkSocial,
@@ -218,6 +220,30 @@ describe("Account settings", () => {
     expect(screen.getByText("Current session")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign out other sessions" })).toBeDisabled();
     expect(document.body.innerHTML).not.toContain("secret-");
+  });
+
+  it("signs in again in place when the session is too old to list sessions", async () => {
+    const user = userEvent.setup();
+    mocks.listSessions.mockResolvedValueOnce({
+      error: { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
+    });
+    mocks.signInEmail.mockImplementation(async () => {
+      mocks.listSessions.mockResolvedValue({
+        data: [session("current"), session("fresh")],
+        error: null,
+      });
+      return { data: {}, error: null };
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+    await user.type(screen.getByLabelText("Password"), "hunter22");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(mocks.signInEmail).toHaveBeenCalledWith({
+      email: "test@example.com",
+      password: "hunter22",
+    });
+    expect(await screen.findByText("Device fresh")).toBeVisible();
+    expect(mocks.revokeSession).toHaveBeenCalledWith({ token: "secret-current" });
   });
 
   it("keeps sessions visible after a failed revocation and lets users retry a failed session load", async () => {
