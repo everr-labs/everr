@@ -8,16 +8,14 @@ import {
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
     <a href={to} {...props}>
       {children}
     </a>
   ),
-  useRouteContext: () => ({ githubEnabled: false }),
 }));
 vi.mock("#app/lib/auth-client.ts", () => ({
   authClient: {
@@ -29,7 +27,6 @@ vi.mock("#app/lib/auth-client.ts", () => ({
     useActiveOrganization: () => ({
       data: {
         name: "Workspace",
-        members: [{ userId: "user", role: state.role }],
       },
     }),
     signOut: ({ fetchOptions }: { fetchOptions: { onSuccess: () => void } }) =>
@@ -42,36 +39,22 @@ vi.mock("#app/telemetry/consent-gate.tsx", () => ({
 
 import { UserMenu } from "./nav-user";
 
-beforeEach(() => {
-  state.role = "owner";
-});
-
 afterEach(async () => {
   await clearPersistentLocalCache();
 });
 
-it.each(["owner", "member"])(
-  "renders actions in their allowed menu sections for %s",
-  async (role) => {
-    state.role = role;
-    const user = userEvent.setup();
-    render(
-      <SidebarProvider>
-        <UserMenu
-          organizationSwitcher={<DropdownMenuItem>Switch organization</DropdownMenuItem>}
-          organizationItems={<DropdownMenuItem>Admin action</DropdownMenuItem>}
-        />
-      </SidebarProvider>,
-    );
-    await user.click(screen.getByRole("button", { name: /Test User/ }));
-    expect(await screen.findByRole("menuitem", { name: "Switch organization" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Admin action" }) !== null).toBe(
-      role === "owner",
-    );
-    expect(screen.queryByRole("menuitem", { name: "Members" }) !== null).toBe(role === "owner");
-    expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeVisible();
-  },
-);
+it("keeps switching and personal actions in the profile menu", async () => {
+  const user = userEvent.setup();
+  render(
+    <SidebarProvider>
+      <UserMenu organizationSwitcher={<DropdownMenuItem>Switch organization</DropdownMenuItem>} />
+    </SidebarProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: /Test User/ }));
+  expect(await screen.findByRole("menuitem", { name: "Switch organization" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Members" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeVisible();
+});
 
 it("removes what the browser stored for the organization on log out", async () => {
   await seedPersistentLocalCache([[["dashboards", "list"], ["checkout"]]]);
@@ -79,7 +62,7 @@ it("removes what the browser stored for the organization on log out", async () =
   const user = userEvent.setup();
   render(
     <SidebarProvider>
-      <UserMenu organizationSwitcher={null} organizationItems={null} />
+      <UserMenu />
     </SidebarProvider>,
   );
 

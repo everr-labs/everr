@@ -15,7 +15,7 @@ export function MembersUnavailable() {
             Hobby organizations are individual and can only contain their Owner. Upgrade to Pro to
             invite members and manage team access.
           </p>
-          <Button nativeButton={false} render={<Link to="/billing" />}>
+          <Button nativeButton={false} render={<Link to="/settings/billing" />}>
             View Pro plan
           </Button>
         </CardContent>

@@ -63,20 +63,18 @@ export const cloudComposition: AppComposition = {
             ),
           },
           {
-            type: "layout",
-            id: "_admin",
-            file: routeFile("_authenticated/_organization/_dashboard/_padded/_admin.tsx"),
-            children: [
-              {
-                type: "route",
-                path: "billing",
-                file: routeFile(
-                  "_authenticated/_organization/_dashboard/_padded/_admin/billing.tsx",
-                ),
-              },
-            ],
+            type: "route",
+            path: "billing",
+            file: routeFile("_authenticated/_organization/_dashboard/_padded/billing.tsx"),
           },
         ],
+      },
+    ],
+    organizationSettings: [
+      {
+        type: "route",
+        path: "billing",
+        file: routeFile("_authenticated/_organization/settings/billing.tsx"),
       },
     ],
   },

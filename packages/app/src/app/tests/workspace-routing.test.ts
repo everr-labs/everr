@@ -34,7 +34,7 @@ it("keeps users without membership on the access page", async () => {
 it("returns members to their destination once access is available", async () => {
   vi.mocked(getActiveOrganizationAccess).mockResolvedValue({
     status: "available",
-    organization: { id: "workspace", metadata: null },
+    organization: { id: "workspace", name: "Acme", metadata: null },
     memberRole: "member",
     entryRedirect: undefined,
   });

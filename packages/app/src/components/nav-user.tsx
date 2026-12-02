@@ -14,34 +14,20 @@ import {
   useSidebar,
 } from "@everr/ui/components/sidebar";
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
-import { Link, useRouteContext } from "@tanstack/react-router";
-import {
-  ChevronsUpDown,
-  CookieIcon,
-  GitPullRequest,
-  KeyRound,
-  LogOut,
-  Settings,
-  Users,
-} from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronsUpDown, CookieIcon, LogOut, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
-import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
 import { useOpenConsentSettings } from "#app/telemetry/consent-gate.tsx";
 
 export interface UserMenuProps {
   organizationSwitcher?: ReactNode;
-  /** Rendered inside the organization group, only for organization admins. */
-  organizationItems?: ReactNode;
 }
 
-export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuProps) {
+export function UserMenu({ organizationSwitcher }: UserMenuProps) {
   const openConsentSettings = useOpenConsentSettings();
   const { data: session } = authClient.useSession();
   const { data: activeOrg } = authClient.useActiveOrganization();
-  const userRole = activeOrg?.members?.find((m) => m.userId === session?.user?.id)?.role;
-  const { githubEnabled } = useRouteContext({ from: "__root__" });
-  const isAdmin = isOrganizationAdmin(userRole);
   const { isMobile } = useSidebar();
 
   if (!session?.user) {
@@ -106,29 +92,6 @@ export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuPr
               <>
                 <DropdownMenuSeparator />
                 {organizationSwitcher}
-              </>
-            ) : null}
-            {activeOrg && isAdmin ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Organization settings</DropdownMenuLabel>
-                  <DropdownMenuItem render={<Link to="/users-management" />} nativeButton={false}>
-                    <Users />
-                    Members
-                  </DropdownMenuItem>
-                  <DropdownMenuItem render={<Link to="/api-keys" />} nativeButton={false}>
-                    <KeyRound />
-                    API keys
-                  </DropdownMenuItem>
-                  {githubEnabled ? (
-                    <DropdownMenuItem render={<Link to="/github" />} nativeButton={false}>
-                      <GitPullRequest />
-                      GitHub
-                    </DropdownMenuItem>
-                  ) : null}
-                  {organizationItems}
-                </DropdownMenuGroup>
               </>
             ) : null}
             <DropdownMenuSeparator />

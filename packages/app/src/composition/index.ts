@@ -9,6 +9,7 @@ export type { ApplicationEntry, EntryRedirect } from "./entry";
 export type { ApplicationIdentity } from "./identity";
 export type { IdentityPolicy } from "./identity-policy";
 export type { ApplicationLayouts, WelcomeProps } from "./layouts";
+export type { ApplicationSettings } from "./settings";
 export type { ApplicationNavigation } from "./navigation";
 export type { SessionOnboardingHookFactory } from "./onboarding";
 export type { ApplicationPages, OrganizationPage, OrganizationPageProps } from "./pages";

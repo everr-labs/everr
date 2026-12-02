@@ -45,7 +45,7 @@ function open(path: "/dashboards" | "/welcome", userId: string, organizationId: 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(organizationAccessQuery(session).queryKey, {
     status: "available",
-    organization: { id: organizationId, metadata: null },
+    organization: { id: organizationId, name: "Acme", metadata: null },
     memberRole: "owner",
     entryRedirect: undefined,
   });

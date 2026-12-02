@@ -17,7 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@everr/ui/components/card";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { AlertTriangle, ArrowUpRight, CreditCard, Loader2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -87,8 +87,12 @@ function SuspendedOrganizationPage(): ReactElement {
           {recovery.canManageBilling ? (
             <>
               <p className="text-sm text-muted-foreground">
-                Manage the subscription in Polar, or repair missing billing details in Plan &
-                Billing, to restore the organization.
+                To restore the organization, manage the subscription in Polar or update your details
+                in{" "}
+                <Link to="/settings/billing" className="font-medium underline">
+                  Billing settings
+                </Link>
+                .
               </p>
               <Button onClick={() => void openPortal()} disabled={openingPortal}>
                 {openingPortal ? <Loader2 className="animate-spin" /> : <CreditCard />}

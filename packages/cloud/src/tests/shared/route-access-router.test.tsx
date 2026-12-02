@@ -119,7 +119,7 @@ it("redirects suspended organizations before loading telemetry", async () => {
   expect(state.load.mock.calls.some(([path]) => path === sharedRouteModules.logs)).toBe(false);
 });
 it.each([
-  "/billing",
+  "/settings/billing",
   "/billing/suspended",
   "/checkout/success?checkout_id=one",
   "/device?user_code=ABCD",

@@ -40,10 +40,13 @@ vi.mock("@everr/ui/components/page-layout", () => ({
 }));
 
 import { OrganizationCreation } from "../components/organization-creation";
-import { Route } from "../routes/_authenticated/_organization/_dashboard/_padded/_admin/billing";
+import { Route } from "../routes/_authenticated/_organization/settings/billing";
 
 const BillingPage = Route.options.component as ComponentType;
 function billingPage() {
+  vi.spyOn(Route, "useRouteContext").mockReturnValue({
+    organization: { id: "org", name: "Acme" },
+  } as ReturnType<typeof Route.useRouteContext>);
   render(
     <QueryClientProvider
       client={

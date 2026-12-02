@@ -6,6 +6,7 @@
       "@composition/storage": ["./src/app/composition/storage.ts"],
       "@composition/identity": ["./src/app/composition/identity.ts"],
       "@composition/layouts": ["./src/app/composition/layouts.tsx"],
+      "@composition/settings": ["./src/app/composition/settings.ts"],
       "@composition/pages": ["./src/app/composition/pages.tsx"],
       "@composition/ui": ["./src/app/composition/ui.tsx"],
       "@composition/client": ["./src/app/composition/client.tsx"],

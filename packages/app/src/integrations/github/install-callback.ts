@@ -14,7 +14,10 @@ function redirectToGithub(status: string, reason?: string): Response {
   if (reason) {
     search.set("reason", reason);
   }
-  return new Response(null, { status: 302, headers: { Location: `/github?${search}` } });
+  return new Response(null, {
+    status: 302,
+    headers: { Location: `/settings/integrations?${search}` },
+  });
 }
 
 export async function handleInstallCallback(request: Request): Promise<Response> {

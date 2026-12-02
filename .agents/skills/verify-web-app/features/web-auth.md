@@ -46,14 +46,14 @@ Preconditions:
   agent-browser open "$WEB/" && agent-browser wait --text "$VERIFY_NAME"
   agent-browser find role button click --name "$VERIFY_NAME" && agent-browser wait --text "Log out" && agent-browser find role menuitem click --name "Log out"
   agent-browser wait --fn "location.pathname === '/auth/sign-in'" && agent-browser wait --text "Sign in to Everr" && ab_save session-01-signed-out
-  agent-browser open "$WEB/api-keys" && agent-browser wait --fn "location.pathname === '/auth/sign-in'" && agent-browser wait --text "Sign in to Everr" && ab_save session-02-guard-redirect
+  agent-browser open "$WEB/settings/api-keys" && agent-browser wait --fn "location.pathname === '/auth/sign-in'" && agent-browser wait --text "Sign in to Everr" && ab_save session-02-guard-redirect
   agent-browser fill "#email" "$VERIFY_EMAIL" && agent-browser fill "#password" "wrong-password-123" && agent-browser press Enter
   agent-browser wait --text "Invalid email or password" && ab_save session-03-wrong-password
   agent-browser fill "#password" "$VERIFY_PASSWORD" && agent-browser press Enter
-  agent-browser wait --fn "location.pathname === '/api-keys'" && agent-browser wait --text "API keys" && ab_save session-04-signed-in-back
+  agent-browser wait --fn "location.pathname === '/settings/api-keys'" && agent-browser wait --text "API keys" && ab_save session-04-signed-in-back
   ```
 
-  Every command exits `0`: `session-01-signed-out.url` ends `/auth/sign-in?redirect=%2F`; `session-02-guard-redirect.url` ends `/auth/sign-in?redirect=%2Fapi-keys`; `session-03-wrong-password.txt` contains `Invalid email or password`; `session-04-signed-in-back.url` ends `/api-keys` (`auth-log-out`, `auth-guard`, `auth-wrong-password`, `auth-sign-in`).
+  Every command exits `0`: `session-01-signed-out.url` ends `/auth/sign-in?redirect=%2F`; `session-02-guard-redirect.url` ends `/auth/sign-in?redirect=%2Fsettings%2Fapi-keys`; `session-03-wrong-password.txt` contains `Invalid email or password`; `session-04-signed-in-back.url` ends `/settings/api-keys` (`auth-log-out`, `auth-guard`, `auth-wrong-password`, `auth-sign-in`).
 - **Fresh sign-in only.** When a later recipe needs a session and this run's browser has none (it was closed): `agent-browser open "$WEB/auth/sign-in" && agent-browser wait --text "Sign in to Everr"`, fill `#email` and `#password`, `agent-browser press Enter`, then `agent-browser wait --text "$VERIFY_NAME"` (the user menu shows it whether or not onboarding ran).
 - **Proof.** `web/sign-up-*`, `web/session-*`, `db/signup-rows/`.
 

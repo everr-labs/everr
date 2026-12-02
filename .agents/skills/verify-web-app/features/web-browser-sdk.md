@@ -12,7 +12,7 @@ An integrator adds `@everr/otel-web` to their page with a public `ek_` key that 
 
 ## How to get to it (user POV)
 
-- `/api-keys`, `Public keys`, `New public key` with the site's origin, then the key in the SDK's `ingestKey` (the docs' browser quick start).
+- `/settings/api-keys`, `Public keys`, `New public key` with the site's origin, then the key in the SDK's `ingestKey` (the docs' browser quick start).
 - The page under test is the skill's SDK page (`web-sdk-page`), a minimal integrator page built from this checkout's `packages/otel-web/src`.
 
 ## Driving it with verify-web-app
