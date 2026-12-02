@@ -5,17 +5,12 @@ const configured = {
   GITHUB_APP_INSTALL_URL: "https://github.com/apps/example/installations/new",
   GITHUB_APP_STATE_SECRET: "s".repeat(32),
   GITHUB_APP_WEBHOOK_SECRET: "w".repeat(32),
-  GITHUB_APP_ID: "123",
-  GITHUB_APP_PRIVATE_KEY: "private-key",
   INGRESS_COLLECTOR_URL: "http://collector:8080/webhook/github",
 };
 
 describe("GitHub integration configuration", () => {
   it("preserves existing configured installations", () => {
-    expect(resolveGithubConfiguration(configured)).toEqual({
-      ...configured,
-      GITHUB_APP_ID: 123,
-    });
+    expect(resolveGithubConfiguration(configured)).toEqual(configured);
   });
   it("can disable a configured installation", () => {
     expect(
@@ -26,16 +21,16 @@ describe("GitHub integration configuration", () => {
     ).toBeUndefined();
   });
   it("rejects partial configuration without exposing secret values", () => {
-    expect(() => resolveGithubConfiguration({ GITHUB_APP_PRIVATE_KEY: "secret-value" })).toThrow(
+    expect(() => resolveGithubConfiguration({ GITHUB_APP_WEBHOOK_SECRET: "secret-value" })).toThrow(
       "Invalid GitHub integration configuration",
     );
     expect(() =>
-      resolveGithubConfiguration({ GITHUB_APP_PRIVATE_KEY: "secret-value" }),
+      resolveGithubConfiguration({ GITHUB_APP_WEBHOOK_SECRET: "secret-value" }),
     ).not.toThrow("secret-value");
   });
   it("requires configuration when explicitly enabled", () => {
     expect(() => resolveGithubConfiguration({ EVERR_GITHUB_ENABLED: "true" })).toThrow(
-      "GITHUB_APP_ID",
+      "GITHUB_APP_INSTALL_URL",
     );
   });
 });

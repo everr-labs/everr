@@ -6,8 +6,6 @@ const { webhookSecret, webhookMocks } = vi.hoisted(() => {
   process.env.INGRESS_SOURCE = "github";
   process.env.INGRESS_COLLECTOR_URL = "http://localhost:8080/webhook/github";
   process.env.GITHUB_APP_WEBHOOK_SECRET = webhookSecret;
-  process.env.GITHUB_APP_ID = "12345";
-  process.env.GITHUB_APP_PRIVATE_KEY = "test-key";
 
   return {
     webhookSecret,

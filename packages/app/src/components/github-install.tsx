@@ -68,8 +68,7 @@ export function GithubInstall({
       <div>
         <p className="font-medium text-sm">Connect the Everr GitHub App</p>
         <p className="mt-1 text-muted-foreground text-sm">
-          Choose the repositories Everr can read to import workflow history and receive future
-          GitHub Actions runs.
+          Choose the repositories Everr receives GitHub Actions runs from.
         </p>
       </div>
 
