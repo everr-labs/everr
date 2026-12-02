@@ -25,10 +25,6 @@ vi.mock("#app/lib/auth-client.ts", () => ({
       Promise.resolve(fetchOptions.onSuccess()),
   },
 }));
-vi.mock("#app/telemetry/consent-gate.tsx", () => ({
-  useOpenConsentSettings: () => vi.fn(),
-}));
-
 import { UserMenu } from "./nav-user";
 
 afterEach(async () => {
@@ -46,7 +42,7 @@ it("keeps switching and personal actions in the profile menu", async () => {
   expect(await screen.findByRole("menuitem", { name: "Switch organization" })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "Members" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Account settings" })).toBeNull();
-  expect(screen.getByRole("menuitem", { name: "Privacy preferences" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Privacy preferences" })).toBeNull();
 });
 
 it("removes what the browser stored for the organization on log out", async () => {

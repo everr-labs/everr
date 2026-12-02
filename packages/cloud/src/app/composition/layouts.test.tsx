@@ -148,32 +148,19 @@ describe("User menu", () => {
     await user.click(screen.getByRole("button", { name: /Test User/ }));
 
     expect(await screen.findByRole("menuitem", { name: "Acme" })).toBeVisible();
-    for (const name of ["Create organization", "Privacy preferences", "Log out"]) {
+    for (const name of ["Create organization", "Log out"]) {
       expect(screen.getByRole("menuitem", { name })).toBeVisible();
     }
-    for (const name of ["Account settings", "Members", "API keys", "GitHub", "Plan & Billing"]) {
+    for (const name of [
+      "Account settings",
+      "Privacy preferences",
+      "Members",
+      "API keys",
+      "GitHub",
+      "Plan & Billing",
+    ]) {
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
     }
-  });
-
-  it("opens privacy settings from the menu and preserves the saved choice", async () => {
-    const user = userEvent.setup();
-    renderUserMenu();
-    const open = async () => {
-      await user.click(screen.getByRole("button", { name: /Test User/ }));
-      expect(screen.queryByRole("menuitem", { name: "GitHub" })).not.toBeInTheDocument();
-      await user.click(await screen.findByRole("menuitem", { name: "Privacy preferences" }));
-      expect(await screen.findByRole("dialog", { name: "Your Privacy" })).toBeVisible();
-    };
-    await open();
-    expect(screen.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
-    await user.click(screen.getByRole("switch", { name: "Analytics" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await open();
-    expect(screen.getByRole("switch", { name: "Analytics" })).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "Deny" }));
-    await open();
-    expect(screen.getByRole("switch", { name: "Analytics" })).not.toBeChecked();
   });
 
   it("hides organization settings from ordinary members", async () => {
@@ -183,7 +170,7 @@ describe("User menu", () => {
 
     await user.click(screen.getByRole("button", { name: /Test User/ }));
 
-    expect(await screen.findByRole("menuitem", { name: "Privacy preferences" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Log out" })).toBeVisible();
     expect(screen.queryByText("Organization settings")).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Plan & Billing" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Acme" })).toBeVisible();

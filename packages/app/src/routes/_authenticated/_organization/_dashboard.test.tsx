@@ -10,7 +10,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { type HomeStatus, HomeSearchSchema } from "#app/common/onboarding.ts";
+import { AccountSettings } from "#app/components/account-settings/account-settings.tsx";
+import { DeleteAccountDialog } from "#app/components/account-settings/delete-account-dialog.tsx";
 import { homeStatusQueryOptions } from "#app/data/onboarding/options.ts";
+import { ConsentGate } from "#app/telemetry/consent-gate.tsx";
 
 const settings = vi.hoisted(() => ({ name: "Acme", memberRole: "owner" }));
 
@@ -41,6 +44,7 @@ vi.mock("#app/integrations/github/page.tsx", () => ({
 vi.mock("#app/lib/auth-client.ts", () => ({
   authClient: {
     useActiveOrganization: () => ({ data: null }),
+    useSession: () => ({ data: null }),
     $store: { notify: vi.fn() },
   },
 }));
@@ -141,7 +145,11 @@ function renderLayout({
     getParentRoute: () => settingsRoute,
     path: "account/profile",
     staticData: { breadcrumb: "Profile" },
-    component: () => <div>Profile content</div>,
+    component: () => (
+      <AccountSettings>
+        <DeleteAccountDialog onDelete={async () => {}} />
+      </AccountSettings>
+    ),
   });
   const organizationSettingsRoute = createRoute({
     ...(OrganizationSettingsRoute.options as object),
@@ -193,7 +201,9 @@ function renderLayout({
   if (status) client.setQueryData(homeStatusQueryOptions("test_user", "test_org").queryKey, status);
   const view = render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <ConsentGate initialConsent="denied">
+        <RouterProvider router={router} />
+      </ConsentGate>
     </QueryClientProvider>,
   );
   return { router, ...view };
@@ -308,18 +318,51 @@ describe("dashboard layout", () => {
     expect(Boolean(timeRangePicker())).toBe(shown);
   });
 
+  it("saves privacy preferences inline on Profile without an organization", async () => {
+    const { router } = renderLayout({
+      path: "/settings/account/profile",
+      activeOrganizationId: "",
+    });
+    const user = userEvent.setup();
+
+    const privacy = await screen.findByText("Privacy preferences");
+    const dangerZone = screen.getByText("Danger Zone");
+    expect(
+      Boolean(privacy.compareDocumentPosition(dangerZone) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(screen.getByRole("switch", { name: "Essential (always on)" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const analytics = screen.getByRole("switch", { name: "Analytics" });
+    expect(analytics).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept all" })).not.toBeInTheDocument();
+
+    await user.click(analytics);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Privacy preferences saved.");
+    expect(analytics).toBeChecked();
+
+    await user.click(analytics);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Privacy preferences saved.");
+    expect(analytics).not.toBeChecked();
+    expect(router.state.location.pathname).toBe("/settings/account/profile");
+  });
+
   it("opens only the Account pages from Settings for a member", async () => {
     const { router } = renderLayout({ memberRole: "member" });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("link", { name: "Settings" }));
-    expect(await screen.findByText("Profile content")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/account/profile");
     const sidebar = within(screen.getByRole("navigation", { name: "Settings" }));
     expect(sidebar.getByRole("link", { name: "Profile" })).toBeVisible();
     expect(sidebar.getByRole("link", { name: "Security" })).toBeVisible();
     expect(sidebar.queryByRole("link", { name: "General" })).toBeNull();
-    expect(screen.getByRole("banner")).toHaveTextContent("Profile");
+    expect(screen.getByRole("navigation", { name: "breadcrumb" })).toHaveTextContent("Profile");
     expect(timeRangePicker()).toBeNull();
   });
 
@@ -328,7 +371,7 @@ describe("dashboard layout", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("link", { name: "Profile" }));
-    expect(await screen.findByText("Profile content")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/account/profile");
     await user.click(screen.getByRole("link", { name: "General" }));
     expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();

@@ -7,18 +7,17 @@ import { CONSENT_COOKIE, type ConsentDecision } from "#app/telemetry/consent.ts"
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
-// This lets a component below `ConsentGate` show the settings dialog again. An
-// example is the "Privacy preferences" item in the user menu. Thus the app does
-// not send a property through all the routes.
-const OpenConsentSettingsContext = createContext<(() => void) | undefined>(undefined);
+const ConsentContext = createContext<{
+  consent: ConsentDecision | undefined;
+  decide: (next: ConsentDecision) => void;
+} | null>(null);
 
-/** Shows the consent settings dialog again. Use it only below `ConsentGate`. */
-export function useOpenConsentSettings(): () => void {
-  const open = useContext(OpenConsentSettingsContext);
-  if (!open) {
-    throw new Error("useOpenConsentSettings must be used within ConsentGate");
+export function useConsent() {
+  const consent = useContext(ConsentContext);
+  if (!consent) {
+    throw new Error("useConsent must be used within ConsentGate");
   }
-  return open;
+  return consent;
 }
 
 function storeConsent(decision: ConsentDecision): void {
@@ -56,13 +55,14 @@ export function ConsentGate({
   // category is always on. The initial value comes from the current condition of
   // the SDK. Thus the dialog shows the true condition when the user opens it
   // again, and it does not show "no decision".
-  const [analyticsEnabled, setAnalyticsEnabled] = useState(initialConsent === "granted");
+  const [analyticsDraft, setAnalyticsDraft] = useState<boolean | null>(null);
+  const analyticsEnabled = analyticsDraft ?? consent === "granted";
 
   const decide = (next: ConsentDecision) => {
     storeConsent(next);
     setSettingsOpen(false);
     setDismissed(true);
-    setAnalyticsEnabled(next === "granted");
+    setAnalyticsDraft(null);
     setConsent(next);
     setAnonymized(next !== "granted");
     if (next === "granted") recorder.resume();
@@ -70,7 +70,7 @@ export function ConsentGate({
   };
 
   return (
-    <OpenConsentSettingsContext.Provider value={() => setSettingsOpen(true)}>
+    <ConsentContext.Provider value={{ consent, decide }}>
       {children}
       <ConsentBanner
         open={!dismissed && !settingsOpen}
@@ -84,14 +84,12 @@ export function ConsentGate({
           setSettingsOpen(open);
           // A close without a decision, for example with Escape, discards the
           // draft. Thus the switch shows the active consent at the next open.
-          if (!open) setAnalyticsEnabled(consent === "granted");
+          if (!open) setAnalyticsDraft(null);
         }}
         analyticsEnabled={analyticsEnabled}
-        onAnalyticsChange={setAnalyticsEnabled}
-        onDeny={() => decide("denied")}
-        onAcceptAll={() => decide("granted")}
+        onAnalyticsChange={setAnalyticsDraft}
         onSave={() => decide(analyticsEnabled ? "granted" : "denied")}
       />
-    </OpenConsentSettingsContext.Provider>
+    </ConsentContext.Provider>
   );
 }

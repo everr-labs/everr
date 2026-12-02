@@ -12,17 +12,15 @@ import {
   useSidebar,
 } from "@everr/ui/components/sidebar";
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
-import { ChevronsUpDown, CookieIcon, LogOut } from "lucide-react";
+import { ChevronsUpDown, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
-import { useOpenConsentSettings } from "#app/telemetry/consent-gate.tsx";
 
 export interface UserMenuProps {
   organizationSwitcher?: ReactNode;
 }
 
 export function UserMenu({ organizationSwitcher }: UserMenuProps) {
-  const openConsentSettings = useOpenConsentSettings();
   const { data: session } = authClient.useSession();
   const { data: activeOrg } = authClient.useActiveOrganization();
   const { isMobile } = useSidebar();
@@ -91,11 +89,6 @@ export function UserMenu({ organizationSwitcher }: UserMenuProps) {
                 {organizationSwitcher}
               </>
             ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={openConsentSettings}>
-              <CookieIcon />
-              Privacy preferences
-            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() =>
