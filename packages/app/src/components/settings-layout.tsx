@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { NavGroup } from "#app/lib/navigation.ts";
 
-const settingsAccent = "[--nav-accent:var(--ctp-pink)]";
+export const settingsAccent = "[--nav-accent:var(--ctp-pink)]";
 
 /** The Settings shell, shared by the Account page, which needs no
  *  organization, and the Organization pages, which need an admin. */
@@ -29,27 +29,31 @@ export function SettingsLayout({
 }) {
   const { githubEnabled } = useRouteContext({ from: "__root__" });
 
-  const organizationItems: NavGroup["items"] = [];
-  if (organization?.appSettings)
-    organizationItems.push({
-      title: "General",
-      url: "/settings/organization/general",
-      icon: Building2,
-    });
-  if (organization && settings.billingPath)
-    organizationItems.push({ title: "Billing", url: settings.billingPath, icon: CreditCard });
-  if (organization?.appSettings) {
-    organizationItems.push(
-      { title: "Members", url: "/settings/organization/members", icon: Users },
-      { title: "API keys", url: "/settings/organization/api-keys", icon: KeyRound },
-    );
-    if (githubEnabled)
-      organizationItems.push({
-        title: "Third-party integrations",
-        url: "/settings/organization/integrations",
-        icon: GitPullRequest,
-      });
-  }
+  const appSettings = Boolean(organization?.appSettings);
+  const { billingPath } = settings;
+  const organizationItems: NavGroup["items"] = [
+    ...(appSettings
+      ? [{ title: "General", url: "/settings/organization/general" as const, icon: Building2 }]
+      : []),
+    ...(organization && billingPath
+      ? [{ title: "Billing", url: billingPath, icon: CreditCard }]
+      : []),
+    ...(appSettings
+      ? [
+          { title: "Members", url: "/settings/organization/members" as const, icon: Users },
+          { title: "API keys", url: "/settings/organization/api-keys" as const, icon: KeyRound },
+        ]
+      : []),
+    ...(appSettings && githubEnabled
+      ? [
+          {
+            title: "Third-party integrations",
+            url: "/settings/organization/integrations" as const,
+            icon: GitPullRequest,
+          },
+        ]
+      : []),
+  ];
 
   const nav: NavGroup[] = [
     {

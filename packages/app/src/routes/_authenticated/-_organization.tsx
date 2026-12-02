@@ -5,6 +5,6 @@ export const Route = createFileRoute("/_authenticated/_organization")({
   beforeLoad: async (options) => {
     const { entryRedirect, ...context } = await requireOrganization(options);
     requireOrganizationSetupDone(entryRedirect, options);
-    return { ...context, organizationEntryBlocked: Boolean(entryRedirect) };
+    return context;
   },
 });

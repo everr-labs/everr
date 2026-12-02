@@ -7,6 +7,7 @@ import { Settings } from "lucide-react";
 import { homeView } from "#app/common/onboarding.ts";
 import { CommandBar } from "#app/components/command-bar.tsx";
 import { PreviewIndicator } from "#app/components/preview-indicator.tsx";
+import { settingsAccent } from "#app/components/settings-layout.tsx";
 import { homeStatusQueryOptions } from "#app/data/onboarding/options.ts";
 import { TimeAnchorProvider } from "#app/hooks/time-anchor.tsx";
 import { navGroups } from "#app/lib/navigation.ts";
@@ -53,7 +54,7 @@ export function DashboardLayout() {
       nav={navGroups}
       sidebarFooter={
         <>
-          <SidebarMenu className="[--nav-accent:var(--ctp-pink)]">
+          <SidebarMenu className={settingsAccent}>
             <ShellNavLink to="/settings" title="Settings" icon={Settings} />
           </SidebarMenu>
           <layouts.UserMenu />

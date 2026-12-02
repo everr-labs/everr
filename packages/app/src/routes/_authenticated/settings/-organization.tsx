@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/settings/organization")({
     const promoted = await requireOrganizationAdmin({
       context: { ...options.context, ...organization },
     });
-    return { ...organization, ...promoted, organizationEntryBlocked: Boolean(entryRedirect) };
+    return { ...organization, ...promoted };
   },
   errorComponent: ({ error }) => {
     if (

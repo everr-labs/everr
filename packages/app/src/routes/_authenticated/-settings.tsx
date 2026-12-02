@@ -29,7 +29,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
       const pathname = location.pathname.replace(/\/$/, "");
       const pickingDefault = pathname === "/settings" || pathname === "/settings/organization";
       const current =
-        cached && (cause === "enter" || pickingDefault || !isOrganizationAdmin(access.memberRole))
+        cached && (cause === "enter" || pickingDefault)
           ? await refreshOrganizationAccess(queryClient, session)
           : access;
       if (current?.status !== "available" || !isOrganizationAdmin(current.memberRole))
