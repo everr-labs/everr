@@ -7,8 +7,8 @@ import {
 import type { ApplicationPages } from "#app/composition/pages.ts";
 
 export const pages: ApplicationPages = {
-  account: (props) => (
-    <AccountSettings {...props}>
+  account: () => (
+    <AccountSettings>
       <DeleteAccount />
     </AccountSettings>
   ),

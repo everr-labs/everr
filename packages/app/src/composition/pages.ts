@@ -11,11 +11,8 @@ export interface OrganizationPage {
   load?: (context: OrganizationPageProps & { queryClient: QueryClient }) => Promise<void>;
 }
 
-export interface AccountPageProps {
-  googleSignInEnabled: boolean;
-}
-
 export interface ApplicationPages {
-  account: ComponentType<AccountPageProps>;
+  /** The Profile page. */
+  account: ComponentType;
   members: OrganizationPage;
 }

@@ -8,10 +8,8 @@ import { ApiKeysSections } from "#app/components/api-keys/api-keys-table.tsx";
 import { CreateApiKeyDialog } from "#app/components/api-keys/create-api-key-dialog.tsx";
 import { apiKeysQueryOptions } from "#app/components/api-keys/queries.ts";
 
-export const Route = createFileRoute(
-  "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/_admin/api-keys",
-)({
-  staticData: { breadcrumb: "API keys", hideTimeRangePicker: true },
+export const Route = createFileRoute("/_authenticated/settings/organization/_appAccess/api-keys")({
+  staticData: { breadcrumb: "API keys" },
   // Prefetched so the key sections arrive whole. `prefetchQuery` never throws.
   loader: async ({ context: { queryClient } }) => {
     await queryClient.prefetchQuery(apiKeysQueryOptions());

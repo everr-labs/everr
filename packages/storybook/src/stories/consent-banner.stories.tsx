@@ -93,16 +93,6 @@ export const WithSettingsDialog: Story = {
           onOpenChange={setSettingsOpen}
           analyticsEnabled={analyticsEnabled}
           onAnalyticsChange={setAnalyticsEnabled}
-          onDeny={() => {
-            setAnalyticsEnabled(false);
-            setSettingsOpen(false);
-            setDecided(true);
-          }}
-          onAcceptAll={() => {
-            setAnalyticsEnabled(true);
-            setSettingsOpen(false);
-            setDecided(true);
-          }}
           onSave={() => {
             setSettingsOpen(false);
             setDecided(true);

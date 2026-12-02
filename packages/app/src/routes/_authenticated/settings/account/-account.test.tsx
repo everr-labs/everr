@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { ConsentGate } from "#app/telemetry/consent-gate.tsx";
 
 const mocks = vi.hoisted(() => ({
   googleEnabled: true,
@@ -56,7 +57,8 @@ vi.mock("#app/lib/auth-client.ts", () => ({
   },
 }));
 
-import { Route } from "./account";
+import { Route as ProfileRoute } from "./profile";
+import { Route as SecurityRoute } from "./security";
 
 function session(id: string) {
   return {
@@ -71,17 +73,19 @@ function session(id: string) {
   };
 }
 
-function renderPage() {
+function renderPage(route: { options: { component?: unknown } } = SecurityRoute) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
-  const Component = Route.options.component as React.ComponentType;
+  const Component = route.options.component as React.ComponentType;
   render(
     <QueryClientProvider client={client}>
-      <Component />
+      <ConsentGate initialConsent="denied">
+        <Component />
+      </ConsentGate>
     </QueryClientProvider>,
   );
 }
@@ -124,14 +128,14 @@ beforeEach(() => {
   });
 });
 
-describe("/account route", () => {
+describe("Account settings", () => {
   it("edits the display name, retains the draft after failure, and keeps email read-only", async () => {
     const user = userEvent.setup();
     mocks.updateUser.mockResolvedValueOnce({
       error: { message: "Could not save" },
     });
-    renderPage();
-    expect(screen.getByText("Account Settings")).toBeInTheDocument();
+    renderPage(ProfileRoute);
+    expect(screen.getByRole("heading", { name: "Profile" })).toBeInTheDocument();
     expect(screen.queryByText("GitHub Connection")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Manage GitHub" })).not.toBeInTheDocument();
     const name = screen.getByLabelText("Name");
@@ -252,7 +256,7 @@ describe("/account route", () => {
     await screen.findByLabelText("Current password");
     await user.click(screen.getByRole("button", { name: "Connect Google" }));
     expect(mocks.linkSocial).toHaveBeenCalledWith({
-      callbackURL: "/account",
+      callbackURL: "/settings/account/security",
       provider: "google",
     });
   });
@@ -278,7 +282,7 @@ describe("/account route", () => {
         "You can't delete your account while you are an owner of a workspace. Transfer ownership of: Acme.",
       ),
     );
-    renderPage();
+    renderPage(ProfileRoute);
 
     await user.click(screen.getByRole("button", { name: "Delete account" }));
     await user.type(screen.getByLabelText("Confirmation"), "DELETE");

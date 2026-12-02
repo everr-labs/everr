@@ -6,9 +6,9 @@ import {
 } from "#app/integrations/github/page.tsx";
 
 export const Route = createFileRoute(
-  "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/_admin/github",
+  "/_authenticated/settings/organization/_appAccess/integrations",
 )({
-  staticData: { breadcrumb: "GitHub", hideTimeRangePicker: true },
+  staticData: { breadcrumb: "Third-party integrations" },
   beforeLoad: ({ context: { githubEnabled } }) => {
     if (!githubEnabled) throw notFound();
   },

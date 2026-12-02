@@ -133,7 +133,7 @@ function CheckoutSuccessPage(): ReactElement {
 
         {phase === "completed" ? (
           <Link
-            to="/billing"
+            to="/settings/organization/billing"
             className={cn(
               ENTER,
               "mt-5 rounded-sm text-[13px] text-muted-foreground transition-colors duration-150 delay-[560ms] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
@@ -159,7 +159,7 @@ function CheckoutSuccessPage(): ReactElement {
               size="lg"
               variant="outline"
               nativeButton={false}
-              render={<Link to="/billing" />}
+              render={<Link to="/settings/organization/billing" />}
             >
               Back to billing
             </Button>
@@ -259,7 +259,7 @@ type NextStep = {
   icon: LucideIcon;
   title: string;
   description: string;
-} & ({ to: "/users-management" | "/dashboards" } | { href: string });
+} & ({ to: "/settings/organization/members" | "/dashboards" } | { href: string });
 
 function nextSteps(orgName: string | undefined): NextStep[] {
   return [
@@ -279,7 +279,7 @@ function nextSteps(orgName: string | undefined): NextStep[] {
       icon: Users,
       title: "Invite your team",
       description: "Add teammates so everyone works from the same signal.",
-      to: "/users-management",
+      to: "/settings/organization/members",
     },
     {
       icon: LayoutDashboard,

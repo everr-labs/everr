@@ -32,14 +32,14 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 - [Self-hosted installation setup](./web-installation.md): workspace and owner setup, persistence and App keys.
 - [Web sign-up, sign-in and session](./web-auth.md): sign-up, organization setup, home, log out, route guard, wrong password, sign back in.
-- [Web API keys](./web-api-keys.md): create, list and persist `ek_` keys on `/api-keys`, and public keys with allowed origins.
+- [Web API keys](./web-api-keys.md): create, list and persist `ek_` keys on `/settings/organization/api-keys`, and public keys with allowed origins.
 - [Web Explore and Runs pages](./web-explore.md): `/logs`, `/traces`, `/errors`, `/runs` empty for a fresh org, then logs, traces and an error seeded over OTLP with the run's key (`web-seed`).
 - [Web dashboards and runbooks](./web-dashboards.md): `/api/apply` with a Manage-as-code key, grid with a static-list variable, panel pages carrying variables, runbook embed, built-ins, 404s.
 - [Web browser SDK](./web-browser-sdk.md): `@everr/otel-web` on a test page with a public key: CORS preflight, errors, failed requests, recordings into `app.recordings`, and the local endpoint without a key.
 - [Web session recordings](./web-replay.md): the `With session recording` list filters, the player on the trace view and the error detail, lazy events, Play, masking, badges, request-count check, on both products.
-- [Web GitHub connection and webhook ingress](./web-github.md): `/github`, install start, webhook signature checks, signed delivery, and the GitHub App boundary.
+- [Web GitHub connection and webhook ingress](./web-github.md): `/settings/organization/integrations`, install start, webhook signature checks, signed delivery, and the GitHub App boundary.
 
-No recipe yet. Report a change in these areas as not covered by this map: alerts (`/alerts`, `/alerts/silences`, `/alerts/notifications`), users management and invites (`/users-management`), cost analysis (`/cost-analysis`), repos (`/repos`), billing (`/billing`), account (`/account`), CLI device login (`/device`), MCP consent (`/mcp/consent`).
+No recipe yet. Report a change in these areas as not covered by this map: alerts (`/alerts`, `/alerts/silences`, `/alerts/notifications`), Organization name (`/settings/organization/general`), Members and invites (`/settings/organization/members`), cost analysis (`/cost-analysis`), repos (`/repos`), billing (`/settings/organization/billing`), account profile and security (`/settings/account/profile`, `/settings/account/security`), CLI device login (`/device`), MCP consent (`/mcp/consent`).
 
 ## Changed path -> features
 

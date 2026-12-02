@@ -30,6 +30,7 @@ import { useOnNavigate } from "./use-on-navigate";
  */
 export function AppShell({
   nav,
+  sidebarNavLabel = "Main navigation",
   sidebarFooter,
   dataActions,
   hideTimeRangePicker: hideTimeRangePickerOverride,
@@ -37,6 +38,7 @@ export function AppShell({
 }: {
   /** The sidebar groups, top to bottom. */
   nav: readonly NavGroup[];
+  sidebarNavLabel?: string;
   sidebarFooter: ReactNode;
   /** Header items before the time range, on the pages that show data controls. */
   dataActions?: ReactNode;
@@ -76,7 +78,7 @@ export function AppShell({
       {/* The sidebar and the topnav are one frame in the shell colour; the page
           sits inside it as a lighter panel, so the content reads as the top
           layer. */}
-      <AppSidebar nav={nav} footer={sidebarFooter} />
+      <AppSidebar nav={nav} navLabel={sidebarNavLabel} footer={sidebarFooter} />
       <SidebarInset className="bg-sidebar min-h-0 min-w-0 pt-12">
         {/* `fixed` (not sticky): the macOS rubber-band translates in-flow
             content but leaves fixed elements pinned, so the topnav stays put.
@@ -116,7 +118,15 @@ export function AppShell({
   );
 }
 
-function AppSidebar({ nav, footer }: { nav: readonly NavGroup[]; footer: ReactNode }) {
+function AppSidebar({
+  nav,
+  navLabel,
+  footer,
+}: {
+  nav: readonly NavGroup[];
+  navLabel: string;
+  footer: ReactNode;
+}) {
   // On a phone the sidebar is a sheet over the page, which a navigation from
   // it, or from a menu portaled outside it, should leave.
   const { setOpenMobile } = useSidebar();
@@ -141,9 +151,11 @@ function AppSidebar({ nav, footer }: { nav: readonly NavGroup[]; footer: ReactNo
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain groups={nav} />
+        <nav aria-label={navLabel}>
+          <NavMain groups={nav} />
+        </nav>
       </SidebarContent>
-      <SidebarFooter>{footer}</SidebarFooter>
+      {footer != null && <SidebarFooter>{footer}</SidebarFooter>}
       {/* The page panel lights its left edge on rail hover (shell.css). */}
       <SidebarRail className="hover:after:bg-transparent" />
     </Sidebar>

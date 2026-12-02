@@ -109,7 +109,7 @@ describe("/api/github/install/callback", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      "/github?github_install=error&reason=missing_params",
+      "/settings/organization/integrations?github_install=error&reason=missing_params",
     );
   });
 
@@ -132,7 +132,7 @@ describe("/api/github/install/callback", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      "/github?github_install=error&reason=already_linked",
+      "/settings/organization/integrations?github_install=error&reason=already_linked",
     );
   });
 
@@ -175,7 +175,7 @@ describe("/api/github/install/callback", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      "/github?github_install=error&reason=membership_missing",
+      "/settings/organization/integrations?github_install=error&reason=membership_missing",
     );
     expect(db.insert).not.toHaveBeenCalled();
   });
@@ -195,7 +195,7 @@ describe("/api/github/install/callback", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      "/github?github_install=error&reason=not_authorized",
+      "/settings/organization/integrations?github_install=error&reason=not_authorized",
     );
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();

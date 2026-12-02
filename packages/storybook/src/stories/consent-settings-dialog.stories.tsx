@@ -11,8 +11,6 @@ const meta = {
     onOpenChange: () => {},
     analyticsEnabled: false,
     onAnalyticsChange: () => {},
-    onDeny: () => {},
-    onAcceptAll: () => {},
     onSave: () => {},
   },
 } satisfies Meta<typeof ConsentSettingsDialog>;
@@ -55,16 +53,6 @@ export const Interactive: Story = {
           onOpenChange={setOpen}
           analyticsEnabled={analyticsEnabled}
           onAnalyticsChange={setAnalyticsEnabled}
-          onDeny={() => {
-            setAnalyticsEnabled(false);
-            setSaved("Analytics denied");
-            setOpen(false);
-          }}
-          onAcceptAll={() => {
-            setAnalyticsEnabled(true);
-            setSaved("Analytics accepted");
-            setOpen(false);
-          }}
           onSave={() => {
             setSaved(analyticsEnabled ? "Analytics accepted" : "Analytics denied");
             setOpen(false);

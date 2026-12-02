@@ -3,10 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 const members = pages.members;
 
-export const Route = createFileRoute(
-  "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/_admin/users-management",
-)({
-  staticData: { breadcrumb: "Members", hideTimeRangePicker: true },
+export const Route = createFileRoute("/_authenticated/settings/organization/_appAccess/members")({
+  staticData: { breadcrumb: "Members" },
   loader: ({ context }) =>
     members.load?.({
       queryClient: context.queryClient,

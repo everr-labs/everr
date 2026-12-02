@@ -1,9 +1,7 @@
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@everr/ui/components/dropdown-menu";
@@ -14,34 +12,17 @@ import {
   useSidebar,
 } from "@everr/ui/components/sidebar";
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
-import { Link, useRouteContext } from "@tanstack/react-router";
-import {
-  ChevronsUpDown,
-  CookieIcon,
-  GitPullRequest,
-  KeyRound,
-  LogOut,
-  Settings,
-  Users,
-} from "lucide-react";
+import { ChevronsUpDown, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
-import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
-import { useOpenConsentSettings } from "#app/telemetry/consent-gate.tsx";
 
 export interface UserMenuProps {
   organizationSwitcher?: ReactNode;
-  /** Rendered inside the organization group, only for organization admins. */
-  organizationItems?: ReactNode;
 }
 
-export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuProps) {
-  const openConsentSettings = useOpenConsentSettings();
+export function UserMenu({ organizationSwitcher }: UserMenuProps) {
   const { data: session } = authClient.useSession();
   const { data: activeOrg } = authClient.useActiveOrganization();
-  const userRole = activeOrg?.members?.find((m) => m.userId === session?.user?.id)?.role;
-  const { githubEnabled } = useRouteContext({ from: "__root__" });
-  const isAdmin = isOrganizationAdmin(userRole);
   const { isMobile } = useSidebar();
 
   if (!session?.user) {
@@ -108,41 +89,6 @@ export function UserMenu({ organizationSwitcher, organizationItems }: UserMenuPr
                 {organizationSwitcher}
               </>
             ) : null}
-            {activeOrg && isAdmin ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Organization settings</DropdownMenuLabel>
-                  <DropdownMenuItem render={<Link to="/users-management" />} nativeButton={false}>
-                    <Users />
-                    Members
-                  </DropdownMenuItem>
-                  <DropdownMenuItem render={<Link to="/api-keys" />} nativeButton={false}>
-                    <KeyRound />
-                    API keys
-                  </DropdownMenuItem>
-                  {githubEnabled ? (
-                    <DropdownMenuItem render={<Link to="/github" />} nativeButton={false}>
-                      <GitPullRequest />
-                      GitHub
-                    </DropdownMenuItem>
-                  ) : null}
-                  {organizationItems}
-                </DropdownMenuGroup>
-              </>
-            ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Account &amp; privacy</DropdownMenuLabel>
-              <DropdownMenuItem render={<Link to="/account" />} nativeButton={false}>
-                <Settings />
-                Account settings
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={openConsentSettings}>
-                <CookieIcon />
-                Privacy preferences
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() =>

@@ -55,7 +55,11 @@ export function ShellBreadcrumb({ nav }: { nav: readonly NavGroup[] }) {
 
   if (crumbs.length === 0) return null;
 
-  const section = findNavSection(nav, matches.at(-1)?.pathname ?? "");
+  const found = findNavSection(nav, matches.at(-1)?.pathname ?? "");
+  const section = found && {
+    accent: found.group.accent,
+    icon: found.group.icon ?? found.item.icon,
+  };
 
   return (
     <Breadcrumb className="min-w-0">
@@ -65,8 +69,8 @@ export function ShellBreadcrumb({ nav }: { nav: readonly NavGroup[] }) {
         {/* The section's sidebar icon, in its colour, so the page carries the
             colour of the place you clicked. */}
         {section && (
-          <BreadcrumbItem aria-hidden className={cn(section.group.accent, "shrink-0")}>
-            <section.item.icon className="size-3.5 text-(--nav-accent)" />
+          <BreadcrumbItem aria-hidden className={cn(section.accent, "shrink-0")}>
+            <section.icon className="size-3.5 text-(--nav-accent)" />
           </BreadcrumbItem>
         )}
         {crumbs.map((crumb, i) => {

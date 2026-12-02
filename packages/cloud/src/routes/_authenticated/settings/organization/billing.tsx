@@ -1,6 +1,5 @@
 import { formatDay } from "@everr/ui/lib/timestamp";
 import { PageHeader } from "@everr/ui/components/page-layout";
-import { authClient } from "@everr/app/identity/client";
 import { Badge } from "@everr/ui/components/badge";
 import { Button } from "@everr/ui/components/button";
 import {
@@ -24,19 +23,14 @@ import {
   Zap,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { BillingOwnerCard } from "../../../../../../components/billing-owner-card";
-import {
-  getOrgEntitlement,
-  getOrgPortalUrl,
-  startOrgCheckout,
-} from "../../../../../../data/billing";
+import { BillingOwnerCard } from "../../../../components/billing-owner-card";
+import { getOrgPortalUrl, startOrgCheckout } from "../../../../data/billing";
+import { billingEntitlementOptions } from "../../../../data/billing-options";
 
-export const Route = createFileRoute(
-  "/_authenticated/_organization/_dashboard/_padded/_admin/billing",
-)({
-  staticData: { breadcrumb: "Plan & Billing", hideTimeRangePicker: true },
+export const Route = createFileRoute("/_authenticated/settings/organization/billing")({
+  staticData: { breadcrumb: "Billing", allowDuringOrganizationSetup: true },
   head: () => ({
-    meta: [{ title: "Everr - Plan & Billing" }],
+    meta: [{ title: "Everr - Billing" }],
   }),
   component: BillingPage,
 });
@@ -59,19 +53,14 @@ const HOBBY_FEATURES = [
 const PRO_FEATURES = ["Everything in Hobby", "Premium support", "White-glove onboarding"];
 
 function BillingPage(): ReactElement {
-  const { data: activeOrg } = authClient.useActiveOrganization();
-
-  const { data: entitlement } = useQuery({
-    queryKey: ["billing", "entitlement", activeOrg?.id],
-    enabled: Boolean(activeOrg?.id),
-    queryFn: () => getOrgEntitlement(),
-  });
+  const { organization } = Route.useRouteContext();
+  const { data: entitlement } = useQuery(billingEntitlementOptions(organization.id));
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
-      <Header orgName={activeOrg?.name} />
+      <Header orgName={organization.name} />
       <Body entitlement={entitlement} />
-      {activeOrg?.id && <BillingOwnerCard orgId={activeOrg.id} />}
+      <BillingOwnerCard orgId={organization.id} />
     </div>
   );
 }
@@ -95,14 +84,13 @@ function Body({ entitlement }: { entitlement: Entitlement | undefined }) {
   );
 }
 
-function Header({ orgName }: { orgName?: string }) {
+function Header({ orgName }: { orgName: string }) {
   return (
     <PageHeader
-      title="Plan & Billing"
+      title="Billing"
       lede={
         <>
-          Manage the plan and billing for{" "}
-          <span className="font-medium">{orgName ?? "your organization"}</span>.
+          Manage the plan and billing for <span className="font-medium">{orgName}</span>.
         </>
       }
     />
