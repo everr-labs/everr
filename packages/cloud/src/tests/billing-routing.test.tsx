@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
 import {
   createFileRoute,
@@ -6,42 +7,81 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 const billing = vi.hoisted(() => ({
   getSuspendedOrgRecovery: vi.fn(),
+  getOrgEntitlement: vi.fn(),
 }));
-const organization = vi.hoisted(() => ({ memberRole: "owner" }));
+const organization = vi.hoisted(() => ({
+  memberRole: "owner",
+  name: "Acme",
+  githubEnabled: true,
+  ready: true,
+  suspended: false,
+  inSetup: false,
+}));
 
 vi.mock("../data/billing", () => ({
   ...billing,
-  getOrgEntitlement: vi.fn(),
   getOrgPortalUrl: vi.fn(),
+  getOrgBillingSettings: vi.fn().mockResolvedValue(null),
   startOrgCheckout: vi.fn(),
   downgradeSuspendedOrganization: vi.fn(),
 }));
-vi.mock("@everr/app/identity/client", () => ({
-  authClient: { useActiveOrganization: () => ({ data: null }) },
+vi.mock("@everr/app/data/product", () => ({
+  getActiveOrgPolicy: async () => ({ access: organization.suspended ? "suspended" : "enabled" }),
+}));
+vi.mock("@everr/app/data/organization-access", () => ({
+  getActiveOrganizationAccess: async () => ({
+    status: "available",
+    organization: {
+      id: "org-1",
+      name: organization.name,
+      metadata: { clickhouseReady: organization.ready },
+    },
+    memberRole: organization.memberRole,
+    entryRedirect: organization.inSetup ? { to: "/organization-setup" } : undefined,
+  }),
 }));
 
-// Keep the generated topology, the organization guard, and the suspended
-// billing route. Other pages are irrelevant here and would pull in unrelated
-// server dependencies.
+const testedRoutes = [
+  "/_organization/-_settings.tsx",
+  "/_organization/settings/index.tsx",
+  "/_organization/settings/_appAccess.tsx",
+  "/_organization/_dashboard/_padded/billing.tsx",
+  "/_organization/_dashboard/_padded/billing_.suspended.tsx",
+  "/_organization/settings/billing.tsx",
+  "/_organization/api-keys.tsx",
+  "/_organization/github.tsx",
+  "/_organization/users-management.tsx",
+];
+
+// Exercise the real redirects, route guards and settings layout in the Cloud tree.
+
 for (const path of [
   ...productRouteFiles,
   ...Object.keys(import.meta.glob("../routes/**/*.{ts,tsx}")).map(
     (path) => new URL(path, import.meta.url).pathname,
   ),
 ]) {
-  if (path.endsWith("/_admin.tsx") || path.endsWith("/billing_.suspended.tsx")) continue;
+  if (
+    path === sharedRouteModules.organization ||
+    testedRoutes.some((suffix) => path.endsWith(suffix))
+  )
+    continue;
   vi.doMock(path, () => ({
     Route:
       path === sharedRouteModules.root
         ? createRootRoute({
             beforeLoad: () => ({
-              memberRole: organization.memberRole,
-              session: { session: { id: "session-1", activeOrganizationId: "org-1" } },
+              githubEnabled: organization.githubEnabled,
+              session: {
+                user: { id: "user-1" },
+                session: { id: "session-1", activeOrganizationId: "org-1" },
+              },
             }),
           })
         : createFileRoute()({}),
@@ -50,19 +90,39 @@ for (const path of [
 
 const { routeTree } = await import("@composition/routes");
 
+beforeEach(() => {
+  organization.memberRole = "owner";
+  organization.githubEnabled = true;
+  organization.ready = true;
+  organization.suspended = false;
+  organization.inSetup = false;
+  billing.getOrgEntitlement.mockImplementation(async () => ({
+    plan: "pro",
+    appState: organization.suspended ? "suspended" : "pro",
+    status: "active",
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
+  }));
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
 async function visit(path: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createRouter({
     routeTree,
-    context: { queryClient: new QueryClient(), explore: fakeExploreBackend() },
+    context: { queryClient, explore: fakeExploreBackend() },
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
-  render(<RouterProvider router={router} />);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
   return router;
 }
 
@@ -83,6 +143,9 @@ test.each(["owner", "admin", "member"])(
     expect(screen.queryByRole("button", { name: "Manage billing" }) !== null).toBe(
       role !== "member",
     );
+    expect(screen.queryByRole("link", { name: "Billing settings" })?.getAttribute("href")).toBe(
+      role === "member" ? undefined : "/settings/billing",
+    );
     expect(screen.queryByRole("button", { name: "Downgrade to Hobby" }) !== null).toBe(
       role === "owner",
     );
@@ -92,16 +155,98 @@ test.each(["owner", "admin", "member"])(
   },
 );
 
-test.each(["/billing", "/api-keys", "/github", "/users-management"])(
-  "%s shows unauthorized without changing the URL",
-  async (path) => {
-    organization.memberRole = "member";
-    const router = await visit(path);
-    expect(await screen.findByRole("heading", { name: "Not authorized" })).toBeVisible();
-    expect(router.state.location.pathname).toBe(path);
-    expect(billing.getSuspendedOrgRecovery).not.toHaveBeenCalled();
-  },
-);
+test.each([
+  ["/billing", "/settings/billing"],
+  ["/api-keys", "/settings/api-keys"],
+  ["/github", "/settings/integrations"],
+  ["/users-management", "/settings/members"],
+])("redirects %s and enforces authorization on %s", async (path, destination) => {
+  organization.memberRole = "member";
+  const router = await visit(path);
+  expect(await screen.findByRole("heading", { name: "Not authorized" })).toBeVisible();
+  expect(router.state.location.pathname).toBe(destination);
+  expect(billing.getOrgEntitlement).not.toHaveBeenCalled();
+  expect(billing.getSuspendedOrgRecovery).not.toHaveBeenCalled();
+});
+
+test("opens General by default and links back to the active Organization home", async () => {
+  const router = await visit("/settings");
+
+  expect(router.state.location.pathname).toBe("/settings/general");
+  expect(await screen.findByText("Acme")).toBeVisible();
+  expect(screen.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Billing" })).toHaveAttribute(
+    "href",
+    "/settings/billing",
+  );
+  expect(screen.getByRole("link", { name: "Members" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "API keys" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Third-party integrations" })).toBeVisible();
+
+  await userEvent.click(screen.getByRole("link", { name: "Back to app" }));
+  expect(router.state.location.pathname).toBe("/");
+});
+
+test.each(["suspended", "provisioning"])("keeps Billing available while %s", async (state) => {
+  organization.suspended = state === "suspended";
+  organization.ready = state !== "provisioning";
+  billing.getSuspendedOrgRecovery.mockResolvedValue({
+    entitlement: { appState: "suspended" },
+    canManageBilling: true,
+  });
+  const router = await visit("/settings/billing");
+
+  expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
+  const sidebar = within(screen.getByRole("navigation", { name: "Organization settings" }));
+  expect(sidebar.getByRole("link", { name: "Back to app" })).toBeVisible();
+  expect(sidebar.getByRole("link", { name: "Billing" })).toHaveAttribute("aria-current", "page");
+  for (const name of ["General", "Members", "API keys", "Third-party integrations"]) {
+    expect(sidebar.queryByRole("link", { name })).toBeNull();
+  }
+
+  await act(() => router.navigate({ to: "/settings/general" }));
+  expect(router.state.location.pathname).toBe(
+    state === "suspended" ? "/billing/suspended" : "/organization-pending",
+  );
+});
+
+test("preserves the GitHub callback outcome when following a legacy URL", async () => {
+  const router = await visit("/github?github_install=error&reason=already_linked");
+
+  expect(router.state.location.pathname).toBe("/settings/integrations");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Failed to link GitHub installation (already_linked).",
+  );
+});
+
+test.each([
+  ["/billing", false],
+  ["/settings/billing", true],
+])("keeps %s usable during Organization setup with storage ready=%s", async (path, ready) => {
+  organization.ready = ready;
+  organization.inSetup = true;
+  const router = await visit(path);
+
+  expect(router.state.location.pathname).toBe("/settings/billing");
+  expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "General" })).toBeNull();
+
+  await userEvent.click(screen.getByRole("link", { name: "Back to app" }));
+  expect(router.state.location.pathname).toBe("/organization-setup");
+});
+
+test("restores Settings sections when Billing refreshes a recovered subscription", async () => {
+  organization.suspended = true;
+  const router = await visit("/settings/billing");
+  expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "General" })).toBeNull();
+
+  organization.suspended = false;
+  await act(() => router.options.context.queryClient.invalidateQueries());
+
+  expect(await screen.findByRole("link", { name: "General" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/settings/billing");
+});
 
 test.each(["hobby", "pro"])("%s organizations leave recovery", async (appState) => {
   billing.getSuspendedOrgRecovery.mockResolvedValue({
@@ -113,4 +258,3 @@ test.each(["hobby", "pro"])("%s organizations leave recovery", async (appState) 
 });
 
 import { fakeExploreBackend } from "@everr/telemetry-explorer/testing";
-import { QueryClient } from "@tanstack/react-query";

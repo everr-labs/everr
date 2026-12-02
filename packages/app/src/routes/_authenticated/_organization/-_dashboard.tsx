@@ -4,8 +4,6 @@ import { z } from "zod";
 import { DashboardLayout } from "#app/components/dashboard-layout.tsx";
 
 const DashboardSearchSchema = ShellSearchSchema.extend({
-  github_install: z.string().optional(),
-  reason: z.string().optional(),
   // Active preview (a preview/branch name). App-wide context: retained across
   // navigation (below) so the whole app stays in the same preview until the
   // user switches back to Live. Absent = Live. Bounded here (matching the

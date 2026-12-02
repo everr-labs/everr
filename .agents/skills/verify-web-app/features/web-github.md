@@ -1,10 +1,10 @@
 # Web GitHub connection and webhook ingress
 
-Admins connect GitHub from `/github`: `Install GitHub App` opens `/api/github/install/start`, which redirects to the App's GitHub install page with a signed `state`; GitHub then calls back and links the installation to the organization. GitHub delivers `workflow_run`/`workflow_job` webhooks to `/webhook/github`, which verifies the HMAC signature, queues collector and status jobs, and drops events whose installation is not linked to any organization.
+Admins connect GitHub from `/settings/integrations`: `Install GitHub App` opens `/api/github/install/start`, which redirects to the App's GitHub install page with a signed `state`; GitHub then calls back and links the installation to the organization. GitHub delivers `workflow_run`/`workflow_job` webhooks to `/webhook/github`, which verifies the HMAC signature, queues collector and status jobs, and drops events whose installation is not linked to any organization.
 
 ## Sub-features
 
-- `gh-page` `/github` shows `Connect the Everr GitHub App` and `Install GitHub App`.
+- `gh-page` `/settings/integrations` shows `Connect the Everr GitHub App` and `Install GitHub App`.
 - `gh-install-start-anon` `/api/github/install/start` without a session returns `401 unauthenticated`.
 - `gh-install-redirect` signed in as admin, install start redirects to `GITHUB_APP_INSTALL_URL` with `state` (blocked past this point: needs a real App).
 - `gh-webhook-method` `GET /webhook/github` returns `405 method not allowed`.
@@ -16,7 +16,7 @@ Admins connect GitHub from `/github`: `Install GitHub App` opens `/api/github/in
 
 ## How to get to it (user POV)
 
-- Sidebar admin area or `/github`, then `Install GitHub App` (opens a new tab).
+- **Settings** > **Third-party integrations** or `/settings/integrations`, then `Install GitHub App` (opens a new tab).
 - GitHub itself POSTs to `/webhook/github` (in dev through smee, `SMEE_CHANNEL`).
 
 ## Driving it with verify-web-app
@@ -25,7 +25,7 @@ Preconditions:
 
 - The default graph uses the real GitHub App settings and Smee channel in each package's existing dotenv file, as described in CONTRIBUTING.md. `WEB DOCTOR OK`; for `gh-page`, `eval "$($V web-browser-env)"` in the driving shell and this run's browser signed in as the sign-up user (an admin).
 
-- **Page.** Run `agent-browser open "$WEB/github" && agent-browser wait --text "Install GitHub App" && ab_save github-01-page`. `github-01-page.txt` contains `Connect the Everr GitHub App` and `Install GitHub App` (`gh-page`). The install button opens the configured real GitHub App. Complete installation only when that external action is part of the requested verification.
+- **Page.** Run `agent-browser open "$WEB/settings/integrations" && agent-browser wait --text "Install GitHub App" && ab_save github-01-page`. `github-01-page.txt` contains `Connect the Everr GitHub App` and `Install GitHub App` (`gh-page`). The install button opens the configured real GitHub App. Complete installation only when that external action is part of the requested verification.
 - **Install start without a session.** Run `$V web-http install-start-anon GET /api/github/install/start`. Status `401`, body `unauthenticated` (`gh-install-start-anon`).
 - **Webhook rejections.** Run `$V web-http webhook-get GET /webhook/github` (expect `405`), `$V web-http webhook-unsigned POST /webhook/github -H 'content-type: application/json' --data '{}'` (expect `401 missing signature`), `$V web-http webhook-badsig POST /webhook/github -H 'content-type: application/json' -H 'x-hub-signature-256: sha256=00' --data '{}'` (expect `401 invalid signature`).
 - **Signed delivery.** Run `$V web-webhook webhook-signed workflow_run workflow-run.webhook.json`. Status `202`; `http/webhook-signed/delivery.txt` holds the delivery id. Within a few seconds `web.log` shows `Completed task <n> (github-events/status, ...) with success` and `... (github-events/collector, ...) with success` (`gh-webhook-accepted`).

@@ -139,23 +139,25 @@ describe("User menu", () => {
     },
   );
 
-  it("opens the flat menu without losing the menu group context", async () => {
+  it("keeps switching and personal actions in the profile menu", async () => {
     mocks.githubEnabled = true;
     const user = userEvent.setup();
     renderUserMenu();
 
     await user.click(screen.getByRole("button", { name: /Test User/ }));
 
-    expect(await screen.findByText("Organization settings")).toBeVisible();
-    expect(await screen.findByRole("menuitem", { name: "GitHub" })).toHaveAttribute(
-      "href",
-      "/github",
-    );
-    expect(screen.getByText("Account & privacy")).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Plan & Billing" })).toHaveAttribute(
-      "href",
-      "/billing",
-    );
+    expect(await screen.findByRole("menuitem", { name: "Acme" })).toBeVisible();
+    for (const name of [
+      "Create organization",
+      "Account settings",
+      "Privacy preferences",
+      "Log out",
+    ]) {
+      expect(screen.getByRole("menuitem", { name })).toBeVisible();
+    }
+    for (const name of ["Members", "API keys", "GitHub", "Plan & Billing"]) {
+      expect(screen.queryByRole("menuitem", { name })).toBeNull();
+    }
   });
 
   it("opens privacy settings from the menu and preserves the saved choice", async () => {

@@ -1,6 +1,6 @@
 # Web API keys
 
-An organization admin creates organization-scoped `ek_` keys on `/api-keys`, choosing a name, an expiration and capabilities (`Send telemetry`, `Manage as code`). The full key is shown once, then the list shows the name and a truncated prefix. Public (browser) keys are a separate section on the same page.
+An organization admin creates organization-scoped `ek_` keys on `/settings/api-keys`, choosing a name, an expiration and capabilities (`Send telemetry`, `Manage as code`). The full key is shown once, then the list shows the name and a truncated prefix. Public (browser) keys are a separate section on the same page.
 
 ## Sub-features
 
@@ -14,7 +14,7 @@ An organization admin creates organization-scoped `ek_` keys on `/api-keys`, cho
 
 ## How to get to it (user POV)
 
-- Sidebar admin area, or open `/api-keys` directly. Choose `New key`.
+- From **Settings**, choose **API keys**, or open `/settings/api-keys` directly. Choose `New key`.
 - The Home onboarding links here when it needs a key.
 
 ## Driving it with verify-web-app
@@ -29,7 +29,7 @@ Preconditions:
 - **Create, list, reload.** Run:
 
   ```bash
-  agent-browser open "$WEB/api-keys" && agent-browser wait --text "No organization keys yet" && ab_save api-keys-01-empty "API keys page before any key: No organization keys yet"
+  agent-browser open "$WEB/settings/api-keys" && agent-browser wait --text "No organization keys yet" && ab_save api-keys-01-empty "API keys page before any key: No organization keys yet"
   agent-browser find role button click --name "New key" && agent-browser wait --text "Send telemetry"
   agent-browser fill "#api-key-name" "$VERIFY_KEY_NAME" && agent-browser find role switch click --name "Send telemetry"
   [ "${VERIFY_KEY_MANAGE:-0}" = 1 ] && agent-browser find role switch click --name "Manage as code"
@@ -56,7 +56,7 @@ Preconditions:
 - **Public key.** Needs `SDK_PAGE_ORIGIN` from `web-browser-env` (the origin `web-sdk-page` serves on). Run:
 
   ```bash
-  agent-browser open "$WEB/api-keys" && agent-browser wait --text "New public key"
+  agent-browser open "$WEB/settings/api-keys" && agent-browser wait --text "New public key"
   agent-browser eval '[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "New public key").focus()' && agent-browser press Enter && agent-browser wait --text "Allowed origins"
   agent-browser find label "Name" fill "$VERIFY_KEY_NAME-public" && agent-browser find label "Allowed origins" fill "$SDK_PAGE_ORIGIN" && ab_save api-keys-06-public-form
   agent-browser find role button click --name "Create public key" && agent-browser wait --text "Your public key" && ab_save api-keys-07-public-issued

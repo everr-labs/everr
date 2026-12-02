@@ -9,6 +9,7 @@ const routeMounts = {
   welcome: "/_welcome",
   signedIn: "/_welcome/_signedIn",
   organizationDashboard: "/_authenticated/_organization/_dashboard",
+  organizationSettings: "/_authenticated/_organization/settings",
 } as const;
 
 /** URLs and nesting are explicit; source files can live anywhere in the package. */
@@ -63,6 +64,7 @@ const compositionNames = [
   "ui",
   "pages",
   "layouts",
+  "settings",
   "routes",
 ] as const;
 
@@ -199,6 +201,12 @@ export function appRoutes(composition: AppComposition) {
                   id: "_dashboard",
                   file: "routes/_authenticated/_organization/-_dashboard.tsx",
                   children: at("organizationDashboard"),
+                },
+                {
+                  type: "route" as const,
+                  path: "settings",
+                  file: "routes/_authenticated/_organization/-_settings.tsx",
+                  children: at("organizationSettings"),
                 },
               ],
             },

@@ -19,6 +19,14 @@ _Avoid_: using Tenant as a plain synonym for Organization
 The single Organization a session — or a connected client — is currently acting as; its telemetry is what queries read. For an MCP connection it is chosen when access is authorized and stays fixed for that connection.
 _Avoid_: last-used organization, current org, default org
 
+**Organization settings**:
+Settings that apply to an Organization, including its identity, Members, API Keys, and third-party integrations. For a Cloud Organization, they also include its Plan and billing.
+_Avoid_: Account settings
+
+**Account settings**:
+Settings for a User's personal account that apply across their Organization Memberships.
+_Avoid_: Organization settings
+
 **User**:
 A person who uses Everr, typically the developer working on the code. Everr is built for Users and Agents at the same level: its telemetry is meant to be equally usable by a human and by an AI, neither above the other. A User can belong to zero or more Organizations through Memberships.
 _Avoid_: end user, customer

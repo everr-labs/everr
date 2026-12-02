@@ -5,18 +5,9 @@ import {
   DropdownMenuLabel,
 } from "@everr/ui/components/dropdown-menu";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Check, CreditCard, Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useOrganizationActivation } from "../components/use-organization-activation";
-
-export function OrganizationMenuItems() {
-  return (
-    <DropdownMenuItem render={<Link to="/billing" />} nativeButton={false}>
-      <CreditCard />
-      Plan &amp; Billing
-    </DropdownMenuItem>
-  );
-}
 
 import { OrganizationSwitcher } from "../components/organization-switcher";
 
