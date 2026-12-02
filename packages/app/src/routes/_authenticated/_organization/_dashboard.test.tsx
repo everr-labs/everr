@@ -322,7 +322,7 @@ describe("dashboard layout", () => {
     expect(Boolean(timeRangePicker())).toBe(shown);
   });
 
-  it("saves privacy preferences inline on Profile without an organization", async () => {
+  it("applies privacy preferences inline on Profile without an organization", async () => {
     const { router } = renderLayout({
       path: "/settings/account/profile",
       activeOrganizationId: "",
@@ -343,14 +343,12 @@ describe("dashboard layout", () => {
     expect(screen.queryByRole("button", { name: "Deny" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Accept all" })).not.toBeInTheDocument();
 
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
     await user.click(analytics);
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Privacy preferences saved.");
     expect(analytics).toBeChecked();
 
     await user.click(analytics);
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Privacy preferences saved.");
     expect(analytics).not.toBeChecked();
     expect(router.state.location.pathname).toBe("/settings/account/profile");
   });
