@@ -6,6 +6,8 @@ OpenTelemetry has no profiles SDK for most languages yet, so each runtime below 
 
 ## Go
 
+For a Laravel Go app, use [Laravel Go](laravel-go.md) instead: `everrlaravel` starts this profiler for you.
+
 Use `github.com/everr-labs/everr/sdk/go/profiler`. Every interval (15s by default) it posts:
 
 - a CPU profile: `cpu`/`nanoseconds` and `samples`/`count`.
