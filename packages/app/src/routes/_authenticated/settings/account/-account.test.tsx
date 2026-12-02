@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { ConsentGate } from "#app/telemetry/consent-gate.tsx";
 
 const mocks = vi.hoisted(() => ({
   googleEnabled: true,
@@ -82,7 +83,9 @@ function renderPage(route: { options: { component?: unknown } } = SecurityRoute)
   const Component = route.options.component as React.ComponentType;
   render(
     <QueryClientProvider client={client}>
-      <Component />
+      <ConsentGate initialConsent="denied">
+        <Component />
+      </ConsentGate>
     </QueryClientProvider>,
   );
 }

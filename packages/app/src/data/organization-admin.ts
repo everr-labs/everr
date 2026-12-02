@@ -7,6 +7,13 @@ export { NotOrganizationAdminError };
 
 type OrganizationAccess = Awaited<ReturnType<typeof getActiveOrganizationAccess>>;
 
+export function refreshOrganizationAccess(
+  queryClient: QueryClient,
+  session: Parameters<typeof organizationAccessKey>[0],
+) {
+  return refetchRouteAccess<OrganizationAccess>(queryClient, organizationAccessKey(session));
+}
+
 // Route guard for the admin pages. The admin server functions check the role
 // themselves; this only picks the page.
 export async function requireOrganizationAdmin({
@@ -20,10 +27,7 @@ export async function requireOrganizationAdmin({
 }) {
   if (isOrganizationAdmin(memberRole)) return;
   // The role is cached, and a promotion made elsewhere does not reset it.
-  const access = await refetchRouteAccess<OrganizationAccess>(
-    queryClient,
-    organizationAccessKey(session),
-  );
+  const access = await refreshOrganizationAccess(queryClient, session);
   if (access?.status === "available" && isOrganizationAdmin(access.memberRole))
     return { memberRole: access.memberRole };
   throw new NotOrganizationAdminError();

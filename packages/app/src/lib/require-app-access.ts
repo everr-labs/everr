@@ -9,6 +9,23 @@ import {
 
 const policyKey = (organizationId: string) => ["policy", organizationId];
 
+export const appAccessQuery = (organizationId: string) =>
+  routeAccessQuery(policyKey(organizationId), () => getActiveOrgPolicy());
+
+export async function readAppAccess(
+  queryClient: QueryClient,
+  organizationId: string,
+  href: string,
+) {
+  const policy = await ensureRouteAccess(queryClient, appAccessQuery(organizationId), href);
+  if (policy.access !== "suspended") return policy;
+
+  // A restored subscription can leave a refusal in the cache.
+  return (
+    (await refetchRouteAccess<typeof policy>(queryClient, policyKey(organizationId))) ?? policy
+  );
+}
+
 export async function requireAppAccess({
   context: { queryClient, organization },
   location,
@@ -16,23 +33,7 @@ export async function requireAppAccess({
   context: { queryClient: QueryClient; organization: { id: string } };
   location: { href: string };
 }) {
-  const entitlement = await ensureRouteAccess(
-    queryClient,
-    routeAccessQuery(policyKey(organization.id), () => getActiveOrgPolicy()),
-    location.href,
-  );
-  try {
-    navigation.ensureAppAccess(entitlement);
-    return { entitlement };
-  } catch (refusal) {
-    // A restored subscription or an upgrade made elsewhere leaves the cached
-    // policy refusing.
-    const fresh = await refetchRouteAccess<typeof entitlement>(
-      queryClient,
-      policyKey(organization.id),
-    );
-    if (!fresh) throw refusal;
-    navigation.ensureAppAccess(fresh);
-    return { entitlement: fresh };
-  }
+  const entitlement = await readAppAccess(queryClient, organization.id, location.href);
+  navigation.ensureAppAccess(entitlement);
+  return { entitlement };
 }

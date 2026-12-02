@@ -1,3 +1,5 @@
+import { getActiveOrganizationAccess } from "@everr/app/data/organization-access";
+import { organizationAccessKey, routeAccessQuery } from "@everr/app/lib/route-access-cache";
 import { ConsentGate } from "@everr/app/telemetry/consent-gate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
@@ -56,7 +58,7 @@ vi.mock("@everr/app/data/product", () => ({
   getActiveOrgPolicy: async () => ({ access: organization.suspended ? "suspended" : "enabled" }),
 }));
 vi.mock("@everr/app/data/organization-access", () => ({
-  getActiveOrganizationAccess: async () => ({
+  getActiveOrganizationAccess: vi.fn(async () => ({
     status: "available",
     organization: {
       id: organization.activeId,
@@ -65,7 +67,7 @@ vi.mock("@everr/app/data/organization-access", () => ({
     },
     memberRole: organization.activeId === "org-1" ? organization.memberRole : "member",
     entryRedirect: organization.inSetup ? { to: "/organization-setup" } : undefined,
-  }),
+  })),
 }));
 
 const testedRoutes = [
@@ -134,8 +136,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function visit(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function visit(
+  path: string,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const router = createRouter({
     routeTree,
     context: { queryClient, explore: fakeExploreBackend() },
@@ -213,19 +217,22 @@ test("opens General by default and links back to the active Organization home", 
   expect(router.state.location.pathname).toBe("/");
 });
 
-test("switches to another Organization from the Settings sidebar and opens its home", async () => {
-  const router = await visit("/settings");
-  const user = userEvent.setup();
+test.each(["/settings", "/settings/account/profile", "/settings/account/security"])(
+  "opens the selected Organization's home when switching from %s",
+  async (path) => {
+    const router = await visit(path);
+    const user = userEvent.setup();
 
-  expect(
-    await screen.findByRole("link", { name: /everr.*observability made simple/i }),
-  ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /Test User/ }));
-  await user.click(await screen.findByRole("menuitem", { name: "Other Organization" }));
+    expect(
+      await screen.findByRole("link", { name: /everr.*observability made simple/i }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Test User/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Other Organization" }));
 
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(organization.activeId).toBe("org-2");
-});
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(organization.activeId).toBe("org-2");
+  },
+);
 
 test.each(["suspended", "provisioning"])("keeps Billing available while %s", async (state) => {
   organization.suspended = state === "suspended";
@@ -234,8 +241,9 @@ test.each(["suspended", "provisioning"])("keeps Billing available while %s", asy
     entitlement: { appState: "suspended" },
     canManageBilling: true,
   });
-  const router = await visit("/settings/organization/billing");
+  const router = await visit("/settings");
 
+  expect(router.state.location.pathname).toBe("/settings/organization/billing");
   expect(await screen.findByRole("heading", { name: "Billing" })).toBeVisible();
   const sidebar = within(screen.getByRole("navigation", { name: "Settings" }));
   expect(sidebar.getByRole("link", { name: "Back to app" })).toBeVisible();
@@ -262,6 +270,8 @@ test("preserves the GitHub callback outcome when following a legacy URL", async 
 test.each([
   ["/billing", false],
   ["/settings/organization/billing", true],
+  ["/settings", true],
+  ["/settings/organization", false],
 ])("keeps %s usable during Organization setup with storage ready=%s", async (path, ready) => {
   organization.ready = ready;
   organization.inSetup = true;
@@ -273,6 +283,36 @@ test.each([
 
   await userEvent.click(screen.getByRole("link", { name: "Back to app" }));
   expect(router.state.location.pathname).toBe("/organization-setup");
+});
+
+test("keeps Security accessible when reading organization access fails", async () => {
+  vi.mocked(getActiveOrganizationAccess).mockRejectedValueOnce(new Error("Service unavailable"));
+  const router = await visit("/settings/account/security");
+
+  const sidebar = within(await screen.findByRole("navigation", { name: "Settings" }));
+  expect(router.state.location.pathname).toBe("/settings/account/security");
+  expect(sidebar.getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "page");
+  expect(sidebar.queryByRole("link", { name: "Billing" })).toBeNull();
+});
+
+test.each([
+  ["member", "admin", "/settings/organization/general"],
+  ["admin", "member", "/settings/account/profile"],
+])("refreshes a cached %s role after it changes to %s", async (cached, current, destination) => {
+  const queryClient = new QueryClient();
+  organization.memberRole = cached;
+  await queryClient.ensureQueryData(
+    routeAccessQuery(
+      organizationAccessKey({ session: { id: "session-1", activeOrganizationId: "org-1" } }),
+      () => getActiveOrganizationAccess(),
+    ),
+  );
+  organization.memberRole = current;
+  const router = await visit("/settings", queryClient);
+
+  expect(router.state.location.pathname).toBe(destination);
+  const sidebar = within(await screen.findByRole("navigation", { name: "Settings" }));
+  expect(Boolean(sidebar.queryByRole("link", { name: "General" }))).toBe(current === "admin");
 });
 
 test.each(["/settings/account/profile", "/settings/account/security"])(
@@ -311,6 +351,21 @@ test("restores Settings sections when Billing refreshes a recovered subscription
 
   expect(await screen.findByRole("link", { name: "General" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/settings/organization/billing");
+});
+
+test("opens General when a cached suspension has cleared", async () => {
+  organization.suspended = true;
+  const router = await visit("/settings/account/profile");
+  expect(screen.queryByRole("link", { name: "General" })).toBeNull();
+
+  organization.suspended = false;
+  await act(() => router.navigate({ to: "/settings" }));
+
+  expect(router.state.location.pathname).toBe("/settings/organization/general");
+  const sidebar = within(await screen.findByRole("navigation", { name: "Settings" }));
+  for (const name of ["General", "Members", "API keys"]) {
+    expect(sidebar.getByRole("link", { name })).toBeVisible();
+  }
 });
 
 test.each(["hobby", "pro"])("%s organizations leave recovery", async (appState) => {

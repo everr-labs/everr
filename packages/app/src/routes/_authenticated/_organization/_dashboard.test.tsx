@@ -15,13 +15,14 @@ import { DeleteAccountDialog } from "#app/components/account-settings/delete-acc
 import { homeStatusQueryOptions } from "#app/data/onboarding/options.ts";
 import { ConsentGate } from "#app/telemetry/consent-gate.tsx";
 
-const settings = vi.hoisted(() => ({ name: "Acme", memberRole: "owner" }));
+const settings = vi.hoisted(() => ({ name: "Acme", memberRole: "owner", inSetup: false }));
 
 vi.mock("#app/data/organization-access.ts", () => ({
   getActiveOrganizationAccess: async () => ({
     status: "available",
     organization: { id: "test_org", name: settings.name, metadata: null },
     memberRole: settings.memberRole,
+    entryRedirect: settings.inSetup ? { to: "/setup" } : undefined,
   }),
 }));
 
@@ -87,15 +88,18 @@ function renderLayout({
   activeOrganizationId = "test_org",
   memberRole = "owner",
   githubEnabled = false,
+  inSetup = false,
 }: {
   path?: string;
   status?: HomeStatus;
   activeOrganizationId?: string;
   memberRole?: string;
   githubEnabled?: boolean;
+  inSetup?: boolean;
 } = {}) {
   settings.name = "Acme";
   settings.memberRole = memberRole;
+  settings.inSetup = inSetup;
   const client = new QueryClient();
   clients.push(client);
   const rootRoute = createRootRoute({
@@ -365,6 +369,19 @@ describe("dashboard layout", () => {
     expect(screen.getByRole("navigation", { name: "breadcrumb" })).toHaveTextContent("Profile");
     expect(timeRangePicker()).toBeNull();
   });
+
+  it.each(["/settings", "/settings/organization"])(
+    "defaults %s to Profile during setup when Billing is unavailable",
+    async (path) => {
+      const { router } = renderLayout({ path, inSetup: true });
+
+      expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
+      expect(router.state.location.pathname).toBe("/settings/account/profile");
+      const sidebar = within(screen.getByRole("navigation", { name: "Settings" }));
+      expect(sidebar.queryByRole("link", { name: "General" })).toBeNull();
+      expect(sidebar.queryByRole("link", { name: "Billing" })).toBeNull();
+    },
+  );
 
   it("keeps the Organization pages beside Account for an admin", async () => {
     const { router } = renderLayout({ path: "/settings/organization/general" });
