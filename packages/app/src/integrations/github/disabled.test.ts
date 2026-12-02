@@ -7,7 +7,7 @@ vi.mock("../../server/github-events/enqueue", () => ({
 }));
 
 import { auth } from "#app/identity/server.ts";
-import { getGithubAppInstallStatus, getInstallationRepos } from "../../data/github";
+import { getGithubAppInstallStatus } from "../../data/github";
 import { enqueueWebhookEvent } from "../../server/github-events/enqueue";
 import { handleGitHubWebhookRequest } from "../../server/github-events/webhook";
 import { handleInstallCallback } from "./install-callback";
@@ -24,10 +24,7 @@ describe("disabled GitHub integration", () => {
       expect(enqueueWebhookEvent).not.toHaveBeenCalled();
     },
   );
-  it.each([getGithubAppInstallStatus, getInstallationRepos])(
-    "rejects integration data requests",
-    async (request) => {
-      await expect(request()).rejects.toMatchObject({ isNotFound: true });
-    },
-  );
+  it("rejects integration data requests", async () => {
+    await expect(getGithubAppInstallStatus()).rejects.toMatchObject({ isNotFound: true });
+  });
 });

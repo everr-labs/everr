@@ -4,8 +4,6 @@ const schema = z.object({
   GITHUB_APP_INSTALL_URL: z.url(),
   GITHUB_APP_STATE_SECRET: z.string().min(32),
   GITHUB_APP_WEBHOOK_SECRET: z.string().min(32),
-  GITHUB_APP_ID: z.coerce.number().int().positive(),
-  GITHUB_APP_PRIVATE_KEY: z.string().min(1),
   INGRESS_COLLECTOR_URL: z.url(),
 });
 
