@@ -148,15 +148,10 @@ describe("User menu", () => {
     await user.click(screen.getByRole("button", { name: /Test User/ }));
 
     expect(await screen.findByRole("menuitem", { name: "Acme" })).toBeVisible();
-    for (const name of [
-      "Create organization",
-      "Account settings",
-      "Privacy preferences",
-      "Log out",
-    ]) {
+    for (const name of ["Create organization", "Privacy preferences", "Log out"]) {
       expect(screen.getByRole("menuitem", { name })).toBeVisible();
     }
-    for (const name of ["Members", "API keys", "GitHub", "Plan & Billing"]) {
+    for (const name of ["Account settings", "Members", "API keys", "GitHub", "Plan & Billing"]) {
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
     }
   });
@@ -188,7 +183,7 @@ describe("User menu", () => {
 
     await user.click(screen.getByRole("button", { name: /Test User/ }));
 
-    expect(await screen.findByText("Account & privacy")).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Privacy preferences" })).toBeVisible();
     expect(screen.queryByText("Organization settings")).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Plan & Billing" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Acme" })).toBeVisible();

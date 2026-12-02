@@ -21,8 +21,8 @@ function MembersPage({ organizationId }: OrganizationPageProps) {
 }
 
 export const pages: ApplicationPages = {
-  account: (props) => (
-    <AccountSettings {...props}>
+  account: () => (
+    <AccountSettings>
       <AccountDeletion />
     </AccountSettings>
   ),

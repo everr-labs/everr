@@ -37,6 +37,27 @@ export function requireSession({
   return { session };
 }
 
+/**
+ * Sends an organization still being set up to its setup step, unless a
+ * matched page is allowed then. Returns nothing on purpose: a route's context
+ * type comes from its `beforeLoad` result, and its `matches` type comes from
+ * that, so a result that read `matches` would make the route type itself.
+ */
+export function requireOrganizationSetupDone(
+  entryRedirect: Awaited<ReturnType<typeof requireOrganization>>["entryRedirect"],
+  {
+    location,
+    matches,
+  }: {
+    location: { href: string };
+    matches: { staticData: { allowDuringOrganizationSetup?: boolean } }[];
+  },
+): void {
+  if (!entryRedirect || matches.some(({ staticData }) => staticData.allowDuringOrganizationSetup))
+    return;
+  throw redirect({ ...entryRedirect, search: { returnTo: location.href }, replace: true });
+}
+
 export async function requireOrganization({
   context: { session, queryClient },
   location,

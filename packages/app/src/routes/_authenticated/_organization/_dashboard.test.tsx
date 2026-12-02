@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { type HomeStatus, HomeSearchSchema } from "#app/common/onboarding.ts";
@@ -62,14 +62,15 @@ vi.mock("#app/components/preview-indicator.tsx", () => ({
   PreviewIndicator: () => <div>Preview indicator</div>,
 }));
 
-import { Route as AccountDashboardRoute } from "../-_dashboard";
 import { Route as OrganizationDashboardRoute } from "./-_dashboard";
 import { Route as OrganizationRoute } from "../-_organization";
-import { Route as SettingsRoute } from "./-_settings";
-import { Route as SettingsAccessRoute } from "./settings/_appAccess";
-import { Route as GeneralRoute } from "./settings/_appAccess/general";
-import { Route as IntegrationsRoute } from "./settings/_appAccess/integrations";
-import { Route as SettingsIndexRoute } from "./settings/index";
+import { Route as SettingsRoute } from "../-settings";
+import { Route as SettingsIndexRoute } from "../settings/index";
+import { Route as OrganizationSettingsRoute } from "../settings/-organization";
+import { Route as OrganizationSettingsIndexRoute } from "../settings/organization/index";
+import { Route as SettingsAccessRoute } from "../settings/organization/_appAccess";
+import { Route as GeneralRoute } from "../settings/organization/_appAccess/general";
+import { Route as IntegrationsRoute } from "../settings/organization/_appAccess/integrations";
 
 const clients: QueryClient[] = [];
 afterEach(() => {
@@ -126,20 +127,9 @@ function renderLayout({
     validateSearch: HomeSearchSchema,
     component: () => <div>Route content</div>,
   });
-  const accountDashboardRoute = createRoute({
-    ...(AccountDashboardRoute.options as object),
-    getParentRoute: () => authenticatedRoute,
-    id: "_dashboard",
-  });
-  const accountRoute = createRoute({
-    getParentRoute: () => accountDashboardRoute,
-    path: "/account",
-    staticData: { breadcrumb: "Account" },
-    component: () => <div>Account content</div>,
-  });
   const settingsRoute = createRoute({
     ...(SettingsRoute.options as object),
-    getParentRoute: () => organizationRoute,
+    getParentRoute: () => authenticatedRoute,
     path: "settings",
   });
   const settingsIndex = createRoute({
@@ -147,9 +137,25 @@ function renderLayout({
     getParentRoute: () => settingsRoute,
     path: "/",
   });
+  const profileRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: "account/profile",
+    staticData: { breadcrumb: "Profile" },
+    component: () => <div>Profile content</div>,
+  });
+  const organizationSettingsRoute = createRoute({
+    ...(OrganizationSettingsRoute.options as object),
+    getParentRoute: () => settingsRoute,
+    path: "organization",
+  });
+  const organizationSettingsIndex = createRoute({
+    ...(OrganizationSettingsIndexRoute.options as object),
+    getParentRoute: () => organizationSettingsRoute,
+    path: "/",
+  });
   const settingsAccess = createRoute({
     ...(SettingsAccessRoute.options as object),
-    getParentRoute: () => settingsRoute,
+    getParentRoute: () => organizationSettingsRoute,
     id: "_appAccess",
   });
   const generalRoute = createRoute({
@@ -170,13 +176,16 @@ function renderLayout({
             appAccessRoute.addChildren([
               provisionedRoute.addChildren([paddedRoute.addChildren([homeRoute])]),
             ]),
-            settingsRoute.addChildren([
-              settingsIndex,
-              settingsAccess.addChildren([generalRoute, integrationsRoute]),
-            ]),
           ]),
         ]),
-        accountDashboardRoute.addChildren([accountRoute]),
+        settingsRoute.addChildren([
+          settingsIndex,
+          profileRoute,
+          organizationSettingsRoute.addChildren([
+            organizationSettingsIndex,
+            settingsAccess.addChildren([generalRoute, integrationsRoute]),
+          ]),
+        ]),
       ]),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -212,17 +221,23 @@ describe("dashboard layout", () => {
     expect(screen.getByRole("banner")).toBeInTheDocument();
   });
 
-  it.each(["owner", "admin", "member"])(
-    "shows the Settings link to a %s when authorized",
-    async (role) => {
-      renderLayout({ memberRole: role });
+  it.each([
+    { role: "owner", landing: "/settings/organization/general" },
+    { role: "admin", landing: "/settings/organization/general" },
+    { role: "member", landing: "/settings/account/profile" },
+  ])("opens Settings on the page a $role may use", async ({ role, landing }) => {
+    const { router } = renderLayout({ memberRole: role });
 
-      expect(await screen.findByText("Route content")).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: "Settings" })?.getAttribute("href")).toBe(
-        role === "member" ? undefined : "/settings",
-      );
-    },
-  );
+    await userEvent.click(await screen.findByRole("link", { name: "Settings" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing));
+  });
+
+  it("refuses the Organization pages to a member", async () => {
+    renderLayout({ path: "/settings/organization/general", memberRole: "member" });
+
+    expect(await screen.findByText("Not authorized")).toBeVisible();
+    expect(screen.queryByLabelText("Organization name")).toBeNull();
+  });
 
   it.each(["owner", "admin"])("lets an %s rename the Organization from Settings", async (role) => {
     const { router } = renderLayout({ memberRole: role });
@@ -232,7 +247,7 @@ describe("dashboard layout", () => {
     expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();
     expect(screen.getByRole("link", { name: /everr.*observability made simple/i })).toBeVisible();
     expect(screen.getByText("User menu")).toBeVisible();
-    expect(router.state.location.pathname).toBe("/settings/general");
+    expect(router.state.location.pathname).toBe("/settings/organization/general");
     expect(screen.queryByRole("link", { name: "Billing" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Third-party integrations" })).toBeNull();
     expect(screen.getByRole("link", { name: "Members" })).toBeVisible();
@@ -252,14 +267,14 @@ describe("dashboard layout", () => {
   });
 
   it("opens GitHub settings from the sidebar where the integration is enabled", async () => {
-    renderLayout({ path: "/settings/general", githubEnabled: true });
+    renderLayout({ path: "/settings/organization/general", githubEnabled: true });
 
     await userEvent.click(await screen.findByRole("link", { name: "Third-party integrations" }));
     expect(await screen.findByRole("heading", { name: "GitHub" })).toBeVisible();
   });
 
   it("rejects a direct GitHub settings link where the integration is disabled", async () => {
-    renderLayout({ path: "/settings/integrations" });
+    renderLayout({ path: "/settings/organization/integrations" });
 
     expect(await screen.findByText("Not Found")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "GitHub" })).toBeNull();
@@ -293,14 +308,30 @@ describe("dashboard layout", () => {
     expect(Boolean(timeRangePicker())).toBe(shown);
   });
 
-  it("frames the account pages without the organization's time range", async () => {
-    const { container } = renderLayout({ path: "/account" });
+  it("opens only the Account pages from Settings for a member", async () => {
+    const { router } = renderLayout({ memberRole: "member" });
+    const user = userEvent.setup();
 
-    expect(await screen.findByText("Account content")).toBeInTheDocument();
-    expect(screen.getByRole("banner")).toHaveTextContent("Account");
-    expect(screen.queryByText("Command bar")).toBeNull();
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(await screen.findByText("Profile content")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/account/profile");
+    const sidebar = within(screen.getByRole("navigation", { name: "Settings" }));
+    expect(sidebar.getByRole("link", { name: "Profile" })).toBeVisible();
+    expect(sidebar.getByRole("link", { name: "Security" })).toBeVisible();
+    expect(sidebar.queryByRole("link", { name: "General" })).toBeNull();
+    expect(screen.getByRole("banner")).toHaveTextContent("Profile");
     expect(timeRangePicker()).toBeNull();
-    expect(refreshPicker(container)).toBeNull();
+  });
+
+  it("keeps the Organization pages beside Account for an admin", async () => {
+    const { router } = renderLayout({ path: "/settings/organization/general" });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("link", { name: "Profile" }));
+    expect(await screen.findByText("Profile content")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/account/profile");
+    await user.click(screen.getByRole("link", { name: "General" }));
+    expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();
   });
 });
 

@@ -119,7 +119,7 @@ it("redirects suspended organizations before loading telemetry", async () => {
   expect(state.load.mock.calls.some(([path]) => path === sharedRouteModules.logs)).toBe(false);
 });
 it.each([
-  "/settings/billing",
+  "/settings/organization/billing",
   "/billing/suspended",
   "/checkout/success?checkout_id=one",
   "/device?user_code=ABCD",
@@ -135,7 +135,9 @@ it("keeps account settings accessible without an organization", async () => {
     session: { activeOrganizationId: null },
   };
   state.member = false;
-  expect((await open("/account")).state.location.pathname).toBe("/account");
+  expect((await open("/settings/account/profile")).state.location.pathname).toBe(
+    "/settings/account/profile",
+  );
   expect(state.membershipReads).not.toHaveBeenCalled();
 });
 it("forces fast automatic creation through setup and resumes data routes after completion", async () => {

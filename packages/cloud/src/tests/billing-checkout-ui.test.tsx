@@ -40,7 +40,7 @@ vi.mock("@everr/ui/components/page-layout", () => ({
 }));
 
 import { OrganizationCreation } from "../components/organization-creation";
-import { Route } from "../routes/_authenticated/_organization/settings/billing";
+import { Route } from "../routes/_authenticated/settings/organization/billing";
 
 const BillingPage = Route.options.component as ComponentType;
 function billingPage() {

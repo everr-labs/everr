@@ -29,6 +29,9 @@ export type NavGroup<TPath extends string = string> = {
    *  than per item, so the colour says which section you are in. A whole
    *  class, so Tailwind finds it here. */
   accent: string;
+  /** Shown in the breadcrumb in place of the current item's icon, for a group
+   *  whose pages are tabs of one place, so the icon holds still between them. */
+  icon?: LucideIcon;
   items: NavItem<TPath>[];
 };
 

@@ -89,7 +89,7 @@ function SuspendedOrganizationPage(): ReactElement {
               <p className="text-sm text-muted-foreground">
                 To restore the organization, manage the subscription in Polar or update your details
                 in{" "}
-                <Link to="/settings/billing" className="font-medium underline">
+                <Link to="/settings/organization/billing" className="font-medium underline">
                   Billing settings
                 </Link>
                 .

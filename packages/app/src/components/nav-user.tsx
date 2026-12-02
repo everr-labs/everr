@@ -1,9 +1,7 @@
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@everr/ui/components/dropdown-menu";
@@ -14,8 +12,7 @@ import {
   useSidebar,
 } from "@everr/ui/components/sidebar";
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
-import { Link } from "@tanstack/react-router";
-import { ChevronsUpDown, CookieIcon, LogOut, Settings } from "lucide-react";
+import { ChevronsUpDown, CookieIcon, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
 import { useOpenConsentSettings } from "#app/telemetry/consent-gate.tsx";
@@ -95,17 +92,10 @@ export function UserMenu({ organizationSwitcher }: UserMenuProps) {
               </>
             ) : null}
             <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Account &amp; privacy</DropdownMenuLabel>
-              <DropdownMenuItem render={<Link to="/account" />} nativeButton={false}>
-                <Settings />
-                Account settings
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={openConsentSettings}>
-                <CookieIcon />
-                Privacy preferences
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
+            <DropdownMenuItem onClick={openConsentSettings}>
+              <CookieIcon />
+              Privacy preferences
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() =>

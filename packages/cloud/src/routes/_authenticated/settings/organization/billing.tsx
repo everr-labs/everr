@@ -27,7 +27,7 @@ import { BillingOwnerCard } from "../../../../components/billing-owner-card";
 import { getOrgPortalUrl, startOrgCheckout } from "../../../../data/billing";
 import { billingEntitlementOptions } from "../../../../data/billing-options";
 
-export const Route = createFileRoute("/_authenticated/_organization/settings/billing")({
+export const Route = createFileRoute("/_authenticated/settings/organization/billing")({
   staticData: { breadcrumb: "Billing", allowDuringOrganizationSetup: true },
   head: () => ({
     meta: [{ title: "Everr - Billing" }],

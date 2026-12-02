@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 const members = pages.members;
 
-export const Route = createFileRoute("/_authenticated/_organization/settings/_appAccess/members")({
+export const Route = createFileRoute("/_authenticated/settings/organization/_appAccess/members")({
   staticData: { breadcrumb: "Members" },
   loader: ({ context }) =>
     members.load?.({

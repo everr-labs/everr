@@ -2,29 +2,17 @@ import { layouts } from "@composition/layouts";
 import { AppShell, ShellNavLink } from "@everr/telemetry-explorer/shell";
 import { SidebarMenu } from "@everr/ui/components/sidebar";
 import { useQuery } from "@tanstack/react-query";
-import { Outlet, useMatch, useMatches, useRouteContext } from "@tanstack/react-router";
+import { Outlet, useMatches, useRouteContext } from "@tanstack/react-router";
 import { Settings } from "lucide-react";
 import { homeView } from "#app/common/onboarding.ts";
 import { CommandBar } from "#app/components/command-bar.tsx";
 import { PreviewIndicator } from "#app/components/preview-indicator.tsx";
 import { homeStatusQueryOptions } from "#app/data/onboarding/options.ts";
 import { TimeAnchorProvider } from "#app/hooks/time-anchor.tsx";
-import { authClient } from "#app/lib/auth-client.ts";
 import { navGroups } from "#app/lib/navigation.ts";
-import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
 
 export function DashboardLayout() {
   const { session } = useRouteContext({ from: "/_authenticated" });
-  const memberRole = useMatch({
-    from: "/_authenticated/_organization",
-    shouldThrow: false,
-    select: (match) => match.context.memberRole,
-  });
-  const { data: activeOrganization } = authClient.useActiveOrganization();
-  const accountPageRole =
-    activeOrganization?.id === session.session.activeOrganizationId
-      ? activeOrganization?.members.find((member) => member.userId === session.user.id)?.role
-      : undefined;
 
   // Structurally shared: the router updates matches at every navigation step,
   // and re-rendering the whole shell on each was most of a navigation's cost.
@@ -65,11 +53,9 @@ export function DashboardLayout() {
       nav={navGroups}
       sidebarFooter={
         <>
-          {isOrganizationAdmin(memberRole ?? accountPageRole) && (
-            <SidebarMenu className="[--nav-accent:var(--ctp-lavender)]">
-              <ShellNavLink to="/settings" title="Settings" icon={Settings} />
-            </SidebarMenu>
-          )}
+          <SidebarMenu className="[--nav-accent:var(--ctp-pink)]">
+            <ShellNavLink to="/settings" title="Settings" icon={Settings} />
+          </SidebarMenu>
           <layouts.UserMenu />
         </>
       }
