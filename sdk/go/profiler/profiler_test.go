@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/pprof"
@@ -44,6 +47,7 @@ func TestProfilerExportsCPUAndHeapLinkedToSpans(t *testing.T) {
 	p, err := Start(Config{
 		Endpoint:    strings.TrimPrefix(server.URL, "http://"),
 		Insecure:    true,
+		Compression: "gzip",
 		Headers:     map[string]string{"Authorization": "Bearer test-key"},
 		ServiceName: "checkout",
 		Interval:    time.Hour,
@@ -310,8 +314,10 @@ func TestInvalidEndpointsFailAtStart(t *testing.T) {
 func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 	bodies := make(chan *pb.ProfilesData, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		zr, _ := gzip.NewReader(r.Body)
-		raw, _ := io.ReadAll(zr)
+		if r.Header.Get("Content-Encoding") != "" {
+			t.Errorf("Content-Encoding = %q, want none by default", r.Header.Get("Content-Encoding"))
+		}
+		raw, _ := io.ReadAll(r.Body)
 		var req pb.ProfilesData
 		_ = proto.Unmarshal(raw, &req)
 		bodies <- &req
@@ -424,5 +430,62 @@ func TestResolveFromEnvironment(t *testing.T) {
 	}
 	if r.resource["service.name"] != "api" || r.resource["deployment.environment.name"] != "prod" {
 		t.Errorf("resource = %v", r.resource)
+	}
+}
+
+func TestExportTimeoutFromEnvironment(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "2000")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT", "")
+	r, err := resolve(Config{EndpointURL: "https://ingest.example.com"})
+	if err != nil || r.timeout != 2*time.Second {
+		t.Fatalf("timeout = %s, %v; want 2s", r.timeout, err)
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT", "500")
+	if r, _ = resolve(Config{EndpointURL: "https://ingest.example.com"}); r.timeout != 500*time.Millisecond {
+		t.Errorf("timeout = %s, want the profiles variable's 500ms", r.timeout)
+	}
+	if r, _ = resolve(Config{EndpointURL: "https://ingest.example.com", Timeout: time.Minute}); r.timeout != time.Minute {
+		t.Errorf("timeout = %s, want the configured 1m", r.timeout)
+	}
+}
+
+func TestCompressionFromEnvironment(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_COMPRESSION", "")
+	if r, _ := resolve(Config{EndpointURL: "https://ingest.example.com"}); !r.gzip {
+		t.Error("OTEL_EXPORTER_OTLP_COMPRESSION=gzip must compress")
+	}
+	if r, _ := resolve(Config{EndpointURL: "https://ingest.example.com", Compression: "none"}); r.gzip {
+		t.Error("Compression none must win over the environment")
+	}
+	if _, err := resolve(Config{EndpointURL: "https://ingest.example.com", Compression: "zstd"}); err == nil {
+		t.Error("an unknown compression must fail")
+	}
+}
+
+func TestCertificateFromEnvironment(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(ca, cert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_CERTIFICATE", "")
+
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "")
+	p := &Profiler{ctx: context.Background()}
+	if p.cfg, _ = resolve(Config{EndpointURL: server.URL}); p.export(&pb.ProfilesData{}) == nil {
+		t.Fatal("export to a server with an unknown CA must fail without its certificate")
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", ca)
+	if p.cfg, _ = resolve(Config{EndpointURL: server.URL}); p.export(&pb.ProfilesData{}) != nil {
+		t.Fatalf("export with OTEL_EXPORTER_OTLP_CERTIFICATE: %v", p.export(&pb.ProfilesData{}))
+	}
+
+	if _, err := resolve(Config{EndpointURL: "http://collector:4318"}); err == nil {
+		t.Error("a certificate with an HTTP endpoint must fail")
 	}
 }

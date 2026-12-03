@@ -20,6 +20,8 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +34,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +50,7 @@ const (
 	version   = "0.1.0"
 
 	defaultInterval = 15 * time.Second
+	defaultTimeout  = 10 * time.Second
 	profilesPath    = "/v1development/profiles"
 )
 
@@ -91,7 +95,24 @@ type Config struct {
 	DisableCPU bool
 	// Interval is how often profiles are collected and exported. Defaults to 15s.
 	Interval time.Duration
-	// HTTPClient sends the exports. Defaults to a client with a 10s timeout.
+	// Timeout bounds each export, like the OTel Go exporters' WithTimeout.
+	// Defaults to OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT or
+	// OTEL_EXPORTER_OTLP_TIMEOUT (milliseconds), then 10s.
+	Timeout time.Duration
+	// Compression is "gzip" or "none", like the OTel Go exporters'
+	// WithCompression. Defaults to OTEL_EXPORTER_OTLP_PROFILES_COMPRESSION or
+	// OTEL_EXPORTER_OTLP_COMPRESSION, then "none".
+	Compression string
+	// TLSClientConfig configures TLS, like the OTel Go exporters'
+	// WithTLSClientConfig. Defaults to the CA from
+	// OTEL_EXPORTER_OTLP_CERTIFICATE and the client certificate from
+	// OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE and OTEL_EXPORTER_OTLP_CLIENT_KEY,
+	// or their _PROFILES_ variants. It cannot be combined with an HTTP
+	// endpoint.
+	TLSClientConfig *tls.Config
+	// HTTPClient sends the exports, like the OTel Go exporters'
+	// WithHTTPClient. When set, Timeout, TLSClientConfig and their environment
+	// variables are ignored and the client's own settings apply.
 	HTTPClient *http.Client
 }
 
@@ -116,11 +137,14 @@ type resolved struct {
 	resource map[string]string
 	interval time.Duration
 	client   *http.Client
-	cpu      bool
+	// timeout bounds each export, 0 when a custom HTTPClient owns it.
+	timeout time.Duration
+	gzip    bool
+	cpu     bool
 }
 
-// Start begins profiling. It fails when the endpoint is invalid. When OTEL_SDK_DISABLED is true, it returns a profiler
-// that does nothing.
+// Start begins profiling. It fails when the configuration is invalid. When
+// OTEL_SDK_DISABLED is true, it returns a profiler that does nothing.
 func Start(cfg Config) (*Profiler, error) {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("OTEL_SDK_DISABLED")), "true") {
 		p := &Profiler{stop: make(chan struct{}), done: make(chan struct{}), cancel: func() {}}
@@ -245,21 +269,30 @@ func (p *Profiler) export(request proto.Message) error {
 	if err != nil {
 		return err
 	}
-	var gz bytes.Buffer
-	zw := gzip.NewWriter(&gz)
-	_, _ = zw.Write(body)
-	if err := zw.Close(); err != nil {
-		return err
+	if p.cfg.gzip {
+		var gz bytes.Buffer
+		zw := gzip.NewWriter(&gz)
+		_, _ = zw.Write(body)
+		if err := zw.Close(); err != nil {
+			return err
+		}
+		body = gz.Bytes()
 	}
 
-	ctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, &gz)
+	ctx := p.ctx
+	if p.cfg.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.cfg.timeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-protobuf")
-	req.Header.Set("Content-Encoding", "gzip")
+	if p.cfg.gzip {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	for k, v := range p.cfg.headers {
 		req.Header.Set(k, v)
 	}
@@ -312,11 +345,106 @@ func resolve(cfg Config) (resolved, error) {
 	if interval <= 0 {
 		interval = defaultInterval
 	}
-	client := cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+	compressed, err := resolveCompression(cfg)
+	if err != nil {
+		return resolved{}, err
 	}
-	return resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: client, cpu: !cfg.DisableCPU}, nil
+	tlsCfg, err := resolveTLS(cfg)
+	if err != nil {
+		return resolved{}, err
+	}
+	if tlsCfg != nil && strings.HasPrefix(endpoint, "http://") {
+		return resolved{}, fmt.Errorf("profiler: TLS is configured but the endpoint %s is HTTP", endpoint)
+	}
+	r := resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: cfg.HTTPClient, gzip: compressed, cpu: !cfg.DisableCPU}
+	if r.client == nil {
+		if r.timeout, err = resolveTimeout(cfg); err != nil {
+			return resolved{}, err
+		}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = tlsCfg
+		r.client = &http.Client{Timeout: r.timeout, Transport: transport}
+	}
+	return r, nil
+}
+
+// envValue returns the profiles variable, or the generic one when it is
+// unset, as the OTel exporters read their signal variables.
+func envValue(name string) (string, string) {
+	profiles := "OTEL_EXPORTER_OTLP_PROFILES_" + name
+	if v := strings.TrimSpace(os.Getenv(profiles)); v != "" {
+		return profiles, v
+	}
+	generic := "OTEL_EXPORTER_OTLP_" + name
+	return generic, strings.TrimSpace(os.Getenv(generic))
+}
+
+func resolveTimeout(cfg Config) (time.Duration, error) {
+	if cfg.Timeout > 0 {
+		return cfg.Timeout, nil
+	}
+	name, v := envValue("TIMEOUT")
+	if v == "" {
+		return defaultTimeout, nil
+	}
+	ms, err := strconv.Atoi(v)
+	if err != nil || ms <= 0 {
+		return 0, fmt.Errorf("profiler: %s %q is not a positive number of milliseconds", name, v)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+func resolveCompression(cfg Config) (bool, error) {
+	name, v := "Config.Compression", cfg.Compression
+	if v == "" {
+		name, v = envValue("COMPRESSION")
+	}
+	switch v {
+	case "", "none":
+		return false, nil
+	case "gzip":
+		return true, nil
+	}
+	return false, fmt.Errorf("profiler: %s %q must be gzip or none", name, v)
+}
+
+// resolveTLS reads the certificate variables as the OTel Go exporters do:
+// the profiles variables replace the generic ones, and a TLSClientConfig in
+// Config replaces both.
+func resolveTLS(cfg Config) (*tls.Config, error) {
+	if cfg.TLSClientConfig != nil {
+		return cfg.TLSClientConfig, nil
+	}
+	var tlsCfg *tls.Config
+	for _, prefix := range []string{"OTEL_EXPORTER_OTLP_", "OTEL_EXPORTER_OTLP_PROFILES_"} {
+		if file := strings.TrimSpace(os.Getenv(prefix + "CERTIFICATE")); file != "" {
+			pem, err := os.ReadFile(file)
+			if err != nil {
+				return nil, fmt.Errorf("profiler: %sCERTIFICATE: %w", prefix, err)
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(pem) {
+				return nil, fmt.Errorf("profiler: %sCERTIFICATE %s holds no PEM certificate", prefix, file)
+			}
+			if tlsCfg == nil {
+				tlsCfg = &tls.Config{}
+			}
+			tlsCfg.RootCAs = pool
+		}
+		certFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_CERTIFICATE"))
+		keyFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_KEY"))
+		if certFile != "" && keyFile != "" {
+			cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+			if err != nil {
+				return nil, fmt.Errorf("profiler: %sCLIENT_CERTIFICATE and %sCLIENT_KEY: %w", prefix, prefix, err)
+			}
+			if tlsCfg == nil {
+				tlsCfg = &tls.Config{}
+			}
+			tlsCfg.Certificates = []tls.Certificate{cert}
+		}
+	}
+	return tlsCfg, nil
 }
 
 // resolveEndpoint follows the OTel Go OTLP/HTTP exporters: the environment

@@ -24,6 +24,7 @@ import "github.com/everr-labs/everr/sdk/go/profiler"
 
 prof, err := profiler.Start(profiler.Config{
 	ServiceName: "checkout-api",
+	Compression: "gzip",
 	ResourceAttributes: map[string]string{
 		"deployment.environment.name": env,
 		"service.version":             version,
@@ -39,14 +40,18 @@ if err != nil {
 otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 ```
 
-Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_INSECURE`; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. With no endpoint anywhere, profiles go to `https://localhost:4318/v1development/profiles`, the same default as the OTel Go exporters. `Start` returns an error when the endpoint is invalid. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
+Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_INSECURE`; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_EXPORTER_OTLP_TIMEOUT` (milliseconds, 10000 by default); `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`, `none` by default); `OTEL_EXPORTER_OTLP_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, and `OTEL_EXPORTER_OTLP_CLIENT_KEY`; the `OTEL_EXPORTER_OTLP_PROFILES_*` variant of each, which wins over the generic one; `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. With no endpoint anywhere, profiles go to `https://localhost:4318/v1development/profiles`, the same default as the OTel Go exporters. `Start` returns an error when the endpoint is invalid. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
 
-The endpoint and header fields behave like the OTel Go OTLP/HTTP exporter options, so a value that works for the trace exporter works here. The environment is read first, then the fields override it:
+The exporter fields behave like the OTel Go OTLP/HTTP exporter options, so a value that works for the trace exporter works here. The environment is read first, then the fields override it:
 
 - `Endpoint`, like `WithEndpoint`, is a host and port with no scheme or path: `ingest.example.com:443`. It replaces only the host. The scheme and path still come from the environment, defaulting to HTTPS and `/v1development/profiles`.
 - `EndpointURL`, like `WithEndpointURL`, is a full URL used as is: `https://ingest.example.com/v1development/profiles`.
 - `Insecure: true`, like `WithInsecure`, sends over HTTP.
 - `Headers`, like `WithHeaders`, replaces the headers from the environment rather than adding to them.
+- `Timeout`, `Compression`, and `TLSClientConfig` are like `WithTimeout`, `WithCompression`, and `WithTLSClientConfig`. TLS settings with an `http://` endpoint make `Start` fail.
+- `HTTPClient`, like `WithHTTPClient`, sends the exports with its own settings. The timeout and TLS fields and variables are then ignored.
+
+Profiles compress well, so set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` (or `Compression: "gzip"`) unless something in between already compresses requests.
 
 Span links:
 
