@@ -21,7 +21,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -71,7 +70,7 @@ const (
 // replaces its generic OTEL_EXPORTER_OTLP_* one, and a blank variable counts
 // as unset. With no endpoint set, profiles go to the spec's default,
 // http://localhost:4318/v1development/profiles, or to
-// https://localhost:4318/v1development/profiles when TLS is configured.
+// https://localhost:4318/v1development/profiles when TLSClientConfig is set.
 //
 // Unlike the exporters, which log a value they cannot use and fall back to a
 // default, Start fails on an invalid value in use, and when both Endpoint and
@@ -125,18 +124,16 @@ type Config struct {
 	// OTEL_EXPORTER_OTLP_COMPRESSION, then "none". The values are lowercase.
 	Compression string
 	// TLSClientConfig configures TLS, like the OTel Go exporters'
-	// WithTLSClientConfig. Defaults to the CA from
-	// OTEL_EXPORTER_OTLP_CERTIFICATE and the client certificate from
-	// OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE and OTEL_EXPORTER_OTLP_CLIENT_KEY,
-	// or their _PROFILES_ variants. It cannot be combined with an HTTP
-	// endpoint.
+	// WithTLSClientConfig. It cannot be combined with an HTTP endpoint. The
+	// OTEL_EXPORTER_OTLP_CERTIFICATE, _CLIENT_CERTIFICATE and _CLIENT_KEY
+	// variables are not read; set this field, or HTTPClient, instead.
 	TLSClientConfig *tls.Config
 	// HTTPClient sends the exports, like the OTel Go exporters'
 	// WithHTTPClient. When set, it uses its own TLS settings and timeout.
 	// Unlike WithHTTPClient, Timeout (or OTEL_EXPORTER_OTLP_TIMEOUT, or 10s)
 	// still bounds each export, since nothing else would stop a hung export
-	// from blocking profiling and Stop. TLS settings are still read and still
-	// fail with an HTTP endpoint, as in the exporters.
+	// from blocking profiling and Stop. TLSClientConfig still fails with an
+	// HTTP endpoint, as in the exporters.
 	HTTPClient *http.Client
 }
 
@@ -349,9 +346,10 @@ func (p *Profiler) export(request proto.Message) error {
 }
 
 func resolve(cfg Config) (resolved, error) {
-	tlsCfg, err := resolveTLS(cfg)
-	if err != nil {
-		return resolved{}, err
+	var tlsCfg *tls.Config
+	if cfg.TLSClientConfig != nil {
+		// The HTTP/2 setup writes to it, so the caller's stays untouched.
+		tlsCfg = cfg.TLSClientConfig.Clone()
 	}
 	endpoint, err := resolveEndpoint(cfg, tlsCfg != nil)
 	if err != nil {
@@ -397,7 +395,7 @@ func resolve(cfg Config) (resolved, error) {
 	if err != nil {
 		return resolved{}, err
 	}
-	// TLS settings are checked against the scheme even with a custom
+	// TLSClientConfig is checked against the scheme even with a custom
 	// HTTPClient, as the OTel exporters do.
 	if tlsCfg != nil && strings.HasPrefix(endpoint, "http://") {
 		return resolved{}, fmt.Errorf("profiler: TLS is configured but the endpoint %s is HTTP", endpoint)
@@ -456,44 +454,6 @@ func resolveCompression(cfg Config) (bool, error) {
 		return true, nil
 	}
 	return false, fmt.Errorf("profiler: %s %q must be gzip or none", name, v)
-}
-
-// resolveTLS reads the certificate variables as the OTel Go exporters do:
-// each profiles variable replaces its generic one, and a TLSClientConfig in
-// Config replaces both. Only the files in use are read.
-func resolveTLS(cfg Config) (*tls.Config, error) {
-	if cfg.TLSClientConfig != nil {
-		return cfg.TLSClientConfig.Clone(), nil
-	}
-	var tlsCfg *tls.Config
-	if name, file := envValue("CERTIFICATE"); file != "" {
-		pem, err := os.ReadFile(file)
-		if err != nil {
-			return nil, fmt.Errorf("profiler: %s: %w", name, err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("profiler: %s %s holds no PEM certificate", name, file)
-		}
-		tlsCfg = &tls.Config{RootCAs: pool}
-	}
-	for _, prefix := range []string{"OTEL_EXPORTER_OTLP_PROFILES_", "OTEL_EXPORTER_OTLP_"} {
-		certFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_CERTIFICATE"))
-		keyFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_KEY"))
-		if certFile == "" || keyFile == "" {
-			continue
-		}
-		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-		if err != nil {
-			return nil, fmt.Errorf("profiler: %sCLIENT_CERTIFICATE and %sCLIENT_KEY: %w", prefix, prefix, err)
-		}
-		if tlsCfg == nil {
-			tlsCfg = &tls.Config{}
-		}
-		tlsCfg.Certificates = []tls.Certificate{cert}
-		break
-	}
-	return tlsCfg, nil
 }
 
 // newTransport mirrors http.DefaultTransport's settings. The OTel exporters
