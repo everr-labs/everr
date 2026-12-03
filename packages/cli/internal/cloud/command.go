@@ -44,14 +44,13 @@ func loginCommand() *cobra.Command {
 }
 
 func logoutCommand() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "logout",
 		Short: "Revoke the saved session and sign out",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return auth.Logout(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	return cmd
 }
 
 func statusCommand() *cobra.Command {
@@ -93,7 +92,6 @@ func queryCommand() *cobra.Command {
 
 const recordingAbout = "Read recordings of browser pages in the remote installation: the page a user saw"
 
-// recordingCommand is `everr cloud recording`. Its output is for agents.
 func recordingCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "recording", Short: recordingAbout}
 	cmd.AddCommand(recordingShowCommand())

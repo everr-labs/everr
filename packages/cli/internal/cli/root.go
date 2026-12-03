@@ -243,7 +243,10 @@ func printError(w io.Writer, err error) {
 		fmt.Fprintf(w, "error: %s\n\nUsage: %s\n\nFor more information, try '--help'.\n", usage.Msg, cmdutil.UsageLine(usage.Cmd))
 		return
 	}
-	if _, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+	if exit, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+		if exit.Message != "" {
+			fmt.Fprintln(w, exit.Message)
+		}
 		return
 	}
 	fmt.Fprintf(w, "Error: %v\n", err)

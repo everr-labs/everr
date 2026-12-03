@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -82,8 +81,7 @@ func newQueryCommand() *cobra.Command {
 		rows, err := newSQLClient(build.SQLHTTPOrigin()).Query(c.Context(), args.SQL, nil)
 		if err != nil {
 			if isConnectError(err) {
-				fmt.Fprintln(os.Stderr, connectionFailureMessage(err))
-				return cmdutil.Exit(2)
+				return cmdutil.ExitWithMessage(2, connectionFailureMessage(err))
 			}
 			return fmt.Errorf("query failed: %w", err)
 		}
@@ -115,7 +113,7 @@ func runUI(ctx context.Context, w io.Writer) error {
 func reportUnavailable(w io.Writer, status Status) error {
 	status.Print(w)
 	if status.Stopped() {
-		fmt.Fprintln(os.Stderr, "Everr isn't running - run `everr local start`")
+		return cmdutil.ExitWithMessage(2, "Everr isn't running - run `everr local start`")
 	}
 	return cmdutil.Exit(2)
 }

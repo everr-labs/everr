@@ -15,14 +15,13 @@ import (
 )
 
 func NewCommand() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove local Everr state and globally installed skills",
 		RunE: func(c *cobra.Command, _ []string) error {
 			return run(c.OutOrStdout(), c.InOrStdin())
 		},
 	}
-	return cmd
 }
 
 func run(out io.Writer, in io.Reader) error {

@@ -47,7 +47,6 @@ func NewCommand() *cobra.Command {
 	// flags included, so `everr wrap cargo test --foo` passes --foo through.
 	cmd.Flags().SetInterspersed(false)
 	cmdutil.Positionals(cmd, cmdutil.Arg{Name: "COMMAND", Help: "Command and arguments to run", Variadic: true})
-	// stdout carries the wrapped command's output untouched.
 	return cmd
 }
 

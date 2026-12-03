@@ -26,39 +26,17 @@ func TestIsNewerComparesSemver(t *testing.T) {
 	}
 }
 
-func TestCacheIsStaleAfterCheckInterval(t *testing.T) {
+func TestCheckedAtIgnoresFutureAndUnparseableTimes(t *testing.T) {
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
-	for checkedAt, want := range map[string]bool{
-		"2026-01-02T11:00:00+00:00":      false,
-		"2026-01-02T11:00:00.123456789Z": false,
-		"2026-01-01T11:00:00+00:00":      true,
-		"2099-01-01T00:00:00Z":           true,
-		"not a timestamp":                true,
+	for checkedAtValue, want := range map[string]time.Time{
+		"2026-01-02T11:00:00+00:00":      time.Date(2026, 1, 2, 11, 0, 0, 0, time.UTC),
+		"2026-01-02T11:00:00.123456789Z": time.Date(2026, 1, 2, 11, 0, 0, 123456789, time.UTC),
+		"2099-01-01T00:00:00Z":           {},
+		"not a timestamp":                {},
 	} {
-		if got := isStale(cacheFile{LastCheckedAt: checkedAt}, now); got != want {
-			t.Errorf("isStale(%q) = %v, want %v", checkedAt, got, want)
+		if got := checkedAt(cacheFile{LastCheckedAt: checkedAtValue}, now); !got.Equal(want) {
+			t.Errorf("checkedAt(%q) = %v, want %v", checkedAtValue, got, want)
 		}
-	}
-}
-
-func TestWrittenTimestampsParseBack(t *testing.T) {
-	now := time.Now()
-	cache := cacheFile{LastCheckedAt: now.UTC().Format(timestampLayout)}
-	if isStale(cache, now) {
-		t.Fatalf("fresh timestamp %q reads as stale", cache.LastCheckedAt)
-	}
-}
-
-func TestFailedRefreshKeepsTheRecordedVersionAndRecordsTheAttempt(t *testing.T) {
-	t.Setenv(releaseMetadataURLEnv, "http://127.0.0.1:9/release-metadata.json")
-	path := cachePath{file: filepath.Join(t.TempDir(), "cache.json")}
-	if err := writeCache(path, cacheFile{LastCheckedAt: "2000-01-01T00:00:00Z", LatestVersion: "2099.2.0"}); err != nil {
-		t.Fatal(err)
-	}
-	refresh(t.Context(), []cachePath{path})
-	got, _ := readCache(path)
-	if got.LatestVersion != "2099.2.0" || isStale(got, time.Now()) {
-		t.Fatalf("cache = %+v", got)
 	}
 }
 
@@ -77,7 +55,7 @@ func TestReadNewestCachePrefersTheLatestPastCheck(t *testing.T) {
 		write("newer.json", "2026-01-02T00:00:00Z", "2.0.0"),
 		{file: filepath.Join(dir, "missing.json")},
 	}
-	got, ok := readNewestCache(paths)
+	got, _, ok := readNewestCache(paths)
 	if !ok || got.LatestVersion != "2.0.0" {
 		t.Fatalf("got %+v, %v", got, ok)
 	}

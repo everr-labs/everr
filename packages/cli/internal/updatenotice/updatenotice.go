@@ -44,13 +44,13 @@ type cacheFile struct {
 	UpdateAvailable bool   `json:"update_available"`
 }
 
-// DisableEnv turns the notice and its release check off.
-const DisableEnv = "EVERR_NO_UPDATE_NOTICE"
+// disableEnv turns the notice and its release check off.
+const disableEnv = "EVERR_NO_UPDATE_NOTICE"
 
 // Enabled reports whether this process should check for a newer release:
 // not in CI and not when the user opted out.
 func Enabled() bool {
-	return !envSet(DisableEnv) && !envSet("CI")
+	return !envSet(disableEnv) && !envSet("CI")
 }
 
 // envSet treats a non-empty value as set, except one that parses as false,
@@ -71,8 +71,8 @@ func envSet(name string) bool {
 // the refreshed result, so it waits at most the fetch timeout from Start.
 func Start(ctx context.Context, w io.Writer) (finish func()) {
 	paths := cachePaths()
-	cached, hasCache := readNewestCache(paths)
-	if hasCache && !isStale(cached, time.Now()) {
+	cached, at, ok := readNewestCache(paths)
+	if ok && time.Since(at) < checkInterval {
 		return func() { printNotice(w, cached.forCurrentVersion()) }
 	}
 	refreshed := make(chan cacheFile, 1)
@@ -105,7 +105,7 @@ func refresh(ctx context.Context, paths []cachePath) cacheFile {
 	if metadata, err := FetchReleaseMetadata(ctx, releaseCheckTimeout()); err == nil {
 		status.LatestVersion = metadata.Version
 	} else {
-		current, _ := readNewestCache(paths)
+		current, _, _ := readNewestCache(paths)
 		status.LatestVersion = current.LatestVersion
 	}
 	status.LastCheckedAt = time.Now().UTC().Format(timestampLayout)
@@ -123,29 +123,32 @@ func (c cacheFile) forCurrentVersion() cacheFile {
 	return c
 }
 
-// readNewestCache returns the most recently checked of the caches at paths.
-// A timestamp in the future counts as the oldest: isStale treats it as stale,
-// and letting it win would refresh on every run while refresh rewrites only
-// the first writable cache.
-func readNewestCache(paths []cachePath) (cacheFile, bool) {
-	var newest cacheFile
-	var newestAt time.Time
-	found := false
+// readNewestCache returns the most recently checked of the caches at paths
+// and when it was checked.
+func readNewestCache(paths []cachePath) (newest cacheFile, newestAt time.Time, found bool) {
 	now := time.Now()
 	for _, path := range paths {
 		cache, ok := readCache(path)
 		if !ok {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
-		if err != nil || at.After(now) {
-			at = time.Time{}
-		}
-		if !found || at.After(newestAt) {
+		if at := checkedAt(cache, now); !found || at.After(newestAt) {
 			newest, newestAt, found = cache, at, true
 		}
 	}
-	return newest, found
+	return newest, newestAt, found
+}
+
+// checkedAt is when cache was checked. An unparseable or future time reads as
+// the zero time, which is always stale: a future time that won the newest
+// cache would refresh on every run, while refresh rewrites only the first
+// writable cache.
+func checkedAt(cache cacheFile, now time.Time) time.Time {
+	at, err := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
+	if err != nil || at.After(now) {
+		return time.Time{}
+	}
+	return at
 }
 
 // readCache reads a cache only from a regular file. O_NONBLOCK and the size
@@ -209,15 +212,6 @@ func checkPrivateDir(dir string) error {
 		return fmt.Errorf("%s is not a private directory owned by this user", dir)
 	}
 	return nil
-}
-
-func isStale(cache cacheFile, now time.Time) bool {
-	lastChecked, err := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
-	if err != nil {
-		return true
-	}
-	elapsed := now.Sub(lastChecked)
-	return elapsed < 0 || elapsed >= checkInterval
 }
 
 // FetchReleaseMetadata downloads the latest release metadata.

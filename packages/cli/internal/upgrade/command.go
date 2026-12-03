@@ -34,14 +34,13 @@ const (
 )
 
 func NewCommand() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "upgrade",
 		Short: "Upgrade the Everr CLI and bundled local UI to the latest version",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return run(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	return cmd
 }
 
 func run(ctx context.Context, out io.Writer) error {

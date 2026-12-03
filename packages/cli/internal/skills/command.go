@@ -61,12 +61,8 @@ func addAgentFlag(cmd *cobra.Command, usage string) func() []Provider {
 	return func() []Provider { return resolveProviders(agents()) }
 }
 
-func leaf(cmd *cobra.Command) *cobra.Command {
-	return cmd
-}
-
 func newListCommand() *cobra.Command {
-	cmd := leaf(&cobra.Command{Use: "list", Short: "List bundled Everr skills"})
+	cmd := &cobra.Command{Use: "list", Short: "List bundled Everr skills"}
 	scope := addScopeFlags(cmd)
 	providers := addAgentFlag(cmd, "Agent to inspect")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -79,7 +75,7 @@ func newListCommand() *cobra.Command {
 }
 
 func newInstallCommand() *cobra.Command {
-	cmd := leaf(&cobra.Command{Use: "install", Short: "Install bundled Everr skills"})
+	cmd := &cobra.Command{Use: "install", Short: "Install bundled Everr skills"}
 	all := cmd.Flags().Bool("all", false, "Install all bundled skills")
 	scope := addScopeFlags(cmd)
 	providers := addAgentFlag(cmd, "Agent to install for")
@@ -94,7 +90,7 @@ func newInstallCommand() *cobra.Command {
 }
 
 func newUpdateCommand() *cobra.Command {
-	cmd := leaf(&cobra.Command{Use: "update", Short: "Update installed bundled Everr skills"})
+	cmd := &cobra.Command{Use: "update", Short: "Update installed bundled Everr skills"}
 	cmdutil.Positionals(cmd, cmdutil.Arg{
 		Name: "SKILLS", Help: "Skill names to update. With none, updates installed bundled skills",
 		Optional: true, Variadic: true,
@@ -112,7 +108,7 @@ func newUpdateCommand() *cobra.Command {
 }
 
 func newUninstallCommand() *cobra.Command {
-	cmd := leaf(&cobra.Command{Use: "uninstall", Short: "Uninstall bundled Everr skills"})
+	cmd := &cobra.Command{Use: "uninstall", Short: "Uninstall bundled Everr skills"}
 	cmdutil.Positionals(cmd, cmdutil.Arg{
 		Name: "SKILLS", Help: "Skill names to uninstall", Optional: true, Variadic: true,
 	})

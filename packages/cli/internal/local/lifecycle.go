@@ -86,7 +86,7 @@ func (e busyError) Unwrap() error { return e.error }
 // ExitCode returns the process exit status for a command that failed with
 // err. A background start that lost a lock exits with busyExitCode.
 func ExitCode(err error, code int) int {
-	if _, background := os.LookupEnv(backgroundInstanceIDEnv); background && errors.As(err, new(busyError)) {
+	if IsBackgroundInstance() && errors.As(err, new(busyError)) {
 		return busyExitCode
 	}
 	return code

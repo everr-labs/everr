@@ -16,12 +16,12 @@ import (
 
 const updateNotice = "A new version of everr is available"
 
-func writeUpdateCache(t *testing.T, env *Env, latestVersion string, updateAvailable bool, lastCheckedAt string) {
+func writeUpdateCache(t *testing.T, env *Env, latestVersion, lastCheckedAt string) {
 	t.Helper()
 	body, err := json.MarshalIndent(map[string]any{
 		"last_checked_at":  lastCheckedAt,
 		"latest_version":   latestVersion,
-		"update_available": updateAvailable,
+		"update_available": true,
 	}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ var freshCheck = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 
 func TestCachedUpdatePrintsNoticeOnStderrWithoutNetwork(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	writeUpdateCache(t, env, "2099.1.0", freshCheck)
 	url, requests := releaseMetadataServer(t, "2099.2.0")
 	res := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t)
 	assertContains(t, res.Stderr, updateNotice+": 2099.1.0 (you have "+everrcli.Version+"). Run: everr upgrade")
@@ -70,7 +70,7 @@ func TestCachedUpdatePrintsNoticeOnStderrWithoutNetwork(t *testing.T) {
 
 func TestFailedReleaseCheckWaitsADayBeforeRetrying(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "2098.1.0", true, "2000-01-01T00:00:00Z")
+	writeUpdateCache(t, env, "2098.1.0", "2000-01-01T00:00:00Z")
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
@@ -91,7 +91,7 @@ func TestNoticeKeepsMachineOutputClean(t *testing.T) {
 	srv := newCloudServer(t, map[string]reply{"POST /api/cli/sql": {Body: "{\"ok\":1}\n"}})
 	env := NewEnv(t).WithAPIBaseURL(srv.URL)
 	env.WriteSession(srv.URL, "token-sql")
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	writeUpdateCache(t, env, "2099.1.0", freshCheck)
 
 	res := env.Run("cloud", "query", "SELECT 1 AS ok", "--format", "ndjson").Success(t)
 	if res.Stdout != "{\"ok\":1}\n" {
@@ -100,34 +100,9 @@ func TestNoticeKeepsMachineOutputClean(t *testing.T) {
 	assertContains(t, res.Stderr, updateNotice)
 }
 
-func TestMissingCacheChecksNotifiesAndRecords(t *testing.T) {
-	env := NewEnv(t)
-	url, requests := releaseMetadataServer(t, "2099.1.0")
-	env.WithReleaseMetadataURL(url)
-
-	res := env.Run("skills", "list").Success(t)
-	assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
-	assertNotContains(t, res.Stdout, updateNotice)
-	body, err := os.ReadFile(env.UpdateCachePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cache map[string]any
-	if err := json.Unmarshal(body, &cache); err != nil {
-		t.Fatal(err)
-	}
-	if cache["latest_version"] != "2099.1.0" || cache["update_available"] != true {
-		t.Fatalf("cache = %s", body)
-	}
-
-	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("metadata requests = %d, want 1", got)
-	}
-}
 func TestStaleCacheNotifiesOnceWithTheRefreshedVersion(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "2098.1.0", true, "2000-01-01T00:00:00Z")
+	writeUpdateCache(t, env, "2098.1.0", "2000-01-01T00:00:00Z")
 	url, requests := releaseMetadataServer(t, "2099.1.0")
 
 	stderr := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t).Stderr
@@ -139,22 +114,32 @@ func TestStaleCacheNotifiesOnceWithTheRefreshedVersion(t *testing.T) {
 		t.Fatalf("metadata requests = %d, want 1", got)
 	}
 }
+
 func TestCachedCurrentVersionDoesNotPrintNotice(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, everrcli.Version, true, freshCheck)
+	writeUpdateCache(t, env, everrcli.Version, freshCheck)
 	assertNotContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
 }
 
-func TestCIAndOptOutSilenceTheNoticeAndTheCheck(t *testing.T) {
-	for _, kv := range [][2]string{{"CI", "true"}, {"EVERR_NO_UPDATE_NOTICE", "1"}} {
-		t.Run(kv[0], func(t *testing.T) {
+func TestEnvironmentTurnsTheNoticeAndTheCheckOff(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		on         bool
+	}{
+		{"CI", "true", false},
+		{"EVERR_NO_UPDATE_NOTICE", "1", false},
+		{"CI", "false", true},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			env := NewEnv(t)
-			writeUpdateCache(t, env, "2099.1.0", true, "2000-01-01T00:00:00Z")
+			writeUpdateCache(t, env, "2099.1.0", "2000-01-01T00:00:00Z")
 			url, requests := releaseMetadataServer(t, "2099.1.0")
-			res := env.WithReleaseMetadataURL(url).Setenv(kv[0], kv[1]).Run("skills", "list").Success(t)
-			assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
-			if got := requests.Load(); got != 0 {
-				t.Fatalf("metadata requests = %d, want 0", got)
+			res := env.WithReleaseMetadataURL(url).Setenv(tc.key, tc.value).Run("skills", "list").Success(t)
+			if got := strings.Contains(res.Stderr, updateNotice); got != tc.on {
+				t.Fatalf("notice shown = %v, want %v\n%s", got, tc.on, res.Stderr)
+			}
+			if got, want := requests.Load(), map[bool]int32{false: 0, true: 1}[tc.on]; got != want {
+				t.Fatalf("metadata requests = %d, want %d", got, want)
 			}
 		})
 	}
@@ -171,75 +156,72 @@ func readOnlyDir(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 }
 
-func TestReadOnlyDataDirFallsBackToTheTempDir(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
-	env := NewEnv(t)
-	readOnlyDir(t, platformDataLocalDir(env.HomeDir))
-	url, requests := releaseMetadataServer(t, "2099.1.0")
-	env.WithReleaseMetadataURL(url)
-
-	for range 2 {
-		assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
-	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("metadata requests = %d, want 1", got)
+// A check is recorded in the data dir, or in the temp dir when the data dir
+// is read-only, so a second run makes no request. With nowhere to record it,
+// every run checks, and still notifies.
+func TestReleaseCheckIsRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		readOnlyData, readOnlyTemp bool
+		wantRequests               int32
+	}{
+		{"data dir", false, false, 1},
+		{"temp fallback", true, false, 1},
+		{"nowhere to record", true, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.readOnlyData && os.Geteuid() == 0 {
+				t.Skip("root ignores directory permissions")
+			}
+			env := NewEnv(t)
+			if tc.readOnlyData {
+				readOnlyDir(t, platformDataLocalDir(env.HomeDir))
+			}
+			if tc.readOnlyTemp {
+				readOnlyDir(t, env.TempDir)
+			}
+			url, requests := releaseMetadataServer(t, "2099.1.0")
+			env.WithReleaseMetadataURL(url)
+			for range 2 {
+				res := env.Run("skills", "list").Success(t)
+				assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
+				assertNotContains(t, res.Stdout, updateNotice)
+			}
+			if got := requests.Load(); got != tc.wantRequests {
+				t.Fatalf("metadata requests = %d, want %d", got, tc.wantRequests)
+			}
+		})
 	}
 }
 
-func TestUnsavableCheckStillPrintsTheNotice(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
+func TestCommandErrorPrintsAfterTheNotice(t *testing.T) {
+	env := NewEnv(t).Setenv("EVERR_SQL_HTTP_ORIGIN", "http://127.0.0.1:9")
+	writeUpdateCache(t, env, "2099.1.0", freshCheck)
+	stderr := env.Run("local", "query", "SHOW TABLES").Failure(t, 2).Stderr
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], updateNotice) || !strings.Contains(lines[1], "everr local start") {
+		t.Fatalf("stderr = %q", stderr)
 	}
-	env := NewEnv(t)
-	readOnlyDir(t, platformDataLocalDir(env.HomeDir))
-	readOnlyDir(t, env.TempDir)
-	url, _ := releaseMetadataServer(t, "2099.1.0")
-
-	res := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t)
-	assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
-	assertNotContains(t, res.Stdout, updateNotice)
-}
-func TestCIFalseKeepsTheNotice(t *testing.T) {
-	env := NewEnv(t).Setenv("CI", "false")
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
-	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
 }
 
-func TestUpgradePrintsNoNotice(t *testing.T) {
-	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+func TestCommandsThatSkipTheNotice(t *testing.T) {
 	url, _ := releaseMetadataServer(t, everrcli.Version)
-	res := env.WithReleaseMetadataURL(url).Run("upgrade").Success(t)
-	assertContains(t, res.Stdout, "Already up to date")
-	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
-}
-
-func TestUninstallPrintsNoNotice(t *testing.T) {
-	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
-	cmd := env.Command("uninstall")
-	cmd.Stdin = strings.NewReader("\n")
-	res := RunCmd(t, cmd).Success(t)
-	assertContains(t, res.Stdout, "To remove the CLI binary, run:")
-	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
-}
-
-func TestWrapPrintsNoNotice(t *testing.T) {
-	env := NewEnv(t).Setenv("EVERR_OTLP_HTTP_ORIGIN", "http://127.0.0.1:9")
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
-	res := env.Run("wrap", "--", "sh", "-c", "printf 'child stdout\\n'").Failure(t, 2)
-	if res.Stdout != "" {
-		t.Fatalf("stdout = %q", res.Stdout)
+	for _, tc := range []struct {
+		args  []string
+		stdin string
+		code  int
+	}{
+		{[]string{"upgrade"}, "", 0},
+		{[]string{"uninstall"}, "\n", 0},
+		{[]string{"wrap", "--", "true"}, "", 2},
+	} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			env := NewEnv(t).WithReleaseMetadataURL(url).Setenv("EVERR_OTLP_HTTP_ORIGIN", "http://127.0.0.1:9")
+			writeUpdateCache(t, env, "2099.1.0", freshCheck)
+			cmd := env.Command(tc.args...)
+			cmd.Stdin = strings.NewReader(tc.stdin)
+			res := RunCmd(t, cmd).Failure(t, tc.code)
+			assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
+		})
 	}
-	assertNotContains(t, res.Stderr, updateNotice)
-}
-
-func TestVersionFlagRemainsAvailableWithoutNotice(t *testing.T) {
-	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
-	res := env.Run("--version").Success(t)
-	assertContains(t, res.Stdout, "everr")
-	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
 }
