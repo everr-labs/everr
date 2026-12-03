@@ -147,6 +147,7 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 - **One error per failure**, with its type, message, location, and causes. Panics are recorded as fatal, including panics outside a request or job, such as in a spawned task. When the failure comes from a framework error, such as a database or HTTP client error, Laravel's summary (for example `database error 22P02`) replaces the error's text, which can quote query values, URLs, or response bodies.
 - **Laravel's own log lines**, with only the fields Laravel itself exports with its traces. Lines that quote message content, such as mail recipients or subjects, stay local.
 - **Warnings and errors from dependencies**, such as a database pool timeout or a reset connection. Their lower-level lines stay local, and so do SQLx's statement lines at any level, since they can quote SQL literals or payloads.
+- **Request paths**, as written: Laravel records each request's path on its span (`url.path`) and in its request line, which it logs at `debug` outside local development. A path that holds a token or personal data, such as a password reset link, is sent too, so keep secrets in the request body or a header instead.
 
 ## Verify
 
