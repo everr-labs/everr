@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"runtime/pprof"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,8 @@ func TestProfilerExportsCPUAndHeapLinkedToSpans(t *testing.T) {
 	defer server.Close()
 
 	p, err := Start(Config{
-		Endpoint:    server.URL + "/v1development/profiles",
+		Endpoint:    strings.TrimPrefix(server.URL, "http://"),
+		Insecure:    true,
 		Headers:     map[string]string{"Authorization": "Bearer test-key"},
 		ServiceName: "checkout",
 		Interval:    time.Hour,
@@ -66,7 +68,12 @@ func TestProfilerExportsCPUAndHeapLinkedToSpans(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := <-requests
+	var r *http.Request
+	select {
+	case r = <-requests:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no export reached the endpoint")
+	}
 	req := <-bodies
 	if r.URL.Path != "/v1development/profiles" || r.Header.Get("Authorization") != "Bearer test-key" {
 		t.Fatalf("request = %s %v", r.URL.Path, r.Header)
@@ -126,6 +133,113 @@ func TestUnsampledSpanAddsNoLabels(t *testing.T) {
 
 	if _, ok := pprof.Label(ctx, spanIDLabel); ok {
 		t.Fatal("unsampled span must not label the goroutine")
+	}
+}
+
+func TestTracerFromSpanLabelsItsSpans(t *testing.T) {
+	_, parent := TracerProvider(sdktrace.NewTracerProvider()).Tracer("test").Start(context.Background(), "parent")
+	defer parent.End()
+
+	ctx, child := parent.TracerProvider().Tracer("test").Start(context.Background(), "child")
+	defer child.End()
+
+	if got, _ := pprof.Label(ctx, spanIDLabel); got != child.SpanContext().SpanID().String() {
+		t.Fatalf("span_id label = %q, want the child span", got)
+	}
+}
+
+func TestStopCancelsAHungExport(t *testing.T) {
+	hung := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case hung <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+
+	p, err := Start(Config{EndpointURL: server.URL, Interval: 50 * time.Millisecond, HTTPClient: &http.Client{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An interval's export is in flight, with the next CPU profile running.
+	<-hung
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := p.Stop(ctx); err != context.DeadlineExceeded {
+		t.Fatalf("Stop = %v, want the context's deadline", err)
+	}
+	if waited := time.Since(started); waited > 5*time.Second {
+		t.Fatalf("Stop took %s", waited)
+	}
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("CPU profile still held after Stop: %v", err)
+	}
+	pprof.StopCPUProfile()
+}
+
+func TestDisabledSDKSendsNothing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("a disabled profiler must not export")
+	}))
+	defer server.Close()
+	t.Setenv("OTEL_SDK_DISABLED", "true")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+
+	p, err := Start(Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEndpointResolution(t *testing.T) {
+	tests := []struct {
+		name         string
+		cfg          Config
+		env, envBase string
+		want         string
+	}{
+		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
+		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
+		{name: "URL used as is", cfg: Config{EndpointURL: "https://ingest.example.com/custom"}, want: "https://ingest.example.com/custom"},
+		{name: "URL without a path", cfg: Config{EndpointURL: "https://ingest.example.com"}, want: "https://ingest.example.com/"},
+		{name: "config wins over env", cfg: Config{Endpoint: "a.example.com:443"}, envBase: "https://b.example.com", want: "https://a.example.com:443/v1development/profiles"},
+		{name: "signal env used as is", env: "http://collector:4318/p", envBase: "https://b.example.com", want: "http://collector:4318/p"},
+		{name: "base env gets the signal path", envBase: "https://ingest.example.com/otlp/", want: "https://ingest.example.com/otlp/v1development/profiles"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", tt.env)
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tt.envBase)
+			got, err := resolveEndpoint(tt.cfg)
+			if err != nil || got != tt.want {
+				t.Fatalf("resolveEndpoint = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestInvalidEndpointsFailAtStart(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", "")
+	for _, cfg := range []Config{
+		{Endpoint: "https://ingest.example.com"},
+		{EndpointURL: "ingest.example.com:4318"},
+		{Endpoint: "a.example.com:443", EndpointURL: "https://b.example.com"},
+	} {
+		if _, err := Start(cfg); err == nil {
+			t.Errorf("Start(%+v) must fail", cfg)
+		}
 	}
 }
 

@@ -25,32 +25,42 @@ type tracerProvider struct {
 }
 
 func (p *tracerProvider) Tracer(name string, opts ...trace.TracerOption) trace.Tracer {
-	return &tracer{Tracer: p.TracerProvider.Tracer(name, opts...)}
+	return &tracer{Tracer: p.TracerProvider.Tracer(name, opts...), provider: p}
 }
 
 type tracer struct {
 	trace.Tracer
+	provider *tracerProvider
 }
 
 func (t *tracer) Start(parent context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
 	ctx, span := t.Tracer.Start(parent, name, opts...)
+	// Every span is wrapped, so tracers from span.TracerProvider() label too.
+	wrapped := &labeledSpan{Span: span, provider: t.provider}
 	sc := span.SpanContext()
 	// An unsampled span is never exported, so a link to it would dangle.
-	if !sc.IsValid() || !sc.IsSampled() {
-		return ctx, span
+	if sc.IsValid() && sc.IsSampled() {
+		ctx = pprof.WithLabels(ctx, pprof.Labels(traceIDLabel, sc.TraceID().String(), spanIDLabel, sc.SpanID().String()))
+		pprof.SetGoroutineLabels(ctx)
+		wrapped.parent = parent
 	}
-	ctx = pprof.WithLabels(ctx, pprof.Labels(traceIDLabel, sc.TraceID().String(), spanIDLabel, sc.SpanID().String()))
-	pprof.SetGoroutineLabels(ctx)
-	labeled := &labeledSpan{Span: span, parent: parent}
-	return trace.ContextWithSpan(ctx, labeled), labeled
+	return trace.ContextWithSpan(ctx, wrapped), wrapped
 }
 
 type labeledSpan struct {
 	trace.Span
+	provider *tracerProvider
+	// parent holds the labels to restore on End, nil when the span set none.
 	parent context.Context
 }
 
 func (s *labeledSpan) End(opts ...trace.SpanEndOption) {
 	s.Span.End(opts...)
-	pprof.SetGoroutineLabels(s.parent)
+	if s.parent != nil {
+		pprof.SetGoroutineLabels(s.parent)
+	}
+}
+
+func (s *labeledSpan) TracerProvider() trace.TracerProvider {
+	return s.provider
 }

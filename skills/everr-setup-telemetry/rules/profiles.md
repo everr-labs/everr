@@ -39,17 +39,24 @@ if err != nil {
 otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 ```
 
-Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. `Start` returns an error when no endpoint is configured, so a local run without telemetry stays quiet.
+Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. `Start` returns an error when no endpoint is configured or the endpoint is invalid, so a local run without telemetry stays quiet. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
+
+To set the endpoint in code, use the fields that match the OTel Go exporters' options:
+
+- `Endpoint` is a host and port with no scheme or path, like `WithEndpoint`: `ingest.example.com:443`. Profiles go to `/v1development/profiles` over HTTPS, or HTTP with `Insecure: true`.
+- `EndpointURL` is a full URL used as is, like `WithEndpointURL`: `https://ingest.example.com/v1development/profiles`.
 
 Span links:
 
 - `profiler.TracerProvider` labels the goroutine with `trace_id` and `span_id` while a sampled span is active. Goroutines started inside the span inherit the labels. The profiler turns them into the sample's `TraceId` and `SpanId`.
-- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), since it restores the goroutine's previous labels.
+- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), and end spans in reverse order of starting them. `End` restores the labels the goroutine had when the span started. A span ended on another goroutine, or ended before its child, leaves the finished span's labels on the goroutine, so its later CPU samples link to a span that is over.
+- A goroutine started inside a span keeps that span's labels for its whole life. Long-lived goroutines, such as the connection loops of a pooled `http.Transport`, keep linking their CPU samples to the span that started them.
 - Heap samples are never linked: Go records no labels on allocations.
 
 Notes:
 
-- Go allows one CPU profile per process. While something else holds it, such as a `/debug/pprof/profile` request, that interval has no CPU profile and the next one retries.
+- Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process. If something else does hold the CPU profile when an interval starts, that interval has no CPU profile and the next one retries.
+- `Stop(ctx)` cancels exports still in flight when `ctx` ends, and releases the CPU profile before it returns.
 - Export errors go to the OpenTelemetry error handler (`otel.SetErrorHandler`), which logs them by default.
 
 Validate with the service's time window and name:

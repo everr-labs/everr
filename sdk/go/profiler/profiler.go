@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
@@ -48,10 +49,21 @@ const (
 // Config configures the profiler. Unset fields fall back to the standard
 // OpenTelemetry environment variables.
 type Config struct {
-	// Endpoint is the full URL profiles are posted to. Defaults to
-	// OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT, or OTEL_EXPORTER_OTLP_ENDPOINT
-	// with /v1development/profiles appended.
+	// Endpoint is the host and port profiles are sent to, such as
+	// "ingest.example.com:443", with no scheme or path, as in the OTel Go
+	// exporters' WithEndpoint. Profiles go to /v1development/profiles over
+	// HTTPS, or HTTP when Insecure is set. Set Endpoint or EndpointURL, not
+	// both. When neither is set, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT is used
+	// as is, or OTEL_EXPORTER_OTLP_ENDPOINT with /v1development/profiles
+	// appended.
 	Endpoint string
+	// EndpointURL is the full URL profiles are posted to, such as
+	// "https://ingest.example.com/v1development/profiles", as in the OTel Go
+	// exporters' WithEndpointURL. Its path is used as is.
+	EndpointURL string
+	// Insecure sends to Endpoint over HTTP instead of HTTPS. URLs, from
+	// EndpointURL or the environment, carry their own scheme.
+	Insecure bool
 	// Headers are sent with every export, for example
 	// {"Authorization": "Bearer <ingest-key>"}. Merged over
 	// OTEL_EXPORTER_OTLP_HEADERS and OTEL_EXPORTER_OTLP_PROFILES_HEADERS.
@@ -76,6 +88,8 @@ type Profiler struct {
 	cpu      bytes.Buffer
 	cpuOn    bool
 	start    time.Time
+	ctx      context.Context
+	cancel   context.CancelFunc
 	stop     chan struct{}
 	done     chan struct{}
 	stopOnce sync.Once
@@ -89,18 +103,28 @@ type resolved struct {
 	client   *http.Client
 }
 
-// Start begins profiling. It fails when no endpoint is configured.
+// Start begins profiling. It fails when no endpoint is configured or the
+// endpoint is invalid. When OTEL_SDK_DISABLED is true, it returns a profiler
+// that does nothing.
 func Start(cfg Config) (*Profiler, error) {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("OTEL_SDK_DISABLED")), "true") {
+		p := &Profiler{stop: make(chan struct{}), done: make(chan struct{}), cancel: func() {}}
+		close(p.done)
+		return p, nil
+	}
 	r, err := resolve(cfg)
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	p := &Profiler{
-		cfg:   r,
-		heap:  godeltaprof.NewHeapProfiler(),
-		stop:  make(chan struct{}),
-		done:  make(chan struct{}),
-		start: time.Now(),
+		cfg:    r,
+		heap:   godeltaprof.NewHeapProfiler(),
+		ctx:    ctx,
+		cancel: cancel,
+		stop:   make(chan struct{}),
+		done:   make(chan struct{}),
+		start:  time.Now(),
 	}
 	// Allocations made before Start would otherwise land in the first interval.
 	_ = p.heap.Profile(io.Discard)
@@ -110,18 +134,21 @@ func Start(cfg Config) (*Profiler, error) {
 }
 
 // Stop stops profiling and exports what was collected since the last export.
+// When ctx ends first, Stop cancels the exports in flight and returns
+// ctx.Err(). Either way, the CPU profile is released when Stop returns.
 func (p *Profiler) Stop(ctx context.Context) error {
 	p.stopOnce.Do(func() { close(p.stop) })
-	select {
-	case <-p.done:
-		return nil
-	case <-ctx.Done():
+	unregister := context.AfterFunc(ctx, p.cancel)
+	<-p.done
+	if !unregister() {
 		return ctx.Err()
 	}
+	return nil
 }
 
 func (p *Profiler) run() {
 	defer close(p.done)
+	defer p.cancel()
 	ticker := time.NewTicker(p.cfg.interval)
 	defer ticker.Stop()
 	for {
@@ -192,7 +219,7 @@ func (p *Profiler) export(request proto.Message) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, &gz)
 	if err != nil {
@@ -217,17 +244,9 @@ func (p *Profiler) export(request proto.Message) error {
 }
 
 func resolve(cfg Config) (resolved, error) {
-	endpoint := cfg.Endpoint
-	if endpoint == "" {
-		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT")
-	}
-	if endpoint == "" {
-		if base := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); base != "" {
-			endpoint = strings.TrimRight(base, "/") + profilesPath
-		}
-	}
-	if endpoint == "" {
-		return resolved{}, errors.New("profiler: no endpoint, set Config.Endpoint or OTEL_EXPORTER_OTLP_ENDPOINT")
+	endpoint, err := resolveEndpoint(cfg)
+	if err != nil {
+		return resolved{}, err
 	}
 
 	headers := parseList(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"))
@@ -261,6 +280,48 @@ func resolve(cfg Config) (resolved, error) {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
 	return resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: client}, nil
+}
+
+// resolveEndpoint follows the OTel Go OTLP/HTTP exporters: Endpoint is a
+// host and port, EndpointURL and OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT are used
+// as is, and OTEL_EXPORTER_OTLP_ENDPOINT is a base URL for the signal path.
+func resolveEndpoint(cfg Config) (string, error) {
+	switch {
+	case cfg.Endpoint != "" && cfg.EndpointURL != "":
+		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
+	case cfg.Endpoint != "":
+		if strings.Contains(cfg.Endpoint, "/") {
+			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
+		}
+		scheme := "https"
+		if cfg.Insecure {
+			scheme = "http"
+		}
+		return (&url.URL{Scheme: scheme, Host: cfg.Endpoint, Path: profilesPath}).String(), nil
+	case cfg.EndpointURL != "":
+		return endpointURL("Config.EndpointURL", cfg.EndpointURL, false)
+	}
+	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT"); v != "" {
+		return endpointURL("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", v, false)
+	}
+	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
+		return endpointURL("OTEL_EXPORTER_OTLP_ENDPOINT", v, true)
+	}
+	return "", errors.New("profiler: no endpoint, set Config.Endpoint, Config.EndpointURL or OTEL_EXPORTER_OTLP_ENDPOINT")
+}
+
+func endpointURL(source, raw string, base bool) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("profiler: %s %q is not an http or https URL", source, raw)
+	}
+	u.RawPath = ""
+	if base {
+		u.Path = path.Join("/", u.Path, profilesPath)
+	} else if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String(), nil
 }
 
 // parseList reads the key1=value1,key2=value2 format the OTel environment
