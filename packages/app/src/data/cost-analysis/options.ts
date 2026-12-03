@@ -1,4 +1,3 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { dataQueryOptions } from "@everr/ui/lib/query-options";
 import { viewerBucketWindow, withViewerTimeRange } from "@everr/ui/lib/time-range";
 import type { TimeRangeInput } from "#app/data/analytics/schemas.ts";
@@ -9,14 +8,12 @@ export const costOverviewOptions = (input: TimeRangeInput) =>
   dataQueryOptions({
     queryKey: ["cost", "overview", input],
     queryFn: () => getCostOverview({ data: withViewerTimeRange(input) }),
-    persister: persistLocally,
   });
 
 export const costByWorkflowOptions = (input: TimeRangeInput) =>
   dataQueryOptions({
     queryKey: ["cost", "byWorkflow", input],
     queryFn: () => getCostByWorkflow({ data: withViewerTimeRange(input) }),
-    persister: persistLocally,
   });
 
 export const costOverTimeBreakdownOptions = (
@@ -27,5 +24,4 @@ export const costOverTimeBreakdownOptions = (
     queryKey: ["cost", "overTimeBreakdown", input.timeRange, input.dimension],
     queryFn: () =>
       getCostOverTimeBreakdown({ data: { ...input, ...viewerBucketWindow(input.timeRange) } }),
-    persister: persistLocally,
   });
