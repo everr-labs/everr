@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { setRouteResolver } from "../state/route.js";
+import { createSessionContext } from "../state/session.js";
 import { stubTransportFetch } from "../test-fetch.js";
 import type { OtlpSpan } from "../test-kit.js";
 import {
@@ -796,5 +798,106 @@ describe("emitNow delivery", () => {
     expect(bodies).toEqual(["everr.browser.recording.segment"]);
     expect(record(payload).body).toEqual({ stringValue: "[1,2]" });
     expect(record(payload).attributes).toContainEqual({ key: "kept", value: { intValue: "1" } });
+  });
+});
+
+describe("everr.route.pattern", () => {
+  const pageId = (path: string) =>
+    createSessionContext(`https://app.test${path}`, undefined)[1]().pageViewId;
+  const onPage = (path: string) => {
+    const id = pageId(path);
+    return () => ({ "everr.page_view.id": id });
+  };
+  const route = (record: { attributes: Array<{ key: string; value: object }> }) =>
+    record.attributes.find(({ key }) => key === "everr.route.pattern")?.value;
+
+  afterEach(() => {
+    setRouteResolver(null);
+  });
+
+  it("is derived from the page of each item when the batch is sent", async () => {
+    const [emitLog, flushQueue, , emitSpanItem] = makeEmitter(onPage("/blog/hello"));
+    setRouteResolver({ page: (url) => (url.endsWith("/blog/hello") ? "/blog/$slug" : null) });
+    emitLog("everr.test.log", { "everr.page_view.id": pageId("/other") });
+    emitLog("everr.test.log");
+    await flushQueue();
+    const [other, blog] = sentRecords();
+    expect(route(other)).toBeUndefined();
+    expect(route(blog)).toEqual({ stringValue: "/blog/$slug" });
+
+    emitSpanItem("a".repeat(32), "b".repeat(16), "work", 1, 2, {});
+    await flushQueue();
+    const { resourceSpans } = sent.at(-1)!.payload as unknown as {
+      resourceSpans: Array<{ scopeSpans: Array<{ spans: OtlpSpan[] }> }>;
+    };
+    expect(route(resourceSpans[0].scopeSpans[0].spans[0])).toEqual({ stringValue: "/blog/$slug" });
+  });
+
+  it("uses a resolver that learns the pattern after the record is built", async () => {
+    const [emitLog, flushQueue] = makeEmitter(onPage("/dashboard"));
+    const learned = new Map<string, string>();
+    setRouteResolver({ page: (url) => learned.get(url) });
+    emitLog("everr.test.log");
+    learned.set("https://app.test/dashboard", "/dashboard");
+    await flushQueue();
+    expect(route(sentRecords()[0])).toEqual({ stringValue: "/dashboard" });
+  });
+
+  it("keeps a route that beforeSend or the record set", async () => {
+    setRouteResolver({ page: () => "/resolved" });
+    const [emitLog, flushQueue] = makeEmitter(onPage("/a"), (item) => {
+      if (item.kind === "log" && item.eventName === "hooked")
+        item.attributes["everr.route.pattern"] = "/from-hook";
+      return item;
+    });
+    emitLog("hooked");
+    emitLog("explicit", { "everr.route.pattern": "/from-record" });
+    emitLog("plain");
+    await flushQueue();
+    expect(sentRecords().map(route)).toEqual([
+      { stringValue: "/from-hook" },
+      { stringValue: "/from-record" },
+      { stringValue: "/resolved" },
+    ]);
+  });
+
+  it("is hidden from beforeSend and onRecord", async () => {
+    setRouteResolver({ page: () => "/resolved" });
+    const seen: boolean[] = [];
+    const [emitLog, flushQueue] = makeEmitter(
+      onPage("/a"),
+      (item) => {
+        seen.push("everr.route.pattern" in item.attributes);
+        return item;
+      },
+      (item) => {
+        seen.push("everr.route.pattern" in item.attributes);
+      },
+    );
+    emitLog("everr.test.log");
+    await flushQueue();
+    expect(seen).toEqual([false, false]);
+    expect(route(sentRecords()[0])).toEqual({ stringValue: "/resolved" });
+  });
+
+  it("is on the exit flush, and the exit budget measures it", () => {
+    setRouteResolver({ page: () => "/route".padEnd(400, "r") });
+    const [emitLog, , exit] = makeEmitter(onPage("/a"));
+    for (let i = 0; i < 30; i++)
+      emitLog("everr.test.log", { "everr.test.filler": "x".repeat(1800) });
+    exit();
+    const records = sentRecords();
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.length).toBeLessThan(30);
+    expect(records.every((record) => route(record) !== undefined)).toBe(true);
+    expect(new Blob([JSON.stringify(sent[0].payload)]).size).toBeLessThanOrEqual(64_000);
+  });
+
+  it("is on a record sent alone with emitNow", () => {
+    setRouteResolver({ page: () => "/segments" });
+    const [, , , , emitNow] = makeEmitter(onPage("/a"));
+    const [payload] = emitNow("everr.browser.recording.segment", {}, 1, "[]")!;
+    const [record] = JSON.parse(payload).resourceLogs[0].scopeLogs[0].logRecords;
+    expect(route(record)).toEqual({ stringValue: "/segments" });
   });
 });

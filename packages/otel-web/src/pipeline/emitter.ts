@@ -10,7 +10,8 @@
 // because minification keeps the property names but it does not keep the tuple
 // indexes.
 import type { SpanContext } from "@opentelemetry/api";
-import { hasPageResolver, routePattern } from "../state/route.js";
+import { routePattern } from "../state/route.js";
+import { pageUrl } from "../state/session.js";
 import type { Send, Signal } from "./transport.js";
 
 export type AttrValue = string | number | boolean | string[] | number[] | boolean[];
@@ -137,9 +138,10 @@ export type SpanEvent = {
  * One item that the SDK is going to send. The `kind` field selects the type.
  *
  * The attributes are the full set that goes on the wire in the two conditions:
- * the envelope of the SDK (the session, the visitor, `url.full`, the route)
- * below the attributes of the signal. Thus one hook can apply a policy on an
- * attribute to all the signals.
+ * the envelope of the SDK (the session, the visitor, `url.full`) below the
+ * attributes of the signal. `everr.route.pattern` is absent: the SDK adds it
+ * after the hook, when it sends the batch, from the page of the record. Thus
+ * one hook can apply a policy on an attribute to all the signals.
  *
  * The ids and the times are absent, because a hook does not change the identity
  * of a record or the time of a record. Log correlation is written after the
@@ -307,27 +309,22 @@ export function createEmitter(
     return { ...envelope(typeof session === "string" ? session : undefined), ...attributes };
   };
 
-  // The SDK usually starts before the host's router exists, so the records of
-  // the first moments (the initial page view above all) are built before the
-  // page resolver is registered. Such a record keeps its own URL here and gets
-  // its route when it leaves the queue, if a resolver exists by then.
-  let unrouted: [KeyValue[], string][] = [];
-  const wire = (attributes: Record<string, AttrValue | null | undefined>): KeyValue[] => {
-    const values = toKeyValues(attributes);
-    const url = attributes["url.full"];
-    if (!hasPageResolver() && attributes[ROUTE] == null && typeof url === "string") {
-      unrouted.push([values, url]);
-    }
-    return values;
+  // The route is derived here and nowhere else, when the record leaves the
+  // queue. Thus the SDK can start before the host's router, and a resolver that
+  // learns a pattern late still routes each record. The input is the page of
+  // the record (`everr.page_view.id`), not its `url.full`: a network client
+  // span carries the request URL there, and a hook can rewrite it. A key that
+  // is already present came from the host, and it wins.
+  const addRoute = (values: KeyValue[]): void => {
+    if (values.some(({ key }) => key === ROUTE)) return;
+    const id = values.find(({ key }) => key === "everr.page_view.id")?.value;
+    const url = id && "stringValue" in id ? pageUrl(id.stringValue) : undefined;
+    const route = url && routePattern(url);
+    if (route) values.push({ key: ROUTE, value: { stringValue: route } });
   };
-  const routeUnrouted = (): void => {
-    if (hasPageResolver()) {
-      for (const [values, url] of unrouted) {
-        const route = routePattern(url);
-        if (route) values.push({ key: ROUTE, value: { stringValue: route } });
-      }
-    }
-    unrouted = [];
+  const addRoutes = (): void => {
+    for (const record of queue) addRoute(record.attributes);
+    for (const span of spanQueue) addRoute(span.attributes);
   };
 
   // One function makes the OTLP envelope for the two signals. The three keys
@@ -395,10 +392,9 @@ export function createEmitter(
     // oxlint-disable-next-line typescript/consistent-type-assertions -- Timestamp wire fields are strings; preserve their direct BigInt conversion.
     items.sort((a, b) => Number(BigInt(a[key] as string) - BigInt(b[key] as string)));
 
-  const flush = (keepalive?: boolean): Promise<void> => {
+  const drain = (keepalive?: boolean): Promise<void> => {
     clearTimeout(timer);
     timer = undefined;
-    routeUnrouted();
     // Array.sort is stable, so records with the same timestamp keep their
     // capture order. The exit path truncates before this sort, preserving its
     // rule that records emitted by hide handlers stay in the constrained batch.
@@ -414,6 +410,11 @@ export function createEmitter(
       spanQueue = [];
     }
     return posts.length === 1 ? posts[0] : Promise.all(posts).then(noop, noop);
+  };
+
+  const flush = (keepalive?: boolean): Promise<void> => {
+    addRoutes();
+    return drain(keepalive);
   };
 
   const exitFlush = (): void => {
@@ -432,8 +433,8 @@ export function createEmitter(
     // The code does not do this when the host sends the data. The limit is a
     // constraint of fetch only. Thus the code discards no record.
     //
-    // The late routes go in first, so the truncation measures them.
-    routeUnrouted();
+    // The routes go in first, so the truncation measures them.
+    addRoutes();
     if (truncateAtExit) {
       spanQueue = spanQueue.slice(
         firstFitting(spanQueue, bytes(build("Spans", "spans", [])), EXIT_BUDGET / 4),
@@ -443,7 +444,7 @@ export function createEmitter(
         firstFitting(queue, bytes(build("Logs", "logRecords", [])), EXIT_BUDGET - spanBytes),
       );
     }
-    void flush(true);
+    void drain(true);
   };
 
   // The common batch code for the two queues. The SDK can send a record while
@@ -499,7 +500,7 @@ export function createEmitter(
       severityNumber: item.severityNumber,
       eventName: item.eventName,
       body: toAnyValue(item.body),
-      attributes: wire(item.attributes),
+      attributes: toKeyValues(item.attributes),
       ...(span ? { traceId: span.traceId, spanId: span.spanId, flags: span.traceFlags } : {}),
     };
   };
@@ -533,6 +534,7 @@ export function createEmitter(
     // The hook sees the event name as the body; the payload goes on the wire.
     const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined);
     if (!record) return;
+    addRoute(record.attributes);
     record.body = toAnyValue(body);
     const payload = build("Logs", "logRecords", [record]);
     return [
@@ -587,7 +589,7 @@ export function createEmitter(
       kind,
       startTimeUnixNano: unixNano(startTime),
       endTimeUnixNano: unixNano(endTime),
-      attributes: wire(item.attributes),
+      attributes: toKeyValues(item.attributes),
       // UNSET is absent. JSON also removes a value of undefined.
       status: item.status,
       ...(wireLinks?.length ? { links: wireLinks } : {}),

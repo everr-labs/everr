@@ -8,6 +8,7 @@ import {
   type OtlpRecord,
   startClient,
 } from "../test-kit.js";
+import { setRouteResolver } from "../state/route.js";
 import type { WebSDKOptions } from "../types.js";
 import { errors } from "./errors/index.js";
 import { interactions } from "./interactions/index.js";
@@ -73,6 +74,7 @@ function dispatchError(error: Error, filename?: string): void {
 }
 
 afterEach(async () => {
+  setRouteResolver(null);
   await client?.shutdown();
   client = undefined;
   vi.unstubAllGlobals();
@@ -223,6 +225,18 @@ describe("network()", () => {
     client = undefined;
     expect(fetch).not.toBe(patched);
     expect(vi.isMockFunction(fetch)).toBe(true);
+  });
+
+  it("gives a request span the route of its page, never of the request URL", async () => {
+    const page = vi.fn((url: string) => (new URL(url).pathname === "/" ? "/home" : "/wrong"));
+    setRouteResolver({ page });
+    start({ instrumentations: [network()] });
+    await appFetch(`${location.origin}/api/posts/123`);
+    await client?.flush();
+    const [span] = batches.flatMap((b) => b.spans);
+    expect(attrs(span)["url.full"]).toBe(`${location.origin}/api/posts/123`);
+    expect(attrs(span)["everr.route.pattern"]).toBe("/home");
+    expect(page.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain("/api/posts/123");
   });
 });
 

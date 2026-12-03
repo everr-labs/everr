@@ -1,5 +1,4 @@
 import { getAttributes } from "../state/attributes.js";
-import { routePattern } from "../state/route.js";
 import {
   type CurrentPage,
   type PageContext,
@@ -13,7 +12,9 @@ import type { AttrValue } from "./emitter.js";
 // analytics records and the error records. Thus a query can divide each signal
 // by page, and it can connect the signals by session. The attribute names agree
 // with the OTel semconv when a convention exists. The other names have the
-// `everr.` prefix.
+// `everr.` prefix. The emitter adds `everr.route.pattern` when it sends a
+// record, from the page in `everr.page_view.id`. Thus a leave record that moves
+// to the previous page carries the pattern of that page.
 
 /**
  * The envelope keys for one page. A signal can move a record to a different
@@ -25,10 +26,6 @@ export function pageAttrs(page: PageContext): Record<string, string | null | und
     "everr.page_view.id": page.pageViewId,
     "url.full": page.url,
     "url.path": page.path,
-    // The code finds this from the URL of this page. Thus a leave record that
-    // moves to the previous page carries the pattern of that page, and not the
-    // pattern of the current page.
-    "everr.route.pattern": routePattern(page.url),
     "everr.referrer.url": page.referrer,
   };
 }
