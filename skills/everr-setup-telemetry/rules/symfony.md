@@ -17,12 +17,15 @@ Put the app-owned classes under `src/Telemetry/` with attribute-based autoconfig
 - Check with `php --ri opentelemetry` in the same image or SAPI that serves the app.
 
 ```sh
+composer config allow-plugins.tbachert/spi true
 composer require open-telemetry/sdk open-telemetry/exporter-otlp \
   open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine \
-  open-telemetry/opentelemetry-logger-monolog guzzlehttp/guzzle
+  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
+  guzzlehttp/guzzle
 ```
 
 - Doctrine apps: `opentelemetry-auto-doctrine` (adds `db.operation.name`). PDO without Doctrine: `opentelemetry-auto-pdo`. Never both: every query is recorded twice, nested.
+- `opentelemetry-metrics-runtime` emits `php.memory.*`, `php.gc.*`, `php.opcache.*`, and `process.cpu.time` per PHP process, which feed Everr's built-in PHP Runtime dashboard. It registers through the `tbachert/spi` Composer plugin: if the plugin isn't allowed, the SDK never loads it and no `php.*` metric arrives. Don't also call `RuntimeMetrics::register()` by hand when autoload is on, or every observation is recorded twice.
 - The OTLP/HTTP exporter needs PSR-18 and PSR-17 implementations. Without them the SDK logs `No PSR-17 url factory found` and exports nothing. Guzzle provides both; reuse existing implementations if the app has them.
 
 ## Environment
@@ -40,12 +43,12 @@ env[OTEL_TRACES_EXPORTER] = otlp
 env[OTEL_LOGS_EXPORTER] = otlp
 env[OTEL_METRICS_EXPORTER] = otlp
 env[OTEL_PROPAGATORS] = tracecontext,baggage
-env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = delta
+env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
 env[OTEL_PHP_MONOLOG_ATTRIB_MODE] = otel
 ```
 
 - Base endpoint only; the exporters append `/v1/<signal>`. From a container to the local collector, use `host.docker.internal` with the port from `everr local status`.
-- Use `delta` temporality: every FPM request starts a fresh meter provider, and a long-running worker that flushes repeatedly would otherwise send overlapping cumulative points.
+- Use `lowmemory` temporality: delta for synchronous counters and histograms, cumulative for observable instruments. Every FPM request starts a fresh meter provider, and a worker that flushes repeatedly would otherwise send overlapping cumulative points, so app counters must be delta. The runtime metrics are observable counters over the whole process: with `delta` each request resends the process total as a delta, and sums overcount (measured: 3.3 s of reported CPU for about 0.56 s used). With `lowmemory` they stay cumulative per `process.pid`, which the PHP Runtime dashboard expects.
 - Give each long-running worker its own `service.instance.id`. FPM doesn't need one.
 - Tests: `OTEL_SDK_DISABLED=true` in the environment the test process starts in. PHPUnit applies `phpunit.xml` `<env>` values after Composer's autoloader has run, which is too late. Per instrumentation: `OTEL_PHP_DISABLED_INSTRUMENTATIONS=symfony|doctrine|pdo`.
 - The default batch processors export at shutdown. Symfony's `Response::send()` calls `fastcgi_finish_request()` under FPM, so the client doesn't wait, but the FPM child does. Don't switch to simple processors: they export before the response.
@@ -217,7 +220,7 @@ final class MessengerFailureTelemetry implements MiddlewareInterface
 
 4. **Caught failures**: log them with the exception in context and an operation-oriented message, `$logger->error('order.charge.failed', ['exception' => $e])`. When the caught operation should show as a failed span, wrap it in a child span and set `STATUS_ERROR` on that span, not the request span.
 
-Known upstream behavior: `opentelemetry-auto-symfony` marks both `CONSUME` spans (the routable bus and the inner bus) as `Error` for each failed attempt. That creates no extra Errors; don't try to filter it.
+Known upstream behavior: `opentelemetry-auto-symfony` creates two `CONSUME` spans per delivery (the routable bus and the inner bus) and marks both as `Error` for each failed attempt. That creates no extra Errors; don't try to filter it. [opentelemetry-php-contrib#768](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/768) proposes a single span; check whether the installed version includes it before describing the trace shape.
 
 ## Route Templates
 
@@ -275,6 +278,7 @@ final readonly class RouteTemplate
 - Check that no app terminate listener with a priority below `-4096` reads `_route` as a name. If one does, run this listener after it.
 - Unmatched requests keep the span name `GET`, no `http.route`, and no header.
 - This depends on where the upstream hook reads `_route`. After upgrading `opentelemetry-auto-symfony`, re-run the route validation.
+- Upstream history: route templates shipped in [opentelemetry-php-contrib#495](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/495) and were reverted in [#754](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/754) because `getRouteCollection()` cost about 18 ms per request ([opentelemetry-php#2083](https://github.com/open-telemetry/opentelemetry-php/issues/2083)). [#755](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/755) adds an opt-in route-path cache (`OTEL_PHP_SYMFONY_ROUTE_PATH_CACHE=true`). If the installed version supports that variable, set it and drop `onTerminate`; keep `onResponse` for the header.
 
 ## Messenger Traces
 
@@ -416,7 +420,7 @@ final class MessengerMetrics
     private function attributes(AbstractWorkerMessageEvent $event, string $operation): array
     {
         return [
-            'messaging.system' => 'symfony_doctrine', // the broker behind the transport, such as rabbitmq
+            'messaging.system.name' => 'symfony_doctrine', // the broker behind the transport, such as rabbitmq
             'messaging.destination.name' => $event->getReceiverName(),
             'messaging.operation.name' => $operation,
             'messaging.operation.type' => $operation,
@@ -426,7 +430,7 @@ final class MessengerMetrics
 }
 ```
 
-- Set `messaging.system` from the app's actual transport: `rabbitmq` for AMQP, `aws_sqs` for SQS, a descriptive value such as `symfony_doctrine` or `redis` otherwise.
+- Set `messaging.system.name` (it replaced the deprecated `messaging.system` in semconv 1.45) from the app's actual transport: `rabbitmq` for AMQP, `aws.sqs` for SQS, a descriptive value such as `symfony_doctrine` or `redis` otherwise.
 - The consumed counter counts every delivery, retries included. Final failures are failed deliveries minus retries.
 - Pick the flush interval from exporter latency and freshness; one second is a ceiling, not a requirement.
 - Neither upstream package emits `db.client.operation.duration` or `http.server.request.duration`. Don't add them unless asked: Everr computes request and query latency from spans.
@@ -525,4 +529,5 @@ LIMIT 20
 - Prepared statements keep placeholders in `db.query.text`, but SQL with values written into it is recorded verbatim. Point out such queries and bind them.
 - `messenger:consume --sleep` is in seconds.
 - Install the extensions wherever the app's PHP runs: the FPM image, and the images or hosts that run workers and cron.
+- Runtime metrics: `php.memory.peak_usage` and `process.cpu.time` arrive with `AggregationTemporality` 2 (cumulative) and a `process.pid` resource attribute. If they arrive as 1 (delta), the temporality preference is `delta`, not `lowmemory`.
 - Everr can't profile PHP yet. Don't add a profiler.
