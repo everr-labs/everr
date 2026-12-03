@@ -150,13 +150,8 @@ const virtuosoScrollAreaComponents = { Scroller: ScrollAreaScroller };
 
 // Virtuoso renders the footer before any items until it has measured, so the
 // first frame showed "Showing N events" at the top. Rows up front fill it.
-//
-// The initial rows never include the last one. Virtuoso reports `endReached`
-// for them before it subscribes the prop, then drops the same report when the
-// reader scrolls to the end, so a list whose first page fit in the initial rows
-// never loaded its next page.
 function virtuosoInitialItemCount(itemCount: number) {
-  return Math.max(0, Math.min(itemCount - 1, 60));
+  return Math.min(itemCount, 60);
 }
 
 export { ScrollArea, ScrollAreaScroller, virtuosoInitialItemCount, virtuosoScrollAreaComponents };

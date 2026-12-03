@@ -22,6 +22,7 @@ import type { TraceSummary } from "../data/types";
 import { showingAll } from "../../filters/ui/no-results";
 import { RefreshError } from "../../filters/ui/refresh-error";
 import { focusRingRow, RowFocusRing } from "../../shell/row-focus-ring";
+import { useLoadMoreSentinel } from "../../shell/use-load-more-sentinel";
 import { useOwnScrollPosition } from "../../shell/use-own-scroll-position";
 import { DurationBar } from "./duration-bar";
 import { serviceColor } from "./shared/service-color";
@@ -77,9 +78,11 @@ export function TraceResultsList({
 
   const ownScroll = useOwnScrollPosition();
 
-  const endReached = useCallback(() => {
-    if (hasMore && !isLoadingMore) onLoadMore();
-  }, [hasMore, isLoadingMore, onLoadMore]);
+  const loadMoreSentinel = useLoadMoreSentinel(
+    hasMore && !isLoadingMore && !isError,
+    rows.length,
+    onLoadMore,
+  );
 
   const itemContent = useCallback(
     (_index: number, row: TraceSummary) => (
@@ -92,17 +95,6 @@ export function TraceResultsList({
       />
     ),
     [maxDuration, renderTraceLink, withDay, lastOpenedTraceId],
-  );
-
-  const components = useMemo(
-    () => ({
-      ...virtuosoScrollAreaComponents,
-      // oxlint-disable-next-line react/no-unstable-nested-components -- Preserve the existing footer component lifetime when pagination values change.
-      Footer: () => (
-        <ResultsFooter count={rows.length} hasMore={hasMore} isLoadingMore={isLoadingMore} />
-      ),
-    }),
-    [rows.length, hasMore, isLoadingMore],
   );
 
   if (isPending) return <ResultsSkeleton withDay={withDay} />;
@@ -123,17 +115,22 @@ export function TraceResultsList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ResultsHeader withDay={withDay} />
-      {isError && <RefreshError noun="traces" error={error} onRetry={refetch} />}
+      {isError && <RefreshError noun="traces" onRetry={refetch} />}
       <Virtuoso
         className="min-h-0 flex-1"
         scrollerRef={ownScroll}
         data={rows}
         initialItemCount={virtuosoInitialItemCount(rows.length)}
         increaseViewportBy={VIRTUOSO_OVERSCAN}
-        endReached={endReached}
         computeItemKey={(_, row) => row.traceId}
         itemContent={itemContent}
-        components={components}
+        components={resultsComponents}
+        context={{
+          count: rows.length,
+          hasMore,
+          isLoadingMore,
+          sentinelRef: loadMoreSentinel,
+        }}
       />
     </div>
   );
@@ -317,17 +314,23 @@ function TraceIdBadge({ traceId }: { traceId: string }) {
   );
 }
 
-function ResultsFooter({
-  count,
-  hasMore,
-  isLoadingMore,
-}: {
+type ResultsFooterContext = {
   count: number;
   hasMore: boolean;
   isLoadingMore: boolean;
+  sentinelRef: (element: HTMLElement | null) => void;
+};
+
+function ResultsFooter({
+  context: { count, hasMore, isLoadingMore, sentinelRef },
+}: {
+  context: ResultsFooterContext;
 }) {
   return (
-    <div className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs">
+    <div
+      ref={sentinelRef}
+      className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs"
+    >
       {isLoadingMore ? (
         <span className="flex items-center gap-2">
           <Spinner className="size-3" />
@@ -341,6 +344,8 @@ function ResultsFooter({
     </div>
   );
 }
+
+const resultsComponents = { ...virtuosoScrollAreaComponents, Footer: ResultsFooter };
 
 /** About a tall screen of rows. No more: every bar repaints its shimmer each frame. */
 const SKELETON_ROW_COUNT = 30;

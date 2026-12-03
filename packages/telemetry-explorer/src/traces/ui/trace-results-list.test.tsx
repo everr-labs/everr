@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { TraceSummary } from "../data/types";
 
 vi.mock("react-virtuoso", () => ({
@@ -9,28 +9,60 @@ vi.mock("react-virtuoso", () => ({
     data,
     itemContent,
     components,
-    endReached,
+    context,
   }: {
     data: T[];
     itemContent: (index: number, item: T) => React.ReactNode;
-    components?: { Footer?: () => React.ReactNode };
-    endReached?: () => void;
+    components?: { Footer?: React.ComponentType<{ context: unknown }> };
+    context?: unknown;
   }) => (
     <div data-testid="virtuoso-mock">
       {data.map((item, i) => (
         // oxlint-disable-next-line react/no-array-index-key -- The virtualizer fixture renders items in source order.
         <div key={i}>{itemContent(i, item)}</div>
       ))}
-      {/* Lets tests simulate scrolling to the bottom of the virtual list. */}
-      <button type="button" data-testid="virtuoso-end-reached" onClick={() => endReached?.()}>
-        end
-      </button>
-      {components?.Footer ? <components.Footer /> : null}
+      {components?.Footer ? <components.Footer context={context} /> : null}
     </div>
   ),
 }));
 
 import { TraceResultsList } from "./trace-results-list";
+
+// jsdom has no layout, so the footer's visibility is set by the test. Like a
+// real observer, a new one reports at once when its target is already visible,
+// and a target no longer in the document never intersects.
+let footerVisible = false;
+const observers = new Set<FakeIntersectionObserver>();
+
+class FakeIntersectionObserver {
+  constructor(private callback: IntersectionObserverCallback) {}
+  observe(target: Element) {
+    observers.add(this);
+    if (footerVisible && target.isConnected) this.report();
+  }
+  disconnect() {
+    observers.delete(this);
+  }
+  report() {
+    this.callback(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
+function scrollToEnd() {
+  footerVisible = true;
+  act(() => {
+    for (const observer of observers) observer.report();
+  });
+}
+
+beforeEach(() => {
+  footerVisible = false;
+  observers.clear();
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+});
 
 function row(overrides: Partial<TraceSummary> & { traceId: string }): TraceSummary {
   return {
@@ -180,31 +212,61 @@ describe("TraceResultsList", () => {
 
     rerender(list({ ...failed, rows: [row({ traceId: "a", rootName: "GET /a" })] }));
     expect(screen.getByRole("link", { name: "GET /a" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't refresh traces: ClickHouse is down",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't refresh traces.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("ClickHouse is down");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it("fetches the next page at the end of the list only when one exists and none is loading", async () => {
-    const user = userEvent.setup();
+  it("fetches the next page at the end of the list only when one exists and none is loading", () => {
     const onLoadMore = vi.fn();
     const rows = [row({ traceId: "a", rootName: "GET /a" })];
     const { rerender } = renderList({ rows, hasMore: true, isLoadingMore: true, onLoadMore });
 
     expect(screen.getByRole("link", { name: "GET /a" })).toBeInTheDocument();
     expect(screen.getByText(/loading more traces/i)).toBeInTheDocument();
-    await user.click(screen.getByTestId("virtuoso-end-reached"));
+    scrollToEnd();
     expect(onLoadMore).not.toHaveBeenCalled();
 
     rerender(list({ rows, onLoadMore }));
     expect(screen.getByText("Showing 1 matching trace")).toBeInTheDocument();
-    await user.click(screen.getByTestId("virtuoso-end-reached"));
+    scrollToEnd();
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    rerender(list({ rows, onLoadMore, hasMore: true, isError: true, error: new Error("boom") }));
+    scrollToEnd();
     expect(onLoadMore).not.toHaveBeenCalled();
 
     rerender(list({ rows, onLoadMore, hasMore: true }));
-    await user.click(screen.getByTestId("virtuoso-end-reached"));
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps fetching while the loaded traces leave the end of the list in view", () => {
+    const onLoadMore = vi.fn();
+    footerVisible = true;
+    const first = [row({ traceId: "a" })];
+    const { rerender } = renderList({ rows: first, hasMore: true, onLoadMore });
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    // A fast page lands in the same render as its loading state.
+    rerender(list({ rows: [...first, row({ traceId: "b" })], hasMore: true, onLoadMore }));
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+
+    rerender(
+      list({
+        rows: [...first, row({ traceId: "b" })],
+        hasMore: true,
+        isLoadingMore: true,
+        onLoadMore,
+      }),
+    );
+    rerender(
+      list({
+        rows: [...first, row({ traceId: "b" }), row({ traceId: "c" })],
+        hasMore: true,
+        onLoadMore,
+      }),
+    );
+    expect(onLoadMore).toHaveBeenCalledTimes(3);
   });
 });
