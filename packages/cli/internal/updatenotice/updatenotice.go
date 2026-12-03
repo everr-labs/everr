@@ -22,6 +22,8 @@ import (
 )
 
 const (
+	// disableEnv turns the notice and its release check off.
+	disableEnv            = "EVERR_NO_UPDATE_NOTICE"
 	checkInterval         = 24 * time.Hour
 	fetchTimeout          = 750 * time.Millisecond
 	fetchTimeoutEnv       = "EVERR_RELEASE_CHECK_TIMEOUT_FOR_TESTS"
@@ -43,9 +45,6 @@ type cacheFile struct {
 	LatestVersion   string `json:"latest_version"`
 	UpdateAvailable bool   `json:"update_available"`
 }
-
-// disableEnv turns the notice and its release check off.
-const disableEnv = "EVERR_NO_UPDATE_NOTICE"
 
 // Enabled reports whether this process should check for a newer release:
 // not in CI and not when the user opted out.
@@ -76,6 +75,8 @@ func Start(ctx context.Context, w io.Writer) (finish func()) {
 		return func() { printNotice(w, cached.forCurrentVersion()) }
 	}
 	refreshed := make(chan cacheFile, 1)
+	// A cancelled command must not be recorded as a failed check, which would
+	// skip checks for a day.
 	go func() { refreshed <- refresh(context.WithoutCancel(ctx), paths) }()
 	return func() { printNotice(w, <-refreshed) }
 }

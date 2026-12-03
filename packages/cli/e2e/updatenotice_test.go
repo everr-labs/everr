@@ -123,22 +123,23 @@ func TestCachedCurrentVersionDoesNotPrintNotice(t *testing.T) {
 
 func TestEnvironmentTurnsTheNoticeAndTheCheckOff(t *testing.T) {
 	for _, tc := range []struct {
-		key, value string
-		on         bool
+		key, value   string
+		wantNotice   bool
+		wantRequests int32
 	}{
-		{"CI", "true", false},
-		{"EVERR_NO_UPDATE_NOTICE", "1", false},
-		{"CI", "false", true},
+		{"CI", "true", false, 0},
+		{"EVERR_NO_UPDATE_NOTICE", "1", false, 0},
+		{"CI", "false", true, 1},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			env := NewEnv(t)
 			writeUpdateCache(t, env, "2099.1.0", "2000-01-01T00:00:00Z")
 			url, requests := releaseMetadataServer(t, "2099.1.0")
 			res := env.WithReleaseMetadataURL(url).Setenv(tc.key, tc.value).Run("skills", "list").Success(t)
-			if got := strings.Contains(res.Stderr, updateNotice); got != tc.on {
-				t.Fatalf("notice shown = %v, want %v\n%s", got, tc.on, res.Stderr)
+			if got := strings.Contains(res.Stderr, updateNotice); got != tc.wantNotice {
+				t.Fatalf("notice shown = %v, want %v\n%s", got, tc.wantNotice, res.Stderr)
 			}
-			if got, want := requests.Load(), map[bool]int32{false: 0, true: 1}[tc.on]; got != want {
+			if got, want := requests.Load(), tc.wantRequests; got != want {
 				t.Fatalf("metadata requests = %d, want %d", got, want)
 			}
 		})
