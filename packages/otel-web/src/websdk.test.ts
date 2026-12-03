@@ -123,6 +123,14 @@ describe("init (anonymized)", () => {
     ]);
   });
 
+  it("gives the initial page view its route when the resolver is registered after the SDK starts", async () => {
+    start();
+    setRouteResolver({ page: (url) => (new URL(url).pathname === "/" ? "/home" : undefined) });
+    const [initial] = await records();
+    expect(initial.eventName).toBe("everr.browser.page_view");
+    expect(attrs(initial)["everr.route.pattern"]).toBe("/home");
+  });
+
   it("resolves each record's own page URL to a pattern and survives a throwing resolver", async () => {
     start();
     setRouteResolver({

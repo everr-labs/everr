@@ -56,8 +56,7 @@ new WebSDK({
     pageviews(),
     interactions(),
     performance(),
-    // The request route template comes from the `request` route resolver in
-    // route-pattern.ts.
+    // The request route template comes from the x-everr-route header.
     network(),
     recording(),
   ],
