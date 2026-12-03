@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +29,17 @@ import (
 )
 
 var sink [][]byte
+
+// TestMain clears the OTel variables of the shell running the tests, so each
+// test sees only the ones it sets.
+func TestMain(m *testing.M) {
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "OTEL_") {
+			os.Unsetenv(name)
+		}
+	}
+	os.Exit(m.Run())
+}
 
 func TestProfilerExportsCPUAndHeapLinkedToSpans(t *testing.T) {
 	requests := make(chan *http.Request, 4)
@@ -245,7 +261,7 @@ func TestEndpointResolution(t *testing.T) {
 		env, envBase, envInsecure string
 		want                      string
 	}{
-		{name: "nothing set", want: "https://localhost:4318/v1development/profiles"},
+		{name: "nothing set", want: "http://localhost:4318/v1development/profiles"},
 		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
 		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
 		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
@@ -256,6 +272,9 @@ func TestEndpointResolution(t *testing.T) {
 		{name: "signal env used as is", env: "http://collector:4318/p", envBase: "https://b.example.com", want: "http://collector:4318/p"},
 		{name: "base env gets the signal path", envBase: "https://ingest.example.com/otlp/", want: "https://ingest.example.com/otlp/v1development/profiles"},
 		{name: "insecure env", envBase: "https://collector:4318", envInsecure: "true", want: "http://collector:4318/v1development/profiles"},
+		{name: "blank insecure env is unset", envBase: "http://collector:4318", envInsecure: " ", want: "http://collector:4318/v1development/profiles"},
+		{name: "invalid base env unused next to the signal env", env: "https://collector:4318/p", envBase: "collector:4317", want: "https://collector:4318/p"},
+		{name: "invalid env unused next to EndpointURL", cfg: Config{EndpointURL: "https://a.example.com/p"}, envBase: "collector:4317", want: "https://a.example.com/p"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -289,6 +308,53 @@ func TestHeadersReplaceLowerPrecedenceSources(t *testing.T) {
 	if len(r.headers) != 1 || r.headers["d"] != "4" {
 		t.Errorf("headers = %v, want only the configured headers", r.headers)
 	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS", " ")
+	r, _ = resolve(Config{})
+	if r.headers["a"] != "1" {
+		t.Errorf("headers = %v, want a blank profiles variable to leave the generic headers", r.headers)
+	}
+}
+
+func TestInvalidHeaderEntriesFailAtStart(t *testing.T) {
+	for _, v := range []string{"Authorization=Bearer%20k,bad key=x", "novalue", "a=%zz"} {
+		t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", v)
+		if _, err := Start(Config{}); err == nil {
+			t.Errorf("Start with OTEL_EXPORTER_OTLP_HEADERS=%q must fail", v)
+		}
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "a=1")
+	if _, err := resolve(Config{}); err != nil {
+		t.Errorf("unused generic headers must not fail: %v", err)
+	}
+}
+
+func TestServiceNamePrecedence(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=from-attributes")
+	t.Setenv("OTEL_SERVICE_NAME", " from-env ")
+	if r, _ := resolve(Config{}); r.resource["service.name"] != "from-env" {
+		t.Errorf("service.name = %q, want OTEL_SERVICE_NAME over OTEL_RESOURCE_ATTRIBUTES", r.resource["service.name"])
+	}
+	if r, _ := resolve(Config{ResourceAttributes: map[string]string{"service.name": "from-config"}}); r.resource["service.name"] != "from-config" {
+		t.Errorf("service.name = %q, want Config over the environment", r.resource["service.name"])
+	}
+}
+
+type wrappedTransport struct{ http.RoundTripper }
+
+func TestStartWithAReplacedDefaultTransport(t *testing.T) {
+	original := http.DefaultTransport
+	http.DefaultTransport = wrappedTransport{original}
+	defer func() { http.DefaultTransport = original }()
+
+	p, err := Start(Config{Interval: time.Hour, DisableCPU: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = p.Stop(ctx)
 }
 
 func TestInvalidEndpointsFailAtStart(t *testing.T) {
@@ -317,6 +383,12 @@ func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 		if r.Header.Get("Content-Encoding") != "" {
 			t.Errorf("Content-Encoding = %q, want none by default", r.Header.Get("Content-Encoding"))
 		}
+		if r.Header.Get("Content-Type") != "application/x-protobuf" {
+			t.Errorf("Content-Type = %q, want Headers unable to replace it", r.Header.Get("Content-Type"))
+		}
+		if !strings.HasPrefix(r.Header.Get("User-Agent"), "Everr Go Profiler/") {
+			t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
+		}
 		raw, _ := io.ReadAll(r.Body)
 		var req pb.ProfilesData
 		_ = proto.Unmarshal(raw, &req)
@@ -324,7 +396,12 @@ func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 	}))
 	defer server.Close()
 
-	p, err := Start(Config{EndpointURL: server.URL, DisableCPU: true, Interval: time.Hour})
+	p, err := Start(Config{
+		EndpointURL: server.URL,
+		DisableCPU:  true,
+		Interval:    time.Hour,
+		Headers:     map[string]string{"Content-Type": "text/plain"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,5 +564,40 @@ func TestCertificateFromEnvironment(t *testing.T) {
 
 	if _, err := resolve(Config{EndpointURL: "http://collector:4318"}); err == nil {
 		t.Error("a certificate with an HTTP endpoint must fail")
+	}
+}
+
+func TestClientCertificateFromEnvironment(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "client.pem"), filepath.Join(dir, "client.key")
+	_ = os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+	_ = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_CLIENT_CERTIFICATE", certFile)
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_CLIENT_KEY", keyFile)
+	// The generic pair is replaced by the profiles one, so its missing files
+	// are never read.
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", filepath.Join(dir, "missing.pem"))
+	t.Setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", filepath.Join(dir, "missing.key"))
+
+	tlsCfg, err := resolveTLS(Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tlsCfg == nil || len(tlsCfg.Certificates) != 1 {
+		t.Fatalf("TLS config = %+v, want the profiles client certificate", tlsCfg)
 	}
 }

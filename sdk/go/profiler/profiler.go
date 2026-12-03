@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/pprof/profile"
 	"github.com/grafana/pyroscope-go/godeltaprof"
@@ -51,6 +53,9 @@ const (
 
 	defaultInterval = 15 * time.Second
 	defaultTimeout  = 10 * time.Second
+	// maxResponseSize caps how much of a response is read, as the OTel
+	// exporters' default does.
+	maxResponseSize = 4 << 20
 	profilesPath    = "/v1development/profiles"
 )
 
@@ -62,8 +67,19 @@ const (
 // WithHeaders. The environment is read first (OTEL_EXPORTER_OTLP_ENDPOINT as a
 // base URL, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT as is,
 // OTEL_EXPORTER_OTLP_INSECURE, and the matching _HEADERS variables), then
-// these fields override it. With nothing set, profiles go to
-// https://localhost:4318/v1development/profiles.
+// these fields override it. Each OTEL_EXPORTER_OTLP_PROFILES_* variable
+// replaces its generic OTEL_EXPORTER_OTLP_* one, and a blank variable counts
+// as unset. With nothing set, profiles go to the spec's default,
+// http://localhost:4318/v1development/profiles.
+//
+// Unlike the exporters, which log a value they cannot use and fall back to a
+// default, Start fails on an invalid value in use, and when both Endpoint and
+// EndpointURL are set.
+//
+// Exports are not retried: an interval that fails to export is dropped, and
+// the next interval carries on. Partial success responses are not read, and
+// OTEL_EXPORTER_OTLP_PROTOCOL is ignored, since profiles always go as
+// OTLP/HTTP protobuf.
 type Config struct {
 	// Endpoint is the host and port profiles are sent to, such as
 	// "ingest.example.com:443", with no scheme or path. It replaces only the
@@ -80,13 +96,15 @@ type Config struct {
 	// Headers are sent with every export, for example
 	// {"Authorization": "Bearer <ingest-key>"}. When set, they replace the
 	// headers from OTEL_EXPORTER_OTLP_HEADERS and
-	// OTEL_EXPORTER_OTLP_PROFILES_HEADERS.
+	// OTEL_EXPORTER_OTLP_PROFILES_HEADERS. They can replace User-Agent but not
+	// Content-Type or Content-Encoding.
 	Headers map[string]string
-	// ServiceName sets service.name. Defaults to OTEL_SERVICE_NAME.
+	// ServiceName sets service.name. Defaults to service.name from
+	// ResourceAttributes, then OTEL_SERVICE_NAME, then OTEL_RESOURCE_ATTRIBUTES.
 	ServiceName string
 	// ResourceAttributes describe the process, such as
 	// deployment.environment.name and service.version. Merged over
-	// OTEL_RESOURCE_ATTRIBUTES.
+	// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES.
 	ResourceAttributes map[string]string
 	// DisableCPU turns off CPU profiling and sends heap profiles only. Go
 	// allows one CPU profile per process and the profiler holds it almost all
@@ -97,11 +115,12 @@ type Config struct {
 	Interval time.Duration
 	// Timeout bounds each export, like the OTel Go exporters' WithTimeout.
 	// Defaults to OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT or
-	// OTEL_EXPORTER_OTLP_TIMEOUT (milliseconds), then 10s.
+	// OTEL_EXPORTER_OTLP_TIMEOUT (a positive number of milliseconds; the
+	// exporters also take 0 for no timeout), then 10s.
 	Timeout time.Duration
 	// Compression is "gzip" or "none", like the OTel Go exporters'
 	// WithCompression. Defaults to OTEL_EXPORTER_OTLP_PROFILES_COMPRESSION or
-	// OTEL_EXPORTER_OTLP_COMPRESSION, then "none".
+	// OTEL_EXPORTER_OTLP_COMPRESSION, then "none". The values are lowercase.
 	Compression string
 	// TLSClientConfig configures TLS, like the OTel Go exporters'
 	// WithTLSClientConfig. Defaults to the CA from
@@ -111,8 +130,10 @@ type Config struct {
 	// endpoint.
 	TLSClientConfig *tls.Config
 	// HTTPClient sends the exports, like the OTel Go exporters'
-	// WithHTTPClient. When set, Timeout, TLSClientConfig and their environment
-	// variables are ignored and the client's own settings apply.
+	// WithHTTPClient. When set, it uses its own timeout and TLS settings.
+	// Timeout and OTEL_EXPORTER_OTLP_TIMEOUT are then ignored, but TLS
+	// settings are still read and still fail with an HTTP endpoint, as in the
+	// exporters.
 	HTTPClient *http.Client
 }
 
@@ -289,12 +310,17 @@ func (p *Profiler) export(request proto.Message) error {
 	if err != nil {
 		return err
 	}
+	// As in the OTel exporters, Headers can replace the User-Agent but not the
+	// encoding headers the body depends on.
+	req.Header.Set("User-Agent", "Everr Go Profiler/"+version)
+	for k, v := range p.cfg.headers {
+		req.Header.Set(k, v)
+	}
 	req.Header.Set("Content-Type", "application/x-protobuf")
 	if p.cfg.gzip {
 		req.Header.Set("Content-Encoding", "gzip")
-	}
-	for k, v := range p.cfg.headers {
-		req.Header.Set(k, v)
+	} else {
+		req.Header.Del("Content-Encoding")
 	}
 	resp, err := p.cfg.client.Do(req)
 	if err != nil {
@@ -305,7 +331,7 @@ func (p *Profiler) export(request proto.Message) error {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseSize))
 	return nil
 }
 
@@ -315,21 +341,26 @@ func resolve(cfg Config) (resolved, error) {
 		return resolved{}, err
 	}
 
-	// Each source replaces the previous one, as in the OTel Go exporters.
-	headers := parseList(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"))
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS"); v != "" {
-		headers = parseList(v)
+	// Each source replaces the previous one, as in the OTel Go exporters, so
+	// only the one in use is parsed.
+	headers := cfg.Headers
+	if headers == nil {
+		name, v := envValue("HEADERS")
+		if headers, err = parseHeaders(name, v); err != nil {
+			return resolved{}, err
+		}
 	}
-	if cfg.Headers != nil {
-		headers = maps.Clone(cfg.Headers)
-	}
+	headers = maps.Clone(headers)
 
-	resource := parseList(os.Getenv("OTEL_RESOURCE_ATTRIBUTES"))
-	for k, v := range cfg.ResourceAttributes {
-		resource[k] = v
-	}
-	if name := firstNonEmpty(cfg.ServiceName, os.Getenv("OTEL_SERVICE_NAME")); name != "" {
+	// Later sources win: the environment, as the SDK's resource detector
+	// reads it, then the Config fields, as code merged over it.
+	resource := parseResource(os.Getenv("OTEL_RESOURCE_ATTRIBUTES"))
+	if name := strings.TrimSpace(os.Getenv("OTEL_SERVICE_NAME")); name != "" {
 		resource["service.name"] = name
+	}
+	maps.Copy(resource, cfg.ResourceAttributes)
+	if cfg.ServiceName != "" {
+		resource["service.name"] = cfg.ServiceName
 	}
 	if resource["service.name"] == "" {
 		resource["service.name"] = "unknown_service:" + executableName()
@@ -349,6 +380,8 @@ func resolve(cfg Config) (resolved, error) {
 	if err != nil {
 		return resolved{}, err
 	}
+	// TLS settings are checked against the scheme even with a custom
+	// HTTPClient, as the OTel exporters do.
 	tlsCfg, err := resolveTLS(cfg)
 	if err != nil {
 		return resolved{}, err
@@ -361,7 +394,7 @@ func resolve(cfg Config) (resolved, error) {
 		if r.timeout, err = resolveTimeout(cfg); err != nil {
 			return resolved{}, err
 		}
-		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport := newTransport()
 		transport.TLSClientConfig = tlsCfg
 		r.client = &http.Client{Timeout: r.timeout, Transport: transport}
 	}
@@ -409,42 +442,59 @@ func resolveCompression(cfg Config) (bool, error) {
 }
 
 // resolveTLS reads the certificate variables as the OTel Go exporters do:
-// the profiles variables replace the generic ones, and a TLSClientConfig in
-// Config replaces both.
+// each profiles variable replaces its generic one, and a TLSClientConfig in
+// Config replaces both. Only the files in use are read.
 func resolveTLS(cfg Config) (*tls.Config, error) {
 	if cfg.TLSClientConfig != nil {
-		return cfg.TLSClientConfig, nil
+		return cfg.TLSClientConfig.Clone(), nil
 	}
 	var tlsCfg *tls.Config
-	for _, prefix := range []string{"OTEL_EXPORTER_OTLP_", "OTEL_EXPORTER_OTLP_PROFILES_"} {
-		if file := strings.TrimSpace(os.Getenv(prefix + "CERTIFICATE")); file != "" {
-			pem, err := os.ReadFile(file)
-			if err != nil {
-				return nil, fmt.Errorf("profiler: %sCERTIFICATE: %w", prefix, err)
-			}
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return nil, fmt.Errorf("profiler: %sCERTIFICATE %s holds no PEM certificate", prefix, file)
-			}
-			if tlsCfg == nil {
-				tlsCfg = &tls.Config{}
-			}
-			tlsCfg.RootCAs = pool
+	if name, file := envValue("CERTIFICATE"); file != "" {
+		pem, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("profiler: %s: %w", name, err)
 		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("profiler: %s %s holds no PEM certificate", name, file)
+		}
+		tlsCfg = &tls.Config{RootCAs: pool}
+	}
+	for _, prefix := range []string{"OTEL_EXPORTER_OTLP_PROFILES_", "OTEL_EXPORTER_OTLP_"} {
 		certFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_CERTIFICATE"))
 		keyFile := strings.TrimSpace(os.Getenv(prefix + "CLIENT_KEY"))
-		if certFile != "" && keyFile != "" {
-			cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-			if err != nil {
-				return nil, fmt.Errorf("profiler: %sCLIENT_CERTIFICATE and %sCLIENT_KEY: %w", prefix, prefix, err)
-			}
-			if tlsCfg == nil {
-				tlsCfg = &tls.Config{}
-			}
-			tlsCfg.Certificates = []tls.Certificate{cert}
+		if certFile == "" || keyFile == "" {
+			continue
 		}
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("profiler: %sCLIENT_CERTIFICATE and %sCLIENT_KEY: %w", prefix, prefix, err)
+		}
+		if tlsCfg == nil {
+			tlsCfg = &tls.Config{}
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+		break
 	}
 	return tlsCfg, nil
+}
+
+// newTransport mirrors http.DefaultTransport's settings. The OTel exporters
+// keep their own copy too, since a program may replace DefaultTransport with
+// a RoundTripper that is not an *http.Transport.
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
 }
 
 // resolveEndpoint follows the OTel Go OTLP/HTTP exporters: the environment
@@ -455,20 +505,22 @@ func resolveEndpoint(cfg Config) (string, error) {
 		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
 	}
 	t := target{host: "localhost:4318", path: profilesPath}
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
-		if err := t.setURL("OTEL_EXPORTER_OTLP_ENDPOINT", v, true); err != nil {
-			return "", err
+	defaulted := true
+	// A full URL in Config replaces everything the environment sets, and the
+	// profiles variable replaces the generic one, so only the endpoint in use
+	// is parsed.
+	if cfg.EndpointURL == "" {
+		name, v := envValue("ENDPOINT")
+		if v != "" {
+			if err := t.setURL(name, v, name == "OTEL_EXPORTER_OTLP_ENDPOINT"); err != nil {
+				return "", err
+			}
+			defaulted = false
 		}
 	}
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT"); v != "" {
-		if err := t.setURL("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", v, false); err != nil {
-			return "", err
-		}
-	}
-	for _, name := range []string{"OTEL_EXPORTER_OTLP_INSECURE", "OTEL_EXPORTER_OTLP_PROFILES_INSECURE"} {
-		if v := os.Getenv(name); v != "" {
-			t.insecure = strings.EqualFold(strings.TrimSpace(v), "true")
-		}
+	if _, v := envValue("INSECURE"); v != "" {
+		t.insecure = strings.EqualFold(v, "true")
+		defaulted = false
 	}
 
 	if cfg.Endpoint != "" {
@@ -486,6 +538,11 @@ func resolveEndpoint(cfg Config) (string, error) {
 		}
 	}
 	if cfg.Insecure {
+		t.insecure = true
+	}
+	// With nothing configured, use the spec's default, http://localhost:4318.
+	// A host from Endpoint alone still defaults to HTTPS, as in WithEndpoint.
+	if defaulted && cfg.Endpoint == "" && cfg.EndpointURL == "" {
 		t.insecure = true
 	}
 
@@ -523,20 +580,63 @@ func (t *target) setURL(source, raw string, base bool) error {
 	return nil
 }
 
-// parseList reads the key1=value1,key2=value2 format the OTel environment
-// variables use, with percent-encoded values.
-func parseList(s string) map[string]string {
+// parseHeaders reads OTEL_EXPORTER_OTLP_HEADERS: key1=value1,key2=value2
+// with percent-encoded values. An entry the OTel exporters would drop fails
+// instead, since a dropped Authorization header fails every export.
+func parseHeaders(name, s string) (map[string]string, error) {
 	out := map[string]string{}
+	if s == "" {
+		return out, nil
+	}
 	for _, pair := range strings.Split(s, ",") {
 		k, v, ok := strings.Cut(pair, "=")
 		k = strings.TrimSpace(k)
-		if !ok || k == "" {
+		if !ok || !isHeaderToken(k) {
+			return nil, fmt.Errorf("profiler: %s entry %q is not a header=value pair", name, strings.TrimSpace(pair))
+		}
+		decoded, err := url.PathUnescape(v)
+		if err != nil {
+			return nil, fmt.Errorf("profiler: %s value for %s: %w", name, k, err)
+		}
+		out[k] = strings.TrimSpace(decoded)
+	}
+	return out, nil
+}
+
+func isHeaderToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c > unicode.MaxASCII:
+			return false
+		case unicode.IsLetter(c), unicode.IsDigit(c), strings.ContainsRune("!#$%&'*+-.^_`|~", c):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// parseResource reads OTEL_RESOURCE_ATTRIBUTES as the SDK's resource
+// detector does: entries without "=" are skipped, and a value that fails to
+// percent-decode is kept as written.
+func parseResource(s string) map[string]string {
+	out := map[string]string{}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return out
+	}
+	for _, pair := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(pair, "=")
+		if !ok {
 			continue
 		}
 		if decoded, err := url.PathUnescape(strings.TrimSpace(v)); err == nil {
 			v = decoded
 		}
-		out[k] = strings.TrimSpace(v)
+		out[strings.TrimSpace(k)] = v
 	}
 	return out
 }
@@ -551,15 +651,6 @@ var instanceID = sync.OnceValue(func() string {
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 })
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
 
 func executableName() string {
 	exe, err := os.Executable()

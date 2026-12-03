@@ -40,7 +40,9 @@ if err != nil {
 otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 ```
 
-Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_INSECURE`; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_EXPORTER_OTLP_TIMEOUT` (milliseconds, 10000 by default); `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`, `none` by default); `OTEL_EXPORTER_OTLP_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, and `OTEL_EXPORTER_OTLP_CLIENT_KEY`; the `OTEL_EXPORTER_OTLP_PROFILES_*` variant of each, which wins over the generic one; `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. With no endpoint anywhere, profiles go to `https://localhost:4318/v1development/profiles`, the same default as the OTel Go exporters. `Start` returns an error when the endpoint is invalid. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
+Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_INSECURE`; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_EXPORTER_OTLP_TIMEOUT` (milliseconds, 10000 by default); `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`, `none` by default); `OTEL_EXPORTER_OTLP_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, and `OTEL_EXPORTER_OTLP_CLIENT_KEY`; the `OTEL_EXPORTER_OTLP_PROFILES_*` variant of each, which wins over the generic one; `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. A blank variable counts as unset. Use the same endpoint and key as the service's other OTLP exporters. With no endpoint anywhere, profiles go to `http://localhost:4318/v1development/profiles`, the OpenTelemetry default. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
+
+`OTEL_SERVICE_NAME` wins over `service.name` in `OTEL_RESOURCE_ATTRIBUTES`, and `ServiceName` or `ResourceAttributes` in code win over both.
 
 The exporter fields behave like the OTel Go OTLP/HTTP exporter options, so a value that works for the trace exporter works here. The environment is read first, then the fields override it:
 
@@ -49,7 +51,17 @@ The exporter fields behave like the OTel Go OTLP/HTTP exporter options, so a val
 - `Insecure: true`, like `WithInsecure`, sends over HTTP.
 - `Headers`, like `WithHeaders`, replaces the headers from the environment rather than adding to them.
 - `Timeout`, `Compression`, and `TLSClientConfig` are like `WithTimeout`, `WithCompression`, and `WithTLSClientConfig`. TLS settings with an `http://` endpoint make `Start` fail.
-- `HTTPClient`, like `WithHTTPClient`, sends the exports with its own settings. The timeout and TLS fields and variables are then ignored.
+- `HTTPClient`, like `WithHTTPClient`, sends the exports with its own timeout and TLS settings, so `Timeout` and `OTEL_EXPORTER_OTLP_TIMEOUT` are ignored. TLS settings are still read and still fail with an `http://` endpoint, as in the exporters.
+- `Headers` can replace `User-Agent` but not `Content-Type` or `Content-Encoding`.
+
+Where the profiler differs from the OTel exporters:
+
+- `Start` fails on an invalid value in use (a bad URL, port, header entry, certificate file, timeout, or compression) and when both `Endpoint` and `EndpointURL` are set. The exporters log the value and fall back to a default.
+- `OTEL_EXPORTER_OTLP_TIMEOUT` must be a positive number of milliseconds. The exporters also take 0 for no timeout.
+- `OTEL_EXPORTER_OTLP_COMPRESSION` must be lowercase `gzip` or `none`.
+- Exports are not retried. An interval that fails to export, including on a 429 or 503 with `Retry-After`, is dropped, and the next interval carries on.
+- Partial success responses are not read.
+- `OTEL_EXPORTER_OTLP_PROTOCOL` is ignored: profiles always go as OTLP/HTTP protobuf. When the other exporters use gRPC on port 4317, set `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` to the collector's OTLP/HTTP URL.
 
 Profiles compress well, so set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` (or `Compression: "gzip"`) unless something in between already compresses requests.
 
