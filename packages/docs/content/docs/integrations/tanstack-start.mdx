@@ -132,48 +132,63 @@ export function isExpectedError(error: unknown): boolean {
 
 ### Step 4. Add the browser SDK
 
-Create `src/telemetry/client.ts`:
+Create `src/telemetry/client.ts`. It registers your router with the SDK, so page views and browser errors carry the route (`/blog/$slug`) instead of the full path, then starts the SDK:
 
 ```ts title="src/telemetry/client.ts"
-import { errors, interactions, network, pageviews, performance, WebSDK } from "@everr/otel-web";
+import {
+  errors,
+  interactions,
+  network,
+  pageviews,
+  performance,
+  setRouteResolver,
+  WebSDK,
+} from "@everr/otel-web";
+import { type RouterLike, routeTemplate } from "@everr/tanstack-start-otel";
 
-new WebSDK({
-  serviceName: "acme-web",
-  // In development the SDK sends to the local collector. A key sends to Everr Cloud instead.
-  dev: import.meta.env.DEV,
-  ingestKey: import.meta.env.PROD ? import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY : undefined,
-  instrumentations: [errors(), pageviews(), interactions(), performance(), network()],
-});
+let started = false;
+
+export function startBrowserTelemetry(router: RouterLike) {
+  if (started || typeof window === "undefined") return;
+  started = true;
+
+  setRouteResolver({ page: (url) => routeTemplate(router, new URL(url).pathname) });
+
+  new WebSDK({
+    serviceName: "acme-web",
+    // In development the SDK sends to the local collector. A key sends to Everr Cloud instead.
+    dev: import.meta.env.DEV,
+    ingestKey: import.meta.env.PROD ? import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY : undefined,
+    instrumentations: [errors(), pageviews(), interactions(), performance(), network()],
+  });
+}
 ```
 
 Give the browser its own service name, so you can query it separately from the server.
 
-Import it at the top of your root route:
-
-```tsx title="src/routes/__root.tsx"
-import "../telemetry/client";
-```
-
-`network()` connects each `fetch` to the server span that answers it, and names it after the server's route, so `fetch("/api/orders/42")` appears as `GET /api/orders/$id`.
-
-### Step 5. Name pages after their routes
-
-Register your router with the browser SDK, so page views and browser errors carry the route (`/blog/$slug`) instead of the full path:
+Call it from `getRouter`, right after you create the router:
 
 ```ts title="src/router.tsx"
-import { setRouteResolver } from "@everr/otel-web";
-import { routeTemplate } from "@everr/tanstack-start-otel";
 import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
+import { startBrowserTelemetry } from "./telemetry/client";
 
 export function getRouter() {
   const router = createRouter({ routeTree });
-  setRouteResolver({ page: (url) => routeTemplate(router, new URL(url).pathname) });
+  startBrowserTelemetry(router);
   return router;
 }
 ```
 
-### Step 6. Configure the endpoint
+<Callout type="warn">
+  Start the SDK here rather than from a module imported by `__root.tsx`. The SDK records the first
+  page view as soon as it starts, and that page view only gets its route if the router is already
+  registered.
+</Callout>
+
+`network()` connects each `fetch` to the server span that answers it, and names it after the server's route, so `fetch("/api/orders/42")` appears as `GET /api/orders/$id`.
+
+### Step 5. Configure the endpoint
 
 For local development, set the `otlp:` URL from `everr local status`. The browser SDK already sends to the local collector, because of `dev: import.meta.env.DEV` in step 4.
 
