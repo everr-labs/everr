@@ -40,15 +40,25 @@ The Agent installs the extension and packages, adds every listener below plus th
 
 The `opentelemetry` extension is required: the instrumentation packages hook into Symfony, Doctrine, and PDO through it. The `protobuf` extension is optional but recommended, because encoding OTLP in plain PHP is slow and runs on every request.
 
-In a Docker image based on the official PHP image, use [`install-php-extensions`](https://github.com/mlocati/docker-php-extension-installer):
+In a Docker image based on the official PHP image, install them with PECL and enable them with the image's own helper:
 
 ```dockerfile title="Dockerfile"
 FROM php:8.4-fpm
-COPY --from=ghcr.io/mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions opentelemetry protobuf
+RUN pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf
 ```
 
-Anywhere else, use PECL, then enable both extensions in your `php.ini`:
+The Alpine variants have no compiler, so add the build tools first and remove them afterwards:
+
+```dockerfile title="Dockerfile"
+FROM php:8.4-fpm-alpine
+RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
+    && pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf \
+    && apk del .build-deps
+```
+
+To pin a version, add it to the package name, such as `protobuf-5.36.2`. Anywhere else, use PECL, then enable both extensions in your `php.ini`:
 
 ```sh
 pecl install opentelemetry protobuf
