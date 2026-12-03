@@ -6,28 +6,21 @@ Use this rule for TanStack Start apps (Vite + Nitro, React). Read `vite-ssr.md` 
 
 Follow `browser.md` for the `@everr/otel-web` setup. TanStack Start specifics:
 
-- Construct the `WebSDK` from `getRouter()`, right after creating the router and registering it with the SDK's `page` resolver. Never construct it in a side-effect module imported by `src/routes/__root.tsx`: `routeTree.gen` evaluates `__root.tsx` before `getRouter()` runs, and the SDK emits the initial page view synchronously in its constructor, so that page view (and any early error) would have no `everr.route.pattern`.
-- Guard the construction so it runs once, in the browser only: `getRouter()` also runs on the server for every request.
-- Register the `page` resolver only, so pageviews and errors carry the route template (`/blog/$slug`) instead of raw paths.
+- Put the `WebSDK` construction in a side-effect module imported at the top of `src/routes/__root.tsx`, so it runs once when the client bundle loads. The WebSDK is inert during SSR, so no environment guard is needed.
+- Register the router with the SDK's `page` resolver only, so pageviews and errors carry the route template (`/blog/$slug`) instead of raw paths. Telemetry setup runs before the router exists, so bridge through an app-owned module.
 
 Register no `request` resolver. Start prunes server-only routes from the client tree, so the browser cannot derive templates for the requests it makes and must not guess: they arrive on the server's `x-everr-route` echo, which `network()` reads into `url.template`.
 
 ```ts
-// src/telemetry/client.ts
-import { setRouteResolver, WebSDK /* , instrumentations */ } from "@everr/otel-web";
+// src/telemetry/route-pattern.ts
+import { setRouteResolver } from "@everr/otel-web";
 import { type RouterLike, routeTemplate } from "@everr/tanstack-start-otel";
 
-let started = false;
-
 /** Call from `getRouter()` right after creating the router. */
-export function startBrowserTelemetry(router: RouterLike): void {
-  if (started || typeof window === "undefined") return;
-  started = true;
-  // Before the constructor: it emits the initial page view synchronously.
+export function registerRouter(router: RouterLike): void {
   setRouteResolver({
     page: (url) => routeTemplate(router, new URL(url).pathname),
   });
-  new WebSDK({/* options from browser.md */});
 }
 ```
 
