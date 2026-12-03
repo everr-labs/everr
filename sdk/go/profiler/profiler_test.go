@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"strings"
@@ -180,10 +181,40 @@ func TestStopCancelsAHungExport(t *testing.T) {
 	if waited := time.Since(started); waited > 5*time.Second {
 		t.Fatalf("Stop took %s", waited)
 	}
+	select {
+	case <-p.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("profiling loop still running after its export was cancelled")
+	}
 	if err := pprof.StartCPUProfile(io.Discard); err != nil {
 		t.Fatalf("CPU profile still held after Stop: %v", err)
 	}
 	pprof.StopCPUProfile()
+}
+
+type stuckTransport struct{ release chan struct{} }
+
+func (t stuckTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	<-t.release
+	return nil, io.EOF
+}
+
+func TestStopReturnsOnItsDeadlineWhenAnExportIgnoresCancellation(t *testing.T) {
+	transport := stuckTransport{release: make(chan struct{})}
+	defer close(transport.release)
+	p, err := Start(Config{EndpointURL: "http://collector.invalid", Interval: time.Hour, HTTPClient: &http.Client{Transport: transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := p.Stop(ctx); err != context.DeadlineExceeded {
+		t.Fatalf("Stop = %v, want the context's deadline", err)
+	}
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Fatalf("Stop took %s", waited)
+	}
 }
 
 func TestDisabledSDKSendsNothing(t *testing.T) {
@@ -211,6 +242,7 @@ func TestEndpointResolution(t *testing.T) {
 		want         string
 	}{
 		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
+		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
 		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
 		{name: "URL used as is", cfg: Config{EndpointURL: "https://ingest.example.com/custom"}, want: "https://ingest.example.com/custom"},
 		{name: "URL without a path", cfg: Config{EndpointURL: "https://ingest.example.com"}, want: "https://ingest.example.com/"},
@@ -235,6 +267,12 @@ func TestInvalidEndpointsFailAtStart(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", "")
 	for _, cfg := range []Config{
 		{Endpoint: "https://ingest.example.com"},
+		{Endpoint: "https:ingest.example.com"},
+		{Endpoint: "ingest.example.com:notaport"},
+		{Endpoint: "ingest.example.com:443 "},
+		{Endpoint: "ingest example.com"},
+		{Endpoint: "::1:4318"},
+		{Endpoint: "ingest.example.com:443?x=1"},
 		{EndpointURL: "ingest.example.com:4318"},
 		{Endpoint: "a.example.com:443", EndpointURL: "https://b.example.com"},
 	} {
@@ -267,12 +305,18 @@ func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := <-bodies
+	var req *pb.ProfilesData
+	select {
+	case req = <-bodies:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no export reached the endpoint")
+	}
+	types := map[string]bool{}
 	for _, prof := range req.ResourceProfiles[0].ScopeProfiles[0].Profiles {
-		switch typ := req.Dictionary.StringTable[prof.SampleType.TypeStrindex]; typ {
-		case "cpu", "samples":
-			t.Errorf("DisableCPU sent a %s profile", typ)
-		}
+		types[req.Dictionary.StringTable[prof.SampleType.TypeStrindex]] = true
+	}
+	if types["cpu"] || types["samples"] || !types["inuse_space"] {
+		t.Errorf("sample types = %v, want heap only", types)
 	}
 }
 
@@ -318,6 +362,9 @@ func TestServiceInstanceID(t *testing.T) {
 
 	a, _ := resolve(Config{})
 	b, _ := resolve(Config{})
+	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(a.resource["service.instance.id"]) {
+		t.Errorf("service.instance.id = %q, want a version 4 UUID", a.resource["service.instance.id"])
+	}
 	if a.resource["service.instance.id"] == "" || a.resource["service.instance.id"] == b.resource["service.instance.id"] {
 		t.Errorf("service.instance.id = %q and %q, want distinct generated IDs", a.resource["service.instance.id"], b.resource["service.instance.id"])
 	}

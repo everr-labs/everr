@@ -43,8 +43,9 @@ Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_E
 
 To set the endpoint in code, use the fields that match the OTel Go exporters' options:
 
-- `Endpoint` is a host and port with no scheme or path, like `WithEndpoint`: `ingest.example.com:443`. Profiles go to `/v1development/profiles` over HTTPS, or HTTP with `Insecure: true`.
+- `Endpoint` is a host and port with no scheme or path, like `WithEndpoint`: `ingest.example.com:443`. Profiles go to `/v1development/profiles` over HTTPS, or HTTP with `Insecure: true`. Unlike `WithEndpoint`, it takes nothing from `OTEL_EXPORTER_OTLP_ENDPOINT`, so a plaintext collector needs `Insecure: true` even when that variable starts with `http://`.
 - `EndpointURL` is a full URL used as is, like `WithEndpointURL`: `https://ingest.example.com/v1development/profiles`.
+- A value set in code wins over the environment variables.
 
 Span links:
 
@@ -57,8 +58,8 @@ Notes:
 
 - Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process, or set `DisableCPU: true` to send heap profiles only and leave the CPU profile free. If something else does hold the CPU profile when an interval starts, that interval has no CPU profile and the next one retries.
 - Every process gets a random `service.instance.id` unless `ResourceAttributes` or `OTEL_RESOURCE_ATTRIBUTES` sets one, so replicas stay apart. Set the same value on the tracer provider's resource (for example the pod name) when profiles and traces should share it.
-- A panic while converting or exporting an interval is recovered and reported to the OpenTelemetry error handler. That interval is lost and profiling continues.
-- `Stop(ctx)` cancels exports still in flight when `ctx` ends, and releases the CPU profile before it returns.
+- A panic while converting or exporting an interval is recovered and reported, with its stack trace, to the OpenTelemetry error handler. That interval is lost and profiling continues.
+- `Stop(ctx)` returns when `ctx` ends, cancelling exports still in flight. The CPU profile is released as soon as the cancelled export returns. With a custom `HTTPClient`, make sure its transport honors the request context.
 - Export errors go to the OpenTelemetry error handler (`otel.SetErrorHandler`), which logs them by default.
 
 Validate with the service's time window and name:

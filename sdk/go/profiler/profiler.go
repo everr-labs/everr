@@ -29,6 +29,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"strings"
 	"sync"
@@ -52,16 +53,17 @@ const (
 // OpenTelemetry environment variables.
 type Config struct {
 	// Endpoint is the host and port profiles are sent to, such as
-	// "ingest.example.com:443", with no scheme or path, as in the OTel Go
-	// exporters' WithEndpoint. Profiles go to /v1development/profiles over
-	// HTTPS, or HTTP when Insecure is set. Set Endpoint or EndpointURL, not
-	// both. When neither is set, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT is used
-	// as is, or OTEL_EXPORTER_OTLP_ENDPOINT with /v1development/profiles
-	// appended.
+	// "ingest.example.com:443", with no scheme or path, in the shape of the
+	// OTel Go exporters' WithEndpoint. Profiles go to /v1development/profiles
+	// over HTTPS, or HTTP when Insecure is set. Unlike WithEndpoint, it takes
+	// nothing from the environment: the scheme and path never come from
+	// OTEL_EXPORTER_OTLP_ENDPOINT. Set Endpoint or EndpointURL, not both. When
+	// neither is set, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT is used as is, or
+	// OTEL_EXPORTER_OTLP_ENDPOINT with /v1development/profiles appended.
 	Endpoint string
 	// EndpointURL is the full URL profiles are posted to, such as
-	// "https://ingest.example.com/v1development/profiles", as in the OTel Go
-	// exporters' WithEndpointURL. Its path is used as is.
+	// "https://ingest.example.com/v1development/profiles", in the shape of the
+	// OTel Go exporters' WithEndpointURL. Its path is used as is.
 	EndpointURL string
 	// Insecure sends to Endpoint over HTTP instead of HTTPS. URLs, from
 	// EndpointURL or the environment, carry their own scheme.
@@ -143,15 +145,18 @@ func Start(cfg Config) (*Profiler, error) {
 
 // Stop stops profiling and exports what was collected since the last export.
 // When ctx ends first, Stop cancels the exports in flight and returns
-// ctx.Err(). Either way, the CPU profile is released when Stop returns.
+// ctx.Err() without waiting for them. The CPU profile is released once the
+// cancelled export returns, which is right away unless a custom HTTPClient
+// ignores the request context.
 func (p *Profiler) Stop(ctx context.Context) error {
 	p.stopOnce.Do(func() { close(p.stop) })
-	unregister := context.AfterFunc(ctx, p.cancel)
-	<-p.done
-	if !unregister() {
+	select {
+	case <-p.done:
+		return nil
+	case <-ctx.Done():
+		p.cancel()
 		return ctx.Err()
 	}
-	return nil
 }
 
 func (p *Profiler) run() {
@@ -222,7 +227,7 @@ func (p *Profiler) flush(restart bool) {
 func (p *Profiler) send(profiles []*profile.Profile, w window) {
 	defer func() {
 		if r := recover(); r != nil {
-			otel.Handle(fmt.Errorf("profiler: panic: %v", r))
+			otel.Handle(fmt.Errorf("profiler: panic: %v\n%s", r, debug.Stack()))
 		}
 	}()
 	if err := p.export(toOTLP(profiles, w, p.cfg.resource)); err != nil {
@@ -316,14 +321,17 @@ func resolveEndpoint(cfg Config) (string, error) {
 	case cfg.Endpoint != "" && cfg.EndpointURL != "":
 		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
 	case cfg.Endpoint != "":
-		if strings.Contains(cfg.Endpoint, "/") {
-			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
-		}
 		scheme := "https"
 		if cfg.Insecure {
 			scheme = "http"
 		}
-		return (&url.URL{Scheme: scheme, Host: cfg.Endpoint, Path: profilesPath}).String(), nil
+		u, err := url.Parse(scheme + "://" + cfg.Endpoint + profilesPath)
+		// A scheme, path or query in Endpoint leaves a different host, and
+		// url.Parse rejects spaces and ports that are not numbers.
+		if err != nil || u.Host != cfg.Endpoint || u.Hostname() == "" || u.Path != profilesPath {
+			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
+		}
+		return u.String(), nil
 	case cfg.EndpointURL != "":
 		return endpointURL("Config.EndpointURL", cfg.EndpointURL, false)
 	}
