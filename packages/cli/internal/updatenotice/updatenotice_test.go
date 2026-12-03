@@ -47,17 +47,30 @@ func TestWrittenTimestampsParseBack(t *testing.T) {
 	}
 }
 
-func TestFailedRefreshKeepsAVersionRecordedMeanwhile(t *testing.T) {
+func TestFailedRefreshKeepsTheRecordedVersionAndRecordsTheAttempt(t *testing.T) {
 	t.Setenv(releaseMetadataURLEnv, "http://127.0.0.1:9/release-metadata.json")
 	path := filepath.Join(t.TempDir(), "cache.json")
 	if err := writeCache(path, cacheFile{LastCheckedAt: "2000-01-01T00:00:00Z", LatestVersion: "2099.2.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, saved := refresh(t.Context(), path); !saved {
-		t.Fatal("refresh did not save")
-	}
+	refresh(t.Context(), []string{path})
 	got, _ := readCache(path)
 	if got.LatestVersion != "2099.2.0" || isStale(got, time.Now()) {
 		t.Fatalf("cache = %+v", got)
+	}
+}
+
+func TestReadNewestCachePrefersTheLatestCheck(t *testing.T) {
+	dir := t.TempDir()
+	older, newer := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
+	if err := writeCache(older, cacheFile{LastCheckedAt: "2026-01-01T00:00:00Z", LatestVersion: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCache(newer, cacheFile{LastCheckedAt: "2026-01-02T00:00:00Z", LatestVersion: "2.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := readNewestCache([]string{older, newer, filepath.Join(dir, "missing.json")})
+	if !ok || got.LatestVersion != "2.0.0" {
+		t.Fatalf("got %+v, %v", got, ok)
 	}
 }

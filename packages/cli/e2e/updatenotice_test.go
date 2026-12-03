@@ -100,15 +100,14 @@ func TestNoticeKeepsMachineOutputClean(t *testing.T) {
 	assertContains(t, res.Stderr, updateNotice)
 }
 
-func TestReleaseCheckRunsInTheBackgroundAndNotifiesOnTheNextRun(t *testing.T) {
+func TestMissingCacheChecksNotifiesAndRecords(t *testing.T) {
 	env := NewEnv(t)
 	url, requests := releaseMetadataServer(t, "2099.1.0")
 	env.WithReleaseMetadataURL(url)
 
-	assertNotContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("metadata requests = %d, want 1", got)
-	}
+	res := env.Run("skills", "list").Success(t)
+	assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
+	assertNotContains(t, res.Stdout, updateNotice)
 	body, err := os.ReadFile(env.UpdateCachePath())
 	if err != nil {
 		t.Fatal(err)
@@ -123,22 +122,23 @@ func TestReleaseCheckRunsInTheBackgroundAndNotifiesOnTheNextRun(t *testing.T) {
 
 	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
 	if got := requests.Load(); got != 1 {
-		t.Fatalf("metadata requests = %d after a fresh check, want 1", got)
+		t.Fatalf("metadata requests = %d, want 1", got)
 	}
 }
-
-func TestStaleCacheStillNotifiesAndRefreshes(t *testing.T) {
+func TestStaleCacheNotifiesOnceWithTheRefreshedVersion(t *testing.T) {
 	env := NewEnv(t)
 	writeUpdateCache(t, env, "2098.1.0", true, "2000-01-01T00:00:00Z")
 	url, requests := releaseMetadataServer(t, "2099.1.0")
 
-	assertContains(t, env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t).Stderr, updateNotice+": 2098.1.0")
+	stderr := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t).Stderr
+	if got := strings.Count(stderr, updateNotice); got != 1 {
+		t.Fatalf("notices = %d, want 1\n%s", got, stderr)
+	}
+	assertContains(t, stderr, updateNotice+": 2099.1.0")
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("metadata requests = %d, want 1", got)
 	}
-	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
 }
-
 func TestCachedCurrentVersionDoesNotPrintNotice(t *testing.T) {
 	env := NewEnv(t)
 	writeUpdateCache(t, env, everrcli.Version, true, freshCheck)
@@ -160,26 +160,47 @@ func TestCIAndOptOutSilenceTheNoticeAndTheCheck(t *testing.T) {
 	}
 }
 
+func readOnlyDir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+func TestReadOnlyDataDirFallsBackToTheTempDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	env := NewEnv(t)
+	readOnlyDir(t, platformDataLocalDir(env.HomeDir))
+	url, requests := releaseMetadataServer(t, "2099.1.0")
+	env.WithReleaseMetadataURL(url)
+
+	for range 2 {
+		assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("metadata requests = %d, want 1", got)
+	}
+}
+
 func TestUnsavableCheckStillPrintsTheNotice(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
 	env := NewEnv(t)
-	dataDir := platformDataLocalDir(env.HomeDir)
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dataDir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+	readOnlyDir(t, platformDataLocalDir(env.HomeDir))
+	readOnlyDir(t, env.TempDir)
 	url, _ := releaseMetadataServer(t, "2099.1.0")
 
 	res := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t)
 	assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
 	assertNotContains(t, res.Stdout, updateNotice)
 }
-
 func TestCIFalseKeepsTheNotice(t *testing.T) {
 	env := NewEnv(t).Setenv("CI", "false")
 	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)

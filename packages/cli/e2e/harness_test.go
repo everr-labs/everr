@@ -44,19 +44,22 @@ type Env struct {
 	t         *testing.T
 	HomeDir   string
 	ConfigDir string
+	TempDir   string
 	extraEnv  []string
 }
 
 func NewEnv(t *testing.T) *Env {
 	t.Helper()
-	home := filepath.Join(t.TempDir(), "home")
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
 	config := platformConfigDir(home)
-	for _, dir := range []string{home, config} {
+	tmp := filepath.Join(root, "tmp")
+	for _, dir := range []string{home, config, tmp} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	env := &Env{t: t, HomeDir: home, ConfigDir: config}
+	env := &Env{t: t, HomeDir: home, ConfigDir: config, TempDir: tmp}
 	// Keep the background release check off the network unless a test
 	// serves release metadata.
 	return env.WithReleaseMetadataURL("http://127.0.0.1:9/everr-app/release-metadata.json")
@@ -88,7 +91,7 @@ func (e *Env) Command(args ...string) *exec.Cmd {
 		key, _, _ := strings.Cut(kv, "=")
 		switch key {
 		case "EVERR_CONFIG_DIR", "EVERR_API_KEY", "EVERR_API_TOKEN", "EVERR_API_URL",
-			"CI", "EVERR_NO_UPDATE_NOTICE",
+			"CI", "EVERR_NO_UPDATE_NOTICE", "TMPDIR",
 			"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME":
 			continue
 		}
@@ -96,6 +99,7 @@ func (e *Env) Command(args ...string) *exec.Cmd {
 	}
 	env = append(env,
 		"HOME="+e.HomeDir,
+		"TMPDIR="+e.TempDir,
 		"XDG_CONFIG_HOME="+e.ConfigDir,
 		"XDG_DATA_HOME="+filepath.Join(e.HomeDir, ".local", "share"),
 	)

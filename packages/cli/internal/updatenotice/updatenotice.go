@@ -59,37 +59,20 @@ func envSet(name string) bool {
 	return err != nil || set
 }
 
-// Start prints an upgrade notice to w from the last recorded check, and
-// refreshes a stale check in the background so the network round trip
-// overlaps the command. Call the returned wait before exiting so the refresh
-// can record its result; it waits at most the fetch timeout from Start.
-func Start(ctx context.Context, w io.Writer) (wait func()) {
-	path, err := cachePath()
-	if err != nil {
-		return func() {}
+// Start checks for a newer release and returns a func that prints the
+// upgrade notice to w; call it after the command, before exiting. A recent
+// check prints from the cache with no network call. A stale or missing one is
+// refreshed in the background while the command runs, and the notice reports
+// the refreshed result, so it waits at most the fetch timeout from Start.
+func Start(ctx context.Context, w io.Writer) (finish func()) {
+	paths := cachePaths()
+	cached, hasCache := readNewestCache(paths)
+	if hasCache && !isStale(cached, time.Now()) {
+		return func() { printNotice(w, cached.forCurrentVersion()) }
 	}
-	cached, hasCache := readCache(path)
-	cached = cached.forCurrentVersion()
-	if hasCache {
-		printNotice(w, cached)
-		if !isStale(cached, time.Now()) {
-			return func() {}
-		}
-	}
-	unsaved := make(chan cacheFile, 1)
-	go func() {
-		defer close(unsaved)
-		if status, saved := refresh(context.WithoutCancel(ctx), path); !saved {
-			unsaved <- status
-		}
-	}()
-	return func() {
-		// When the result can't be saved (a read-only data dir, as in some
-		// sandboxes), no later run would ever print it, so print it now.
-		if status, ok := <-unsaved; ok && status.LatestVersion != cached.LatestVersion {
-			printNotice(w, status)
-		}
-	}
+	refreshed := make(chan cacheFile, 1)
+	go func() { refreshed <- refresh(context.WithoutCancel(ctx), paths) }()
+	return func() { printNotice(w, <-refreshed) }
 }
 
 func printNotice(w io.Writer, status cacheFile) {
@@ -108,26 +91,49 @@ func upgradeCommand() string {
 }
 
 // refresh fetches the latest version and records it. A failed fetch is
-// recorded too, so an unreachable or hanging endpoint costs one timeout a day
-// instead of one per command. It keeps the version in the cache as it is now,
-// not as Start read it, so it never undoes a newer version that a concurrent
-// process recorded meanwhile.
-func refresh(ctx context.Context, path string) (status cacheFile, saved bool) {
-	metadata, err := FetchReleaseMetadata(ctx, fetchTimeout)
-	if err == nil {
+// recorded too, keeping the newest version on disk, so an unreachable or
+// hanging endpoint costs one timeout a day instead of one per command. Reading
+// the version back now, not when Start ran, keeps a newer one that a
+// concurrent process recorded meanwhile.
+func refresh(ctx context.Context, paths []string) cacheFile {
+	var status cacheFile
+	if metadata, err := FetchReleaseMetadata(ctx, fetchTimeout); err == nil {
 		status.LatestVersion = metadata.Version
 	} else {
-		current, _ := readCache(path)
+		current, _ := readNewestCache(paths)
 		status.LatestVersion = current.LatestVersion
 	}
 	status.LastCheckedAt = time.Now().UTC().Format(timestampLayout)
 	status = status.forCurrentVersion()
-	return status, writeCache(path, status) == nil
+	for _, path := range paths {
+		if writeCache(path, status) == nil {
+			break
+		}
+	}
+	return status
 }
 
 func (c cacheFile) forCurrentVersion() cacheFile {
 	c.UpdateAvailable = IsNewer(c.LatestVersion, build.Version())
 	return c
+}
+
+// readNewestCache returns the most recently checked of the caches at paths.
+func readNewestCache(paths []string) (cacheFile, bool) {
+	var newest cacheFile
+	var newestAt time.Time
+	found := false
+	for _, path := range paths {
+		cache, ok := readCache(path)
+		if !ok {
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
+		if !found || at.After(newestAt) {
+			newest, newestAt, found = cache, at, true
+		}
+	}
+	return newest, found
 }
 
 func readCache(path string) (cacheFile, bool) {
@@ -197,12 +203,15 @@ func releaseMetadataURL() string {
 	return build.DefaultDocsBaseURL + releaseMetadataPath
 }
 
-func cachePath() (string, error) {
-	base, err := build.DataLocalDir()
-	if err != nil {
-		return "", err
+// cachePaths lists where the check is recorded, in order of preference. The
+// temp dir is the fallback for sandboxes where the data dir is read-only, so
+// they still check once a day rather than on every command.
+func cachePaths() []string {
+	var paths []string
+	if base, err := build.DataLocalDir(); err == nil {
+		paths = append(paths, filepath.Join(base, build.SessionNamespace, cacheFileName()))
 	}
-	return filepath.Join(base, build.SessionNamespace, cacheFileName()), nil
+	return append(paths, filepath.Join(os.TempDir(), fmt.Sprintf("everr-%d", os.Getuid()), cacheFileName()))
 }
 
 func cacheFileName() string {

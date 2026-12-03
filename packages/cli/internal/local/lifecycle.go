@@ -25,6 +25,13 @@ import (
 // the instance ID its parent waits for.
 const backgroundInstanceIDEnv = "EVERR_LOCAL_BACKGROUND_INSTANCE_ID"
 
+// IsBackgroundInstance reports whether this process is the detached
+// supervisor that `local start` launched.
+func IsBackgroundInstance() bool {
+	_, ok := os.LookupEnv(backgroundInstanceIDEnv)
+	return ok
+}
+
 // Lifetime holds the telemetry directory lock. main releases it only after
 // command telemetry and log capture finish, so `local stop` returning means
 // the supervisor is completely done.
