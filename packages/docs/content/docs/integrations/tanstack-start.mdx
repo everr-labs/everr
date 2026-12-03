@@ -97,7 +97,7 @@ import { isExpectedError } from "./telemetry/expected-errors";
 
 export const startInstance = createStart(() => ({
   requestMiddleware: [
-    createCsrfMiddleware(),
+    createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" }),
     createRequestTelemetryMiddleware({ router: (): RouterLike => getRouter() }),
   ],
   functionMiddleware: [createServerFnTelemetryMiddleware({ isExpectedError })],
@@ -105,9 +105,13 @@ export const startInstance = createStart(() => ({
 ```
 
 <Callout type="warn">
-  Keep `createCsrfMiddleware()` in the list: setting `requestMiddleware` replaces Start's default
-  CSRF protection. Pass your app's own `getRouter` too, rather than creating a new router, because
-  the server shares one route tree across the whole process.
+  Once your app has a `src/start.ts`, Start no longer adds its CSRF protection for you, so keep
+  `createCsrfMiddleware()` in the list. Its `filter` limits the check to server functions, as in
+  [Start's middleware
+  guide](https://tanstack.com/start/latest/docs/framework/react/guide/middleware): without it,
+  opening a page from a bookmark or the address bar returns 403. Pass your app's own `getRouter`
+  too, rather than creating a new router, because the server shares one route tree across the whole
+  process.
 </Callout>
 
 `isExpectedError` tells the middleware which thrown values are normal control flow, like `redirect()` and `notFound()`, so they don't show up as errors. Add any routine failures of your own to the list:
@@ -135,7 +139,9 @@ import { errors, interactions, network, pageviews, performance, WebSDK } from "@
 
 new WebSDK({
   serviceName: "acme-web",
-  ingestKey: import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY,
+  // In development the SDK sends to the local collector. A key sends to Everr Cloud instead.
+  dev: import.meta.env.DEV,
+  ingestKey: import.meta.env.PROD ? import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY : undefined,
   instrumentations: [errors(), pageviews(), interactions(), performance(), network()],
 });
 ```
@@ -169,7 +175,7 @@ export function getRouter() {
 
 ### Step 6. Configure the endpoint
 
-For local development, set the `otlp:` URL from `everr local status`. The browser SDK sends to the local collector on its own, with no key.
+For local development, set the `otlp:` URL from `everr local status`. The browser SDK already sends to the local collector, because of `dev: import.meta.env.DEV` in step 4.
 
 ```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
