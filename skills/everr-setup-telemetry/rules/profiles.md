@@ -24,7 +24,6 @@ import "github.com/everr-labs/everr/sdk/go/profiler"
 
 prof, err := profiler.Start(profiler.Config{
 	ServiceName: "checkout-api",
-	Compression: "gzip",
 	ResourceAttributes: map[string]string{
 		"deployment.environment.name": env,
 		"service.version":             version,
@@ -40,10 +39,9 @@ if err != nil {
 otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 ```
 
-Configure it like the service's other OTLP exporters, with the same endpoint and key. It reads the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`) or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` (used as is), `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`), `OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`, their `OTEL_EXPORTER_OTLP_PROFILES_*` variants, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_SDK_DISABLED`. With no endpoint set, profiles go to `http://localhost:4318/v1development/profiles`. The `Config` fields (`Endpoint`, `EndpointURL`, `Insecure`, `Headers`, `Timeout`, `Compression`, `TLSClientConfig`, `HTTPClient`) override the variables and behave like the OTel Go OTLP/HTTP exporter options of the same names; the package docs list the few differences. `Start` returns an error for an invalid value.
+Configure it like the service's other OTLP exporters, with the same endpoint and key. It reads the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`) or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` (used as is), `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`), the `OTEL_EXPORTER_OTLP_PROFILES_*` variants of both, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_SDK_DISABLED`. With no endpoint set, profiles go to `http://localhost:4318/v1development/profiles`. In code, `EndpointURL` (a full URL) and `Headers` override the variables. For TLS settings, a proxy, or a shorter timeout, pass an `HTTPClient`. `Start` returns an error for an invalid value.
 
-- Set `Compression: "gzip"` (or `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`). Profiles compress well and the default is no compression.
-- The profiler always sends OTLP/HTTP. When the service's other exporters use gRPC on port 4317, set `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` to the collector's OTLP/HTTP URL.
+- The profiler always sends gzip-compressed OTLP/HTTP, and gives each export 10s. When the service's other exporters use gRPC on port 4317, set `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` to the collector's OTLP/HTTP URL.
 
 Span links:
 

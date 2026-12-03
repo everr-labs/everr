@@ -20,8 +20,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -34,7 +32,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +48,8 @@ const (
 	version   = "0.1.0"
 
 	defaultInterval = 15 * time.Second
-	defaultTimeout  = 10 * time.Second
+	// exportTimeout bounds each export, the OTel exporters' default.
+	exportTimeout = 10 * time.Second
 	// maxResponseSize caps how much of a response is read, as the OTel
 	// exporters' default does.
 	maxResponseSize = 4 << 20
@@ -59,45 +57,25 @@ const (
 )
 
 // Config configures the profiler. Unset fields fall back to the standard
-// OpenTelemetry environment variables.
+// OpenTelemetry environment variables: OTEL_EXPORTER_OTLP_ENDPOINT (a base
+// URL, /v1development/profiles is appended) or
+// OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT (used as is), OTEL_EXPORTER_OTLP_HEADERS
+// or OTEL_EXPORTER_OTLP_PROFILES_HEADERS, OTEL_SERVICE_NAME and
+// OTEL_RESOURCE_ATTRIBUTES. Each profiles variable replaces its generic one,
+// and a blank variable counts as unset. With no endpoint set, profiles go to
+// http://localhost:4318/v1development/profiles.
 //
-// Endpoint, EndpointURL, Insecure and Headers behave like the OTel Go
-// OTLP/HTTP exporters' WithEndpoint, WithEndpointURL, WithInsecure and
-// WithHeaders. The environment is read first (OTEL_EXPORTER_OTLP_ENDPOINT as a
-// base URL, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT as is,
-// OTEL_EXPORTER_OTLP_INSECURE, and the matching _HEADERS variables), then
-// these fields override it. Each OTEL_EXPORTER_OTLP_PROFILES_* variable
-// replaces its generic OTEL_EXPORTER_OTLP_* one, and a blank variable counts
-// as unset. With no endpoint set, profiles go to the spec's default,
-// http://localhost:4318/v1development/profiles, or to
-// https://localhost:4318/v1development/profiles when TLSClientConfig is set.
-//
-// Unlike the exporters, which log a value they cannot use and fall back to a
-// default, Start fails on an invalid value in use, and when both Endpoint and
-// EndpointURL are set.
-//
-// Exports are not retried: an interval that fails to export is dropped, and
-// the next interval carries on. Partial success responses are not read, and
-// OTEL_EXPORTER_OTLP_PROTOCOL is ignored, since profiles always go as
-// OTLP/HTTP protobuf.
+// Exports are gzip-compressed OTLP/HTTP protobuf, bounded at 10s each, and
+// not retried: an interval that fails to export is dropped, and the next one
+// carries on. Start fails on an invalid value in use.
 type Config struct {
-	// Endpoint is the host and port profiles are sent to, such as
-	// "ingest.example.com:443", with no scheme or path. It replaces only the
-	// host: the scheme and path still come from the environment, defaulting
-	// to HTTPS and /v1development/profiles. Set Endpoint or EndpointURL, not
-	// both.
-	Endpoint string
 	// EndpointURL is the full URL profiles are posted to, such as
-	// "https://ingest.example.com/v1development/profiles". Its scheme decides
-	// between HTTP and HTTPS, and its path is used as is.
+	// "https://ingest.example.com/v1development/profiles", like the OTel Go
+	// exporters' WithEndpointURL. Its path is used as is.
 	EndpointURL string
-	// Insecure sends over HTTP instead of HTTPS.
-	Insecure bool
 	// Headers are sent with every export, for example
 	// {"Authorization": "Bearer <ingest-key>"}. When set, they replace the
-	// headers from OTEL_EXPORTER_OTLP_HEADERS and
-	// OTEL_EXPORTER_OTLP_PROFILES_HEADERS. They can replace User-Agent but not
-	// Content-Type or Content-Encoding.
+	// headers from the environment, like the OTel Go exporters' WithHeaders.
 	Headers map[string]string
 	// ServiceName sets service.name. Defaults to service.name from
 	// ResourceAttributes, then OTEL_SERVICE_NAME, then OTEL_RESOURCE_ATTRIBUTES.
@@ -113,27 +91,9 @@ type Config struct {
 	DisableCPU bool
 	// Interval is how often profiles are collected and exported. Defaults to 15s.
 	Interval time.Duration
-	// Timeout bounds each export, like the OTel Go exporters' WithTimeout. It
-	// cannot be negative.
-	// Defaults to OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT or
-	// OTEL_EXPORTER_OTLP_TIMEOUT (a positive number of milliseconds; the
-	// exporters also take 0 for no timeout), then 10s.
-	Timeout time.Duration
-	// Compression is "gzip" or "none", like the OTel Go exporters'
-	// WithCompression. Defaults to OTEL_EXPORTER_OTLP_PROFILES_COMPRESSION or
-	// OTEL_EXPORTER_OTLP_COMPRESSION, then "none". The values are lowercase.
-	Compression string
-	// TLSClientConfig configures TLS, like the OTel Go exporters'
-	// WithTLSClientConfig. It cannot be combined with an HTTP endpoint. The
-	// OTEL_EXPORTER_OTLP_CERTIFICATE, _CLIENT_CERTIFICATE and _CLIENT_KEY
-	// variables are not read; set this field, or HTTPClient, instead.
-	TLSClientConfig *tls.Config
-	// HTTPClient sends the exports, like the OTel Go exporters'
-	// WithHTTPClient. When set, it uses its own TLS settings and timeout.
-	// Unlike WithHTTPClient, Timeout (or OTEL_EXPORTER_OTLP_TIMEOUT, or 10s)
-	// still bounds each export, since nothing else would stop a hung export
-	// from blocking profiling and Stop. TLSClientConfig still fails with an
-	// HTTP endpoint, as in the exporters.
+	// HTTPClient sends the exports, for TLS settings, a proxy or a shorter
+	// timeout. The 10s bound on each export still applies, since nothing else
+	// would stop a hung export from blocking profiling and Stop.
 	HTTPClient *http.Client
 }
 
@@ -158,11 +118,8 @@ type resolved struct {
 	resource map[string]string
 	interval time.Duration
 	client   *http.Client
-	// timeout bounds each export, with a custom HTTPClient too.
-	timeout time.Duration
 	// transport is the profiler's own, nil with a custom HTTPClient.
 	transport *http.Transport
-	gzip      bool
 	cpu       bool
 }
 
@@ -300,38 +257,30 @@ func (p *Profiler) export(request proto.Message) error {
 	if err != nil {
 		return err
 	}
-	if p.cfg.gzip {
-		var gz bytes.Buffer
-		zw := gzip.NewWriter(&gz)
-		_, _ = zw.Write(body)
-		if err := zw.Close(); err != nil {
-			return err
-		}
-		body = gz.Bytes()
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write(body)
+	if err := zw.Close(); err != nil {
+		return err
 	}
 
 	// The deadline applies with a custom HTTPClient too: nothing above the
 	// profiler bounds an export, as the trace SDK's batch processor does for
 	// the exporters.
-	ctx, cancel := context.WithTimeout(p.ctx, p.cfg.timeout)
+	ctx, cancel := context.WithTimeout(p.ctx, exportTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, &gz)
 	if err != nil {
 		return err
 	}
 	// Headers can replace the User-Agent, as in the OTel exporters, but not
-	// the Content-Type or Content-Encoding the body depends on. The exporters
-	// let a Content-Encoding from Headers through when they do not compress.
+	// the Content-Type or Content-Encoding the body depends on.
 	req.Header.Set("User-Agent", "Everr Go Profiler/"+version)
 	for k, v := range p.cfg.headers {
 		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/x-protobuf")
-	if p.cfg.gzip {
-		req.Header.Set("Content-Encoding", "gzip")
-	} else {
-		req.Header.Del("Content-Encoding")
-	}
+	req.Header.Set("Content-Encoding", "gzip")
 	resp, err := p.cfg.client.Do(req)
 	if err != nil {
 		return err
@@ -346,12 +295,7 @@ func (p *Profiler) export(request proto.Message) error {
 }
 
 func resolve(cfg Config) (resolved, error) {
-	var tlsCfg *tls.Config
-	if cfg.TLSClientConfig != nil {
-		// The HTTP/2 setup writes to it, so the caller's stays untouched.
-		tlsCfg = cfg.TLSClientConfig.Clone()
-	}
-	endpoint, err := resolveEndpoint(cfg, tlsCfg != nil)
+	endpoint, err := resolveEndpoint(cfg)
 	if err != nil {
 		return resolved{}, err
 	}
@@ -398,24 +342,10 @@ func resolve(cfg Config) (resolved, error) {
 	if interval <= 0 {
 		interval = defaultInterval
 	}
-	compressed, err := resolveCompression(cfg)
-	if err != nil {
-		return resolved{}, err
-	}
-	// TLSClientConfig is checked against the scheme even with a custom
-	// HTTPClient, as the OTel exporters do.
-	if tlsCfg != nil && strings.HasPrefix(endpoint, "http://") {
-		return resolved{}, fmt.Errorf("profiler: TLS is configured but the endpoint %s is HTTP", endpoint)
-	}
-	timeout, err := resolveTimeout(cfg)
-	if err != nil {
-		return resolved{}, err
-	}
-	r := resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: cfg.HTTPClient, timeout: timeout, gzip: compressed, cpu: !cfg.DisableCPU}
+	r := resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: cfg.HTTPClient, cpu: !cfg.DisableCPU}
 	if r.client == nil {
 		r.transport = newTransport()
-		r.transport.TLSClientConfig = tlsCfg
-		r.client = &http.Client{Timeout: timeout, Transport: r.transport}
+		r.client = &http.Client{Timeout: exportTimeout, Transport: r.transport}
 	}
 	return r, nil
 }
@@ -429,38 +359,6 @@ func envValue(name string) (string, string) {
 	}
 	generic := "OTEL_EXPORTER_OTLP_" + name
 	return generic, strings.TrimSpace(os.Getenv(generic))
-}
-
-func resolveTimeout(cfg Config) (time.Duration, error) {
-	if cfg.Timeout < 0 {
-		return 0, fmt.Errorf("profiler: Config.Timeout %s is negative", cfg.Timeout)
-	}
-	if cfg.Timeout > 0 {
-		return cfg.Timeout, nil
-	}
-	name, v := envValue("TIMEOUT")
-	if v == "" {
-		return defaultTimeout, nil
-	}
-	ms, err := strconv.Atoi(v)
-	if err != nil || ms <= 0 {
-		return 0, fmt.Errorf("profiler: %s %q is not a positive number of milliseconds", name, v)
-	}
-	return time.Duration(ms) * time.Millisecond, nil
-}
-
-func resolveCompression(cfg Config) (bool, error) {
-	name, v := "Config.Compression", cfg.Compression
-	if v == "" {
-		name, v = envValue("COMPRESSION")
-	}
-	switch v {
-	case "", "none":
-		return false, nil
-	case "gzip":
-		return true, nil
-	}
-	return false, fmt.Errorf("profiler: %s %q must be gzip or none", name, v)
 }
 
 // newTransport mirrors http.DefaultTransport's settings. The OTel exporters
@@ -481,90 +379,36 @@ func newTransport() *http.Transport {
 	}
 }
 
-// resolveEndpoint follows the OTel Go OTLP/HTTP exporters: the environment
-// sets the scheme, host and path, then the Config fields override parts of
-// them.
-func resolveEndpoint(cfg Config, tlsConfigured bool) (string, error) {
-	if cfg.Endpoint != "" && cfg.EndpointURL != "" {
-		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
-	}
-	t := target{host: "localhost:4318", path: profilesPath}
-	defaulted := true
-	// A full URL in Config replaces everything the environment sets, and the
-	// profiles variable replaces the generic one, so only the endpoint in use
-	// is parsed.
-	if cfg.EndpointURL == "" {
-		name, v := envValue("ENDPOINT")
-		if v != "" {
-			if err := t.setURL(name, v, name == "OTEL_EXPORTER_OTLP_ENDPOINT"); err != nil {
-				return "", err
-			}
-			defaulted = false
-		}
-	}
-	if _, v := envValue("INSECURE"); v != "" {
-		t.insecure = strings.EqualFold(v, "true")
-		defaulted = false
-	}
-
-	if cfg.Endpoint != "" {
-		// Serializing Endpoint as a URL host escapes an IPv6 zone, such as
-		// [fe80::1%eth0]:4318, the way the request URL will. A scheme, path or
-		// query then leaves a different host, and url.Parse rejects spaces
-		// and ports that are not numbers.
-		u, err := url.Parse("http:" + (&url.URL{Host: cfg.Endpoint}).String() + "/")
-		if err != nil || u.Host != cfg.Endpoint || u.Hostname() == "" || u.Path != "/" {
-			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
-		}
-		t.host = cfg.Endpoint
-	}
+// resolveEndpoint picks the endpoint in use, as the OTel Go exporters do:
+// EndpointURL, then OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT as is, then
+// OTEL_EXPORTER_OTLP_ENDPOINT as a base URL for the profiles path.
+func resolveEndpoint(cfg Config) (string, error) {
 	if cfg.EndpointURL != "" {
-		if err := t.setURL("Config.EndpointURL", cfg.EndpointURL, false); err != nil {
-			return "", err
-		}
+		return endpointURL("Config.EndpointURL", cfg.EndpointURL, false)
 	}
-	if cfg.Insecure {
-		t.insecure = true
+	name, v := envValue("ENDPOINT")
+	if v == "" {
+		return "http://localhost:4318" + profilesPath, nil
 	}
-	// With nothing configured, use the spec's default, http://localhost:4318.
-	// A host from Endpoint alone, or TLS settings, keep the Go exporters'
-	// HTTPS default.
-	if defaulted && cfg.Endpoint == "" && cfg.EndpointURL == "" && !tlsConfigured {
-		t.insecure = true
-	}
-
-	scheme := "https"
-	if t.insecure {
-		scheme = "http"
-	}
-	return (&url.URL{Scheme: scheme, Host: t.host, Path: t.path}).String(), nil
+	return endpointURL(name, v, name == "OTEL_EXPORTER_OTLP_ENDPOINT")
 }
 
-type target struct {
-	host     string
-	path     string
-	insecure bool
-}
-
-// setURL applies an endpoint URL. A base URL, as OTEL_EXPORTER_OTLP_ENDPOINT
-// is, gets the profiles path appended. Any other URL is used as is, with an
-// empty path meaning the root.
-func (t *target) setURL(source, raw string, base bool) error {
+// endpointURL validates an http or https URL. A base URL gets the profiles
+// path appended. Any other URL is used as is, with an empty path meaning the
+// root.
+func endpointURL(source, raw string, base bool) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("profiler: %s %q is not an http or https URL", source, raw)
+		return "", fmt.Errorf("profiler: %s %q is not an http or https URL", source, raw)
 	}
-	t.host = u.Host
-	t.insecure = u.Scheme == "http"
+	urlPath := u.Path
 	switch {
 	case base:
-		t.path = path.Join("/", u.Path, profilesPath)
-	case u.Path == "":
-		t.path = "/"
-	default:
-		t.path = u.Path
+		urlPath = path.Join("/", u.Path, profilesPath)
+	case urlPath == "":
+		urlPath = "/"
 	}
-	return nil
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: urlPath}).String(), nil
 }
 
 // parseHeaders reads OTEL_EXPORTER_OTLP_HEADERS: key1=value1,key2=value2

@@ -3,7 +3,6 @@ package profiler
 import (
 	"compress/gzip"
 	"context"
-	"crypto/tls"
 	"io"
 	"net/http"
 	"regexp"
@@ -88,25 +87,18 @@ func (r *recorder) resource() map[string]string {
 
 func TestEndpointResolution(t *testing.T) {
 	tests := []struct {
-		name                      string
-		cfg                       Config
-		env, envBase, envInsecure string
-		want                      string
+		name         string
+		cfg          Config
+		env, envBase string
+		want         string
 	}{
 		{name: "nothing set", want: "http://localhost:4318/v1development/profiles"},
-		{name: "nothing set with TLS", cfg: Config{TLSClientConfig: &tls.Config{}}, want: "https://localhost:4318/v1development/profiles"},
-		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
-		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
-		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
-		{name: "scoped IPv6 host and port", cfg: Config{Endpoint: "[fe80::1%eth0]:4318", Insecure: true}, want: "http://[fe80::1%25eth0]:4318/v1development/profiles"},
-		{name: "host keeps the scheme and base path from env", cfg: Config{Endpoint: "other:4318"}, envBase: "http://collector:4318/otlp", want: "http://other:4318/otlp/v1development/profiles"},
+		{name: "blank env is unset", envBase: " ", want: "http://localhost:4318/v1development/profiles"},
 		{name: "URL used as is", cfg: Config{EndpointURL: "https://ingest.example.com/custom"}, want: "https://ingest.example.com/custom"},
 		{name: "URL without a path", cfg: Config{EndpointURL: "https://ingest.example.com"}, want: "https://ingest.example.com/"},
 		{name: "URL wins over env", cfg: Config{EndpointURL: "https://a.example.com/p"}, envBase: "http://b.example.com", want: "https://a.example.com/p"},
 		{name: "signal env used as is", env: "http://collector:4318/p", envBase: "https://b.example.com", want: "http://collector:4318/p"},
 		{name: "base env gets the signal path", envBase: "https://ingest.example.com/otlp/", want: "https://ingest.example.com/otlp/v1development/profiles"},
-		{name: "insecure env", envBase: "https://collector:4318", envInsecure: "true", want: "http://collector:4318/v1development/profiles"},
-		{name: "blank insecure env is unset", envBase: "http://collector:4318", envInsecure: " ", want: "http://collector:4318/v1development/profiles"},
 		{name: "invalid base env unused next to the signal env", env: "https://collector:4318/p", envBase: "collector:4317", want: "https://collector:4318/p"},
 		{name: "invalid env unused next to EndpointURL", cfg: Config{EndpointURL: "https://a.example.com/p"}, envBase: "collector:4317", want: "https://a.example.com/p"},
 	}
@@ -114,7 +106,6 @@ func TestEndpointResolution(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", tt.env)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tt.envBase)
-			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", tt.envInsecure)
 			if got := exportOnce(t, tt.cfg).req.URL.String(); got != tt.want {
 				t.Fatalf("posted to %s, want %s", got, tt.want)
 			}
@@ -124,18 +115,9 @@ func TestEndpointResolution(t *testing.T) {
 
 func TestInvalidConfigFailsAtStart(t *testing.T) {
 	for _, cfg := range []Config{
-		{Endpoint: "https://ingest.example.com"},
-		{Endpoint: "https:ingest.example.com"},
-		{Endpoint: "ingest.example.com:notaport"},
-		{Endpoint: "ingest.example.com:443 "},
-		{Endpoint: "ingest example.com"},
-		{Endpoint: "::1:4318"},
-		{Endpoint: "ingest.example.com:443?x=1"},
 		{EndpointURL: "ingest.example.com:4318"},
-		{Endpoint: "a.example.com:443", EndpointURL: "https://b.example.com"},
-		{EndpointURL: "http://collector:4318", TLSClientConfig: &tls.Config{}},
-		{Timeout: -time.Second},
-		{Compression: "zstd"},
+		{EndpointURL: "https://ingest.example.com:notaport"},
+		{EndpointURL: "grpc://collector:4317"},
 		{Headers: map[string]string{"bad key": "x"}},
 		{Headers: map[string]string{"Authorization": "Bearer\x00secret"}},
 	} {
@@ -143,6 +125,12 @@ func TestInvalidConfigFailsAtStart(t *testing.T) {
 			t.Errorf("Start(%+v) must fail", cfg)
 		}
 	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "collector:4317")
+	if !startFails(Config{}) {
+		t.Error("Start with an invalid OTEL_EXPORTER_OTLP_ENDPOINT must fail")
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
 	for _, v := range []string{"Authorization=Bearer%20k,bad key=x", "novalue", "a=%zz", "Authorization=Bearer%00secret"} {
 		t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", v)
@@ -169,47 +157,28 @@ func TestHeaders(t *testing.T) {
 	}
 
 	h = exportOnce(t, Config{Headers: map[string]string{
-		"X-Config":     "1",
-		"User-Agent":   "custom",
-		"Content-Type": "text/plain",
+		"X-Config":         "1",
+		"User-Agent":       "custom",
+		"Content-Type":     "text/plain",
+		"Content-Encoding": "identity",
 	}}).req.Header
 	if h.Get("X-Profiles") != "" || h.Get("X-Config") != "1" {
 		t.Errorf("headers = %v, want only the configured headers", h)
 	}
-	if h.Get("User-Agent") != "custom" || h.Get("Content-Type") != "application/x-protobuf" {
-		t.Errorf("headers = %v, want Headers to replace User-Agent but not Content-Type", h)
+	if h.Get("User-Agent") != "custom" || h.Get("Content-Type") != "application/x-protobuf" || h.Get("Content-Encoding") != "gzip" {
+		t.Errorf("headers = %v, want Headers to replace User-Agent but not Content-Type or Content-Encoding", h)
 	}
 }
 
-func TestCompression(t *testing.T) {
-	if got := exportOnce(t, Config{}).req.Header.Get("Content-Encoding"); got != "" {
-		t.Errorf("Content-Encoding = %q, want none by default", got)
+func TestExportsAreGzippedAndBoundedAt10s(t *testing.T) {
+	rec := exportOnce(t, Config{})
+	if got := rec.req.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Errorf("Content-Encoding = %q, want gzip", got)
 	}
-	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip")
-	if got := exportOnce(t, Config{}).req.Header.Get("Content-Encoding"); got != "gzip" {
-		t.Errorf("Content-Encoding = %q, want gzip from the environment", got)
-	}
-	if got := exportOnce(t, Config{Compression: "none"}).req.Header.Get("Content-Encoding"); got != "" {
-		t.Errorf("Content-Encoding = %q, want Compression none over the environment", got)
-	}
-}
-
-func TestExportTimeout(t *testing.T) {
-	near := func(got, want time.Duration) bool { return got > want-time.Second && got <= want }
-
-	if got := exportOnce(t, Config{}).deadline; !near(got, 10*time.Second) {
-		t.Errorf("export deadline in %s, want the 10s default", got)
-	}
-	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "5000")
-	if got := exportOnce(t, Config{}).deadline; !near(got, 5*time.Second) {
-		t.Errorf("export deadline in %s, want 5s from OTEL_EXPORTER_OTLP_TIMEOUT", got)
-	}
-	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT", "3000")
-	if got := exportOnce(t, Config{}).deadline; !near(got, 3*time.Second) {
-		t.Errorf("export deadline in %s, want 3s from the profiles variable", got)
-	}
-	if got := exportOnce(t, Config{Timeout: 2 * time.Second}).deadline; !near(got, 2*time.Second) {
-		t.Errorf("export deadline in %s, want the configured 2s", got)
+	// The recorder is a custom HTTPClient, so this also shows the bound
+	// applies to one.
+	if rec.deadline <= 9*time.Second || rec.deadline > 10*time.Second {
+		t.Errorf("export deadline in %s, want 10s", rec.deadline)
 	}
 }
 

@@ -54,9 +54,7 @@ func TestProfilerExportsCPUAndHeapLinkedToSpans(t *testing.T) {
 	defer server.Close()
 
 	p, err := Start(Config{
-		Endpoint:    strings.TrimPrefix(server.URL, "http://"),
-		Insecure:    true,
-		Compression: "gzip",
+		EndpointURL: server.URL + "/v1development/profiles",
 		Headers:     map[string]string{"Authorization": "Bearer test-key"},
 		ServiceName: "checkout",
 		Interval:    time.Hour,
@@ -179,7 +177,7 @@ func TestStopCancelsAHungExport(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	p, err := Start(Config{EndpointURL: server.URL, Interval: 50 * time.Millisecond, HTTPClient: &http.Client{}})
+	p, err := Start(Config{EndpointURL: server.URL, Interval: 50 * time.Millisecond, HTTPClient: &http.Client{Transport: &http.Transport{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,8 +268,8 @@ func TestStartWithAReplacedDefaultTransport(t *testing.T) {
 func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 	bodies := make(chan *pb.ProfilesData, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Content-Encoding") != "" {
-			t.Errorf("Content-Encoding = %q, want none by default", r.Header.Get("Content-Encoding"))
+		if r.Header.Get("Content-Encoding") != "gzip" {
+			t.Errorf("Content-Encoding = %q, want gzip", r.Header.Get("Content-Encoding"))
 		}
 		if r.Header.Get("Content-Type") != "application/x-protobuf" {
 			t.Errorf("Content-Type = %q, want Headers unable to replace it", r.Header.Get("Content-Type"))
@@ -279,7 +277,12 @@ func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 		if !strings.HasPrefix(r.Header.Get("User-Agent"), "Everr Go Profiler/") {
 			t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
 		}
-		raw, _ := io.ReadAll(r.Body)
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Errorf("body is not gzip: %v", err)
+			return
+		}
+		raw, _ := io.ReadAll(zr)
 		var req pb.ProfilesData
 		_ = proto.Unmarshal(raw, &req)
 		bodies <- &req
@@ -318,13 +321,19 @@ func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
 	}
 }
 
-type panickyTransport struct{ calls atomic.Int32 }
+// Test transports never use http.DefaultTransport, which
+// TestStartWithAReplacedDefaultTransport swaps while other tests' profilers
+// may still be finishing.
+type panickyTransport struct {
+	calls atomic.Int32
+	next  http.Transport
+}
 
 func (t *panickyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if t.calls.Add(1) == 1 {
 		panic("boom")
 	}
-	return http.DefaultTransport.RoundTrip(r)
+	return t.next.RoundTrip(r)
 }
 
 func TestPanicInAnIntervalKeepsProfiling(t *testing.T) {
@@ -351,48 +360,6 @@ func TestPanicInAnIntervalKeepsProfiling(t *testing.T) {
 	case <-received:
 	case <-time.After(10 * time.Second):
 		t.Fatal("no export after the panicking interval")
-	}
-}
-
-func TestTimeoutBoundsExportsWithACustomClient(t *testing.T) {
-	requests := make(chan struct{}, 1)
-	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case requests <- struct{}{}:
-		default:
-		}
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	defer server.Close()
-	defer close(release)
-
-	p, err := Start(Config{
-		EndpointURL: server.URL,
-		Interval:    50 * time.Millisecond,
-		Timeout:     100 * time.Millisecond,
-		DisableCPU:  true,
-		HTTPClient:  &http.Client{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = p.Stop(ctx)
-	}()
-
-	// The second export proves the first one was cut off by the timeout.
-	for range 2 {
-		select {
-		case <-requests:
-		case <-time.After(5 * time.Second):
-			t.Fatal("a hung export blocked the next interval")
-		}
 	}
 }
 
