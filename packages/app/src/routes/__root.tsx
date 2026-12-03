@@ -12,10 +12,6 @@ import {
   routeAccessQuery,
 } from "#app/lib/route-access-cache.ts";
 import { getSession } from "#app/lib/session.server.ts";
-// This import has an effect at load. It starts the error capture of the browser
-// when the client build loads. It does nothing during the SSR and when the app
-// has no configuration. Refer to telemetry/client.
-import "#app/telemetry/client.ts";
 import favicon from "@everr/ui/assets/favicon.svg?url";
 import { Toaster } from "@everr/ui/components/sonner";
 import { TooltipProvider } from "@everr/ui/components/tooltip";
