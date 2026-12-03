@@ -41,7 +41,7 @@ otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 
 Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. Use the same endpoint and key as the service's other OTLP exporters. `Start` returns an error when no endpoint is configured or the endpoint is invalid, so a local run without telemetry stays quiet. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
 
-To set the endpoint in code, use the fields that match the OTel Go exporters' options:
+To set the endpoint in code, use the fields shaped like the OTel Go exporters' options:
 
 - `Endpoint` is a host and port with no scheme or path, like `WithEndpoint`: `ingest.example.com:443`. Profiles go to `/v1development/profiles` over HTTPS, or HTTP with `Insecure: true`. Unlike `WithEndpoint`, it takes nothing from `OTEL_EXPORTER_OTLP_ENDPOINT`, so a plaintext collector needs `Insecure: true` even when that variable starts with `http://`.
 - `EndpointURL` is a full URL used as is, like `WithEndpointURL`: `https://ingest.example.com/v1development/profiles`.
