@@ -1,7 +1,9 @@
 package updatenotice
 
 import (
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -49,28 +51,78 @@ func TestWrittenTimestampsParseBack(t *testing.T) {
 
 func TestFailedRefreshKeepsTheRecordedVersionAndRecordsTheAttempt(t *testing.T) {
 	t.Setenv(releaseMetadataURLEnv, "http://127.0.0.1:9/release-metadata.json")
-	path := filepath.Join(t.TempDir(), "cache.json")
+	path := cachePath{file: filepath.Join(t.TempDir(), "cache.json")}
 	if err := writeCache(path, cacheFile{LastCheckedAt: "2000-01-01T00:00:00Z", LatestVersion: "2099.2.0"}); err != nil {
 		t.Fatal(err)
 	}
-	refresh(t.Context(), []string{path})
+	refresh(t.Context(), []cachePath{path})
 	got, _ := readCache(path)
 	if got.LatestVersion != "2099.2.0" || isStale(got, time.Now()) {
 		t.Fatalf("cache = %+v", got)
 	}
 }
 
-func TestReadNewestCachePrefersTheLatestCheck(t *testing.T) {
+func TestReadNewestCachePrefersTheLatestPastCheck(t *testing.T) {
 	dir := t.TempDir()
-	older, newer := filepath.Join(dir, "a.json"), filepath.Join(dir, "b.json")
-	if err := writeCache(older, cacheFile{LastCheckedAt: "2026-01-01T00:00:00Z", LatestVersion: "1.0.0"}); err != nil {
-		t.Fatal(err)
+	write := func(name, checkedAt, version string) cachePath {
+		path := cachePath{file: filepath.Join(dir, name)}
+		if err := writeCache(path, cacheFile{LastCheckedAt: checkedAt, LatestVersion: version}); err != nil {
+			t.Fatal(err)
+		}
+		return path
 	}
-	if err := writeCache(newer, cacheFile{LastCheckedAt: "2026-01-02T00:00:00Z", LatestVersion: "2.0.0"}); err != nil {
-		t.Fatal(err)
+	paths := []cachePath{
+		write("future.json", "2999-01-01T00:00:00Z", "3.0.0"),
+		write("older.json", "2026-01-01T00:00:00Z", "1.0.0"),
+		write("newer.json", "2026-01-02T00:00:00Z", "2.0.0"),
+		{file: filepath.Join(dir, "missing.json")},
 	}
-	got, ok := readNewestCache([]string{older, newer, filepath.Join(dir, "missing.json")})
+	got, ok := readNewestCache(paths)
 	if !ok || got.LatestVersion != "2.0.0" {
 		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestPrivateCacheRejectsADirectoryOthersCanWrite(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "everr")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := cachePath{file: filepath.Join(dir, "cache.json"), private: true}
+	if err := writeCache(path, cacheFile{LastCheckedAt: "2026-01-01T00:00:00Z", LatestVersion: "2.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readCache(path); !ok {
+		t.Fatal("private dir rejected")
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readCache(path); ok {
+		t.Fatal("world-writable dir accepted")
+	}
+	if err := writeCache(path, cacheFile{}); err == nil {
+		t.Fatal("wrote into a world-writable dir")
+	}
+}
+
+func TestCacheReadIgnoresFIFOsAndSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := cachePath{file: filepath.Join(dir, "real.json")}
+	if err := writeCache(target, cacheFile{LastCheckedAt: "2026-01-01T00:00:00Z", LatestVersion: "2.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target.file, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, link} {
+		if _, ok := readCache(cachePath{file: path}); ok {
+			t.Errorf("read %s", filepath.Base(path))
+		}
 	}
 }

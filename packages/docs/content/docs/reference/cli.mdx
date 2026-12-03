@@ -64,7 +64,7 @@ During exporter setup, use `everr cloud status --json` to discover `ingestEndpoi
 - `everr upgrade`: upgrade the CLI and its bundled local browser UI. A CLI installed with Homebrew prints `brew upgrade everr` instead and exits with an error.
 - `everr uninstall`: remove local Everr state and globally installed skills, then print the command that removes the CLI binary (`brew uninstall everr` for a Homebrew install)
 
-Once a day the CLI checks for a newer release while your command runs. When one exists, it prints the upgrade command on stderr, so JSON and NDJSON on stdout stay valid. Set `EVERR_NO_UPDATE_NOTICE=1` to turn the check and the notice off. They are also off when the `CI` environment variable is set to anything other than a false value such as `false` or `0`, and for `everr upgrade` and `everr wrap`.
+Once a day the CLI checks for a newer release while your command runs. When one exists, it prints the upgrade command on stderr, so JSON and NDJSON on stdout stay valid. Set `EVERR_NO_UPDATE_NOTICE=1` to turn the check and the notice off. They are also off when the `CI` environment variable is set to anything other than a false value such as `false` or `0`, and for `everr upgrade`, `everr uninstall` and `everr wrap`.
 
 ## Skills
 

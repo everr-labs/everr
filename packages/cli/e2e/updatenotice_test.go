@@ -216,6 +216,16 @@ func TestUpgradePrintsNoNotice(t *testing.T) {
 	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
 }
 
+func TestUninstallPrintsNoNotice(t *testing.T) {
+	env := NewEnv(t)
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	cmd := env.Command("uninstall")
+	cmd.Stdin = strings.NewReader("\n")
+	res := RunCmd(t, cmd).Success(t)
+	assertContains(t, res.Stdout, "To remove the CLI binary, run:")
+	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
+}
+
 func TestWrapPrintsNoNotice(t *testing.T) {
 	env := NewEnv(t).Setenv("EVERR_OTLP_HTTP_ORIGIN", "http://127.0.0.1:9")
 	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)

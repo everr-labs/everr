@@ -61,8 +61,10 @@ func NewEnv(t *testing.T) *Env {
 	}
 	env := &Env{t: t, HomeDir: home, ConfigDir: config, TempDir: tmp}
 	// Keep the background release check off the network unless a test
-	// serves release metadata.
-	return env.WithReleaseMetadataURL("http://127.0.0.1:9/everr-app/release-metadata.json")
+	// serves release metadata, and give a test server more than the release
+	// timeout so a loaded runner doesn't flake.
+	return env.WithReleaseMetadataURL("http://127.0.0.1:9/everr-app/release-metadata.json").
+		Setenv("EVERR_RELEASE_CHECK_TIMEOUT_FOR_TESTS", "10s")
 }
 
 // Setenv adds an environment variable to every command this Env runs.

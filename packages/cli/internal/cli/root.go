@@ -212,7 +212,8 @@ func Main(argv []string) int {
 
 // showsUpdateNotice reports whether cmd prints the update notice. It goes to
 // stderr, so it never corrupts machine output on stdout. `upgrade` already
-// acts on it, and `wrap` would mix it into the wrapped command's stderr.
+// acts on it, `wrap` would mix it into the wrapped command's stderr, and
+// suggesting an upgrade after `uninstall` contradicts it.
 func showsUpdateNotice(cmd *cobra.Command) bool {
 	// The detached `local start` supervisor's stderr goes to its log, and
 	// the parent that started it already showed the notice.
@@ -224,7 +225,7 @@ func showsUpdateNotice(cmd *cobra.Command) bool {
 		top = top.Parent()
 	}
 	switch top.Name() {
-	case "upgrade", "wrap":
+	case "upgrade", "wrap", "uninstall":
 		return false
 	}
 	return true

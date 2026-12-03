@@ -4,12 +4,15 @@ package updatenotice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
@@ -21,6 +24,8 @@ import (
 const (
 	checkInterval         = 24 * time.Hour
 	fetchTimeout          = 750 * time.Millisecond
+	fetchTimeoutEnv       = "EVERR_RELEASE_CHECK_TIMEOUT_FOR_TESTS"
+	maxCacheBytes         = 64 << 10
 	releaseMetadataPath   = "/everr-app/release-metadata.json"
 	releaseMetadataURLEnv = "EVERR_RELEASE_METADATA_URL_FOR_TESTS"
 	// chrono's to_rfc3339 layout, which the previous CLI wrote.
@@ -95,9 +100,9 @@ func upgradeCommand() string {
 // hanging endpoint costs one timeout a day instead of one per command. Reading
 // the version back now, not when Start ran, keeps a newer one that a
 // concurrent process recorded meanwhile.
-func refresh(ctx context.Context, paths []string) cacheFile {
+func refresh(ctx context.Context, paths []cachePath) cacheFile {
 	var status cacheFile
-	if metadata, err := FetchReleaseMetadata(ctx, fetchTimeout); err == nil {
+	if metadata, err := FetchReleaseMetadata(ctx, releaseCheckTimeout()); err == nil {
 		status.LatestVersion = metadata.Version
 	} else {
 		current, _ := readNewestCache(paths)
@@ -119,16 +124,23 @@ func (c cacheFile) forCurrentVersion() cacheFile {
 }
 
 // readNewestCache returns the most recently checked of the caches at paths.
-func readNewestCache(paths []string) (cacheFile, bool) {
+// A timestamp in the future counts as the oldest: isStale treats it as stale,
+// and letting it win would refresh on every run while refresh rewrites only
+// the first writable cache.
+func readNewestCache(paths []cachePath) (cacheFile, bool) {
 	var newest cacheFile
 	var newestAt time.Time
 	found := false
+	now := time.Now()
 	for _, path := range paths {
 		cache, ok := readCache(path)
 		if !ok {
 			continue
 		}
-		at, _ := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
+		at, err := time.Parse(time.RFC3339Nano, cache.LastCheckedAt)
+		if err != nil || at.After(now) {
+			at = time.Time{}
+		}
 		if !found || at.After(newestAt) {
 			newest, newestAt, found = cache, at, true
 		}
@@ -136,8 +148,22 @@ func readNewestCache(paths []string) (cacheFile, bool) {
 	return newest, found
 }
 
-func readCache(path string) (cacheFile, bool) {
-	body, err := os.ReadFile(path)
+// readCache reads a cache only from a regular file. O_NONBLOCK and the size
+// cap keep a FIFO, device or huge file planted at the path from hanging the
+// command or exhausting memory.
+func readCache(path cachePath) (cacheFile, bool) {
+	if path.private && checkPrivateDir(filepath.Dir(path.file)) != nil {
+		return cacheFile{}, false
+	}
+	file, err := os.OpenFile(path.file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return cacheFile{}, false
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return cacheFile{}, false
+	}
+	body, err := io.ReadAll(io.LimitReader(file, maxCacheBytes))
 	if err != nil {
 		return cacheFile{}, false
 	}
@@ -148,16 +174,39 @@ func readCache(path string) (cacheFile, bool) {
 	return cache, true
 }
 
-func writeCache(path string, cache cacheFile) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+func writeCache(path cachePath, cache cacheFile) error {
+	dir := filepath.Dir(path.file)
+	if path.private {
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("create %s: %w", dir, err)
+		}
+		if err := checkPrivateDir(dir); err != nil {
+			return err
+		}
+	} else if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
 	}
 	body, err := json.MarshalIndent(cache, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(path, body, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+	if err := atomicfile.WriteFile(path.file, body, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path.file, err)
+	}
+	return nil
+}
+
+// checkPrivateDir accepts dir only when it is a real directory that this user
+// owns and nobody else can write to. The temp fallback lives in a shared
+// directory such as /tmp, where another user could create it first.
+func checkPrivateDir(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || !ok || int(stat.Uid) != os.Getuid() || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is not a private directory owned by this user", dir)
 	}
 	return nil
 }
@@ -203,15 +252,34 @@ func releaseMetadataURL() string {
 	return build.DefaultDocsBaseURL + releaseMetadataPath
 }
 
+// cachePath is one place the check is recorded. A private path sits in a
+// directory shared with other users, so its parent must pass checkPrivateDir.
+type cachePath struct {
+	file    string
+	private bool
+}
+
 // cachePaths lists where the check is recorded, in order of preference. The
 // temp dir is the fallback for sandboxes where the data dir is read-only, so
 // they still check once a day rather than on every command.
-func cachePaths() []string {
-	var paths []string
+func cachePaths() []cachePath {
+	var paths []cachePath
 	if base, err := build.DataLocalDir(); err == nil {
-		paths = append(paths, filepath.Join(base, build.SessionNamespace, cacheFileName()))
+		paths = append(paths, cachePath{file: filepath.Join(base, build.SessionNamespace, cacheFileName())})
 	}
-	return append(paths, filepath.Join(os.TempDir(), fmt.Sprintf("everr-%d", os.Getuid()), cacheFileName()))
+	return append(paths, cachePath{
+		file:    filepath.Join(os.TempDir(), fmt.Sprintf("everr-%d", os.Getuid()), cacheFileName()),
+		private: true,
+	})
+}
+
+func releaseCheckTimeout() time.Duration {
+	if value, ok := build.DebugOverride(fetchTimeoutEnv); ok {
+		if timeout, err := time.ParseDuration(value); err == nil {
+			return timeout
+		}
+	}
+	return fetchTimeout
 }
 
 func cacheFileName() string {
