@@ -9,6 +9,7 @@
     "browser-telemetry",
     "laravel-go",
     "laravel-rust",
+    "tanstack-start",
     "---Any language---",
     "production-telemetry",
     "---CI---",

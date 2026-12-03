@@ -50,7 +50,12 @@ export const INTEGRATIONS: Integration[] = [
     href: "/docs/integrations/github-actions",
   },
   { name: "Node.js", summary: "Profiles and uncaught errors", Logo: SiNodedotjs },
-  { name: "TanStack Start", summary: "Server routes and server functions", Logo: SiTanstack },
+  {
+    name: "TanStack Start",
+    summary: "Route templates and server functions, server and browser",
+    Logo: SiTanstack,
+    href: "/docs/integrations/tanstack-start",
+  },
 ];
 
 export function IntegrationGrid({ className }: { className?: string }) {
