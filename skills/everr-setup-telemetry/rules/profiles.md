@@ -40,46 +40,23 @@ if err != nil {
 otel.SetTracerProvider(profiler.TracerProvider(tracerProvider))
 ```
 
-Unset `Config` fields fall back to the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`), or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` for the full URL; `OTEL_EXPORTER_OTLP_INSECURE`; `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`); `OTEL_EXPORTER_OTLP_TIMEOUT` (milliseconds, 10000 by default); `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`, `none` by default); the `OTEL_EXPORTER_OTLP_PROFILES_*` variant of each, which wins over the generic one; `OTEL_SERVICE_NAME`; and `OTEL_RESOURCE_ATTRIBUTES`. A blank variable counts as unset. Use the same endpoint and key as the service's other OTLP exporters. With no endpoint anywhere, profiles go to `http://localhost:4318/v1development/profiles`, the OpenTelemetry default, or to `https://localhost:4318/v1development/profiles` when `TLSClientConfig` is set. With `OTEL_SDK_DISABLED=true`, `Start` returns a profiler that does nothing.
+Configure it like the service's other OTLP exporters, with the same endpoint and key. It reads the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` (the profiler appends `/v1development/profiles`) or `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` (used as is), `OTEL_EXPORTER_OTLP_HEADERS` (for example `Authorization=Bearer%20<ingest-key>`), `OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_COMPRESSION`, their `OTEL_EXPORTER_OTLP_PROFILES_*` variants, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_SDK_DISABLED`. With no endpoint set, profiles go to `http://localhost:4318/v1development/profiles`. The `Config` fields (`Endpoint`, `EndpointURL`, `Insecure`, `Headers`, `Timeout`, `Compression`, `TLSClientConfig`, `HTTPClient`) override the variables and behave like the OTel Go OTLP/HTTP exporter options of the same names; the package docs list the few differences. `Start` returns an error for an invalid value.
 
-`OTEL_SERVICE_NAME` wins over `service.name` in `OTEL_RESOURCE_ATTRIBUTES`, and `ServiceName` or `ResourceAttributes` in code win over both.
-
-The exporter fields behave like the OTel Go OTLP/HTTP exporter options, so a value that works for the trace exporter works here. The environment is read first, then the fields override it:
-
-- `Endpoint`, like `WithEndpoint`, is a host and port with no scheme or path: `ingest.example.com:443`. It replaces only the host. The scheme and path still come from the environment, defaulting to HTTPS and `/v1development/profiles`.
-- `EndpointURL`, like `WithEndpointURL`, is a full URL used as is: `https://ingest.example.com/v1development/profiles`.
-- `Insecure: true`, like `WithInsecure`, sends over HTTP.
-- `Headers`, like `WithHeaders`, replaces the headers from the environment rather than adding to them.
-- `Timeout`, `Compression`, and `TLSClientConfig` are like `WithTimeout`, `WithCompression`, and `WithTLSClientConfig`. `TLSClientConfig` with an `http://` endpoint makes `Start` fail.
-- `HTTPClient`, like `WithHTTPClient`, sends the exports with its own TLS settings and timeout. `TLSClientConfig` still fails with an `http://` endpoint, as in the exporters.
-- `Headers` can replace `User-Agent` but not `Content-Type` or `Content-Encoding`.
-
-Where the profiler differs from the OTel exporters:
-
-- `Start` fails on an invalid value in use (a bad URL, port, header entry, timeout, or compression) and when both `Endpoint` and `EndpointURL` are set. The exporters log the value and fall back to a default. Blank header entries, such as a trailing comma leaves, are skipped.
-- The certificate variables (`OTEL_EXPORTER_OTLP_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, and `OTEL_EXPORTER_OTLP_CLIENT_KEY`) are not read. For a custom CA or a client certificate, set `TLSClientConfig` or `HTTPClient`.
-- `Timeout` (or `OTEL_EXPORTER_OTLP_TIMEOUT`, or 10s) bounds every export, with a custom `HTTPClient` too. `WithHTTPClient` ignores the timeout options, but the exporters run inside the trace SDK's batch processor, which bounds each export. Nothing does that for the profiler, so without this a hung collector would stop profiling and block `Stop(context.Background())`.
-- `OTEL_EXPORTER_OTLP_TIMEOUT` must be a positive number of milliseconds. The exporters also take 0 for no timeout.
-- `OTEL_EXPORTER_OTLP_COMPRESSION` must be lowercase `gzip` or `none`.
-- Exports are not retried. An interval that fails to export, including on a 429 or 503 with `Retry-After`, is dropped, and the next interval carries on.
-- Partial success responses are not read.
-- `OTEL_EXPORTER_OTLP_PROTOCOL` is ignored: profiles always go as OTLP/HTTP protobuf. When the other exporters use gRPC on port 4317, set `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` to the collector's OTLP/HTTP URL.
-
-Profiles compress well, so set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` (or `Compression: "gzip"`) unless something in between already compresses requests.
+- Set `Compression: "gzip"` (or `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`). Profiles compress well and the default is no compression.
+- The profiler always sends OTLP/HTTP. When the service's other exporters use gRPC on port 4317, set `OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT` to the collector's OTLP/HTTP URL.
 
 Span links:
 
 - `profiler.TracerProvider` labels the goroutine with `trace_id` and `span_id` while a sampled span is active. Goroutines started inside the span inherit the labels. The profiler turns them into the sample's `TraceId` and `SpanId`.
-- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), and end spans in reverse order of starting them. `End` resets the goroutine's labels to those of the context passed to `Start`, so start spans from the context that carries your `pprof.Do` labels, or those labels are dropped. A span ended on another goroutine, or ended before its child, leaves the finished span's labels on the goroutine, so its later CPU samples link to a span that is over.
-- A goroutine started inside a span keeps that span's labels for its whole life. Long-lived goroutines, such as the connection loops of a pooled `http.Transport`, keep linking their CPU samples to the span that started them.
+- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), in reverse order of starting spans, and start spans from the context that carries your `pprof.Do` labels. `End` resets the goroutine's labels to those of the context passed to `Start`, so otherwise later CPU samples link to a finished span or lose their `pprof.Do` labels.
+- A goroutine started inside a span keeps that span's labels for its whole life, so long-lived goroutines (such as a pooled `http.Transport`'s connection loops) keep linking to the span that started them.
 - Heap samples are never linked: Go records no labels on allocations.
 
 Notes:
 
-- Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process, or set `DisableCPU: true` to send heap profiles only and leave the CPU profile free. If something else does hold the CPU profile when an interval starts, that interval has no CPU profile and the next one retries.
-- Every process gets a random `service.instance.id` unless `ResourceAttributes` or `OTEL_RESOURCE_ATTRIBUTES` sets one, so replicas stay apart. Set the same value on the tracer provider's resource (for example the pod name) when profiles and traces should share it.
-- A panic while converting or exporting an interval is recovered and reported, with its stack trace, to the OpenTelemetry error handler. That interval is lost and profiling continues. Collecting and parsing the runtime's profiles is not covered, since recovering between stopping and restarting the CPU profile could leave it running untracked.
-- `Stop(ctx)` returns when `ctx` ends, cancelling exports still in flight. The CPU profile is released as soon as the cancelled export returns. With a custom `HTTPClient`, make sure its transport honors the request context. `Stop` also closes the idle connections of the profiler's own client.
+- Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process, or set `DisableCPU: true` to send heap profiles only.
+- Each process gets a random `service.instance.id` unless the resource sets one. Set the same value on the tracer provider's resource (for example the pod name) when profiles and traces should share it.
+- `Stop(ctx)` returns when `ctx` ends, cancelling exports in flight. Give it the same shutdown deadline as the tracer provider.
 - Export errors go to the OpenTelemetry error handler (`otel.SetErrorHandler`), which logs them by default.
 
 Validate with the service's time window and name:
