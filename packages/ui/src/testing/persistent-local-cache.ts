@@ -1,4 +1,6 @@
+/// <reference types="node" />
 import "fake-indexeddb/auto";
+import { locks } from "node:worker_threads";
 import { openHarnessDb } from "@opfs-lsm/kv/testing";
 import type { QueryKey } from "@tanstack/react-query";
 import {
@@ -6,12 +8,9 @@ import {
   scopePersistentLocalCache,
 } from "../lib/persistent-local-cache";
 
-// Under jsdom, fake-indexeddb returns Node's ArrayBuffer, not the page's, and
-// kv checks the WAL rows it reads back with `instanceof`. A browser has one.
-Object.defineProperty(ArrayBuffer, Symbol.hasInstance, {
-  configurable: true,
-  value: (value: unknown) => Object.prototype.toString.call(value) === "[object ArrayBuffer]",
-});
+// kv takes a Web Lock to open a database. jsdom's navigator has none, and
+// Node's lock manager is the same API.
+Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
 
 const TEST_PAGE = { build: "test", userId: "test-user", organizationId: "test-organization" };
 
