@@ -21,7 +21,9 @@ export function FeatureCard({
   badge?: string;
 }) {
   return (
-    <section className="flex flex-col rounded-xl border bg-card/40 transition-colors hover:border-(--nav-accent)/30">
+    // The card spans two rows of the grid (header, links) and shares them with its neighbors, so
+    // headers in a row line up whatever the length of their descriptions
+    <section className="row-span-2 grid grid-rows-subgrid gap-0 rounded-xl border bg-card/40 transition-colors hover:border-(--nav-accent)/30">
       <div className="flex items-start gap-3 p-4 pb-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--nav-accent)/12 text-(--nav-accent) [&_svg]:size-4">
           {icon}
@@ -38,7 +40,7 @@ export function FeatureCard({
           <span className="text-xs leading-relaxed text-muted-foreground">{description}</span>
         </span>
       </div>
-      <ul className="mt-auto flex flex-col border-t px-2 py-2">
+      <ul className="flex flex-col border-t px-2 py-2">
         {links.map((link) => (
           <li key={link.href}>
             <Link
