@@ -1,12 +1,8 @@
 import { staleProps } from "@everr/ui/lib/stale";
 import { useRetained } from "@everr/ui/hooks/use-retained";
-import { Spinner } from "@everr/ui/components/spinner";
 import { Dialog, DialogContent, DialogTitle } from "@everr/ui/components/dialog";
 import { RetryError } from "@everr/ui/components/retry-error";
-import {
-  virtuosoInitialItemCount,
-  virtuosoScrollAreaComponents,
-} from "@everr/ui/components/scroll-area";
+import { virtuosoInitialItemCount } from "@everr/ui/components/scroll-area";
 import { Drawer, DrawerContent, DrawerTitle } from "@everr/ui/components/drawer";
 import { Sheet, SheetContent, SheetTitle } from "@everr/ui/components/sheet";
 import { raggedWidth, Skeleton } from "@everr/ui/components/skeleton";
@@ -26,9 +22,9 @@ import {
 } from "../data/options";
 import type { LogsRepositoryLike } from "../data/repository";
 import type { AttributeFilter, LogExplorerRow, LogLevel } from "../schemas";
-import { NoResults, showingAll } from "../../filters/ui/no-results";
+import { NoResults } from "../../filters/ui/no-results";
 import { RefreshError } from "../../filters/ui/refresh-error";
-import { useLoadMoreSentinel } from "../../shell/use-load-more-sentinel";
+import { pagedListComponents, type PagedListContext } from "../../shell/paged-list-footer";
 import { countLogPageFilters, LogFiltersBar } from "./log-filters";
 import { LogHistogram } from "./log-histogram";
 import { LogInspectorPanel } from "./log-inspector";
@@ -99,12 +95,6 @@ function LogStream({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, []);
 
-  const loadMoreSentinel = useLoadMoreSentinel(
-    hasNextPage && !isFetchingNextPage && !isError,
-    logs.length,
-    onLoadMore,
-  );
-
   const itemContent = useCallback(
     (index: number, log: LogExplorerRow) => {
       const rowKey = `${log.id}:${index}`;
@@ -122,61 +112,26 @@ function LogStream({
   );
 
   return (
-    <Virtuoso
+    <Virtuoso<LogExplorerRow, PagedListContext>
       data={logs}
       initialItemCount={virtuosoInitialItemCount(logs.length)}
       className="min-h-0 flex-1 bg-background"
       increaseViewportBy={isSelecting ? VIRTUOSO_OVERSCAN_SELECTING : VIRTUOSO_OVERSCAN_IDLE}
       computeItemKey={computeRowKey}
       itemContent={itemContent}
-      components={streamComponents}
+      components={pagedListComponents}
       context={{
+        noun: "event",
         count: logs.length,
         totalCount,
-        hasNextPage,
-        isFetchingNextPage,
-        sentinelRef: loadMoreSentinel,
+        hasMore: hasNextPage,
+        isLoadingMore: isFetchingNextPage,
+        isError,
+        onLoadMore,
       }}
     />
   );
 }
-
-type StreamFooterContext = {
-  count: number;
-  totalCount?: number;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  sentinelRef: (element: HTMLElement | null) => void;
-};
-
-function StreamFooter({
-  context: { count, totalCount, hasNextPage, isFetchingNextPage, sentinelRef },
-}: {
-  context: StreamFooterContext;
-}) {
-  return (
-    <div
-      ref={sentinelRef}
-      className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs"
-    >
-      {isFetchingNextPage ? (
-        <span className="flex items-center gap-2">
-          <Spinner className="size-3" />
-          Loading more events
-        </span>
-      ) : hasNextPage ? (
-        <span>
-          Showing {count.toLocaleString()}
-          {totalCount !== undefined ? ` of ${totalCount.toLocaleString()}` : ""} events
-        </span>
-      ) : (
-        <span>{showingAll(count, "event")}</span>
-      )}
-    </div>
-  );
-}
-
-const streamComponents = { ...virtuosoScrollAreaComponents, Footer: StreamFooter };
 
 /** About a tall screen of rows. No more: every bar repaints its shimmer each frame. */
 const SKELETON_ROW_COUNT = 60;
