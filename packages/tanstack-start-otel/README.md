@@ -67,4 +67,12 @@ Disable the HTTP auto-instrumentation's incoming-request span
 
 Defining a start instance replaces Start's default CSRF middleware. Once you set
 `requestMiddleware`, include `createCsrfMiddleware()` in the array or server functions are left
-unprotected.
+unprotected. Filter it to server functions, as Start's default does: unfiltered, it checks every
+request, and a page opened from a bookmark or the address bar (`Sec-Fetch-Site: none`) gets a 403.
+
+```ts
+requestMiddleware: [
+  createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" }),
+  createRequestTelemetryMiddleware({ router: (): RouterLike => getRouter() }),
+],
+```

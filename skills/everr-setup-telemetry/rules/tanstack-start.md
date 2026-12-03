@@ -24,6 +24,8 @@ export function registerRouter(router: RouterLike): void {
 }
 ```
 
+Validate the initial page view, not only later navigations: the newest `everr.browser.page_view` with `everr.navigation.type = 'initial'` must carry `everr.route.pattern`.
+
 ## Server Half
 
 Follow `nodejs.md` for the NodeSDK setup module, including the hot-reload guard: `vite dev` runs the server in-process and re-evaluates on reload.
@@ -37,12 +39,15 @@ import {
   createServerFnTelemetryMiddleware,
   type RouterLike,
 } from "@everr/tanstack-start-otel";
-import { createStart } from "@tanstack/react-start";
+import { createCsrfMiddleware, createStart } from "@tanstack/react-start";
 import { getRouter } from "@/router";
 import { isExpectedServerFunctionError } from "@/telemetry/expected-errors";
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [createRequestTelemetryMiddleware({ router: (): RouterLike => getRouter() })],
+  requestMiddleware: [
+    createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" }),
+    createRequestTelemetryMiddleware({ router: (): RouterLike => getRouter() }),
+  ],
   functionMiddleware: [
     createServerFnTelemetryMiddleware({
       isExpectedError: isExpectedServerFunctionError,
@@ -56,7 +61,7 @@ export const startInstance = createStart(() => ({
 Four things bite here:
 
 - **Pass the app's own router factory, never a fresh `createRouter`.** The server caches the processed route tree globally by tree identity, ignoring the options that decide how it is processed (`routeMasks`, `caseSensitive`), so the first router built wins for the process. A second, differently configured one makes every later render throw `Cannot read properties of null (reading 'get')`, in production only. Annotate the callback as `RouterLike` when `routeTree.gen` binds `Register` to `getRouter`, or the two infer through each other.
-- **Defining a start instance replaces Start's default CSRF middleware.** Once `requestMiddleware` is set, include `createCsrfMiddleware()` in the array or server functions are left unprotected.
+- **Defining a start instance replaces Start's default CSRF middleware.** Once `requestMiddleware` is set, include `createCsrfMiddleware()` in the array or server functions are left unprotected. Always pass `filter: (ctx) => ctx.handlerType === "serverFn"`, as Start's default does: unfiltered, it checks every request, and direct page loads (`Sec-Fetch-Site: none`) get a 403. If the app already defines `src/start.ts` without CSRF middleware, check before adding it that no server function is called from another origin (an embedded webview, another domain): those calls would start failing.
 - **Disable the HTTP auto-instrumentation's incoming-request span** (`disableIncomingRequestInstrumentation: true`) so each request gets one SERVER span, not two.
 - **Pass `isExpectedError`.** Start signals control flow with throwables, so `redirect()` and `notFound()` surface as thrown values inside server functions. Without this every redirect is captured as an error. Write the predicate yourself, since only the app knows which of its own failures are routine:
 
