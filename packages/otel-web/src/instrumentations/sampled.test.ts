@@ -15,7 +15,6 @@ function fakeCtx(sessionId: string): InstrumentationContext {
       throw new Error("emit unused by these tests");
     },
     tracer: undefined as never,
-    route: () => null,
     page: undefined as never,
     onNavigation: () => () => {},
     onHide: () => () => {},
