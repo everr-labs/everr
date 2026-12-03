@@ -1,9 +1,10 @@
 // The persistent local cache: the last result a query fetched, kept in this
-// browser so the next visit shows it while the real request runs. Results are
-// documents of one @opfs-lsm/docstore collection, shared by every tab. A query
-// opts in with `persister: persistLocally`, or `persistLocallyAs(key)` when its
-// own key changes on every visit. This module decides whose cache it is, when
-// a stored result is refreshed, and when the cache is emptied.
+// browser so the next visit shows it while the real request runs. Results live
+// in one @opfs-lsm/kv database shared by every tab, under keys that start with
+// the build, the user and the organization. A query opts in with
+// `persister: persistLocally`, or `persistLocallyAs(key)` when its own key
+// changes on every visit. This module decides whose cache it is, when a stored
+// result is refreshed, and when the cache is emptied.
 
 import type { Db } from "@opfs-lsm/kv";
 import {
@@ -45,43 +46,31 @@ export type JsonSafe<T, D extends number = 8> = [D] extends [never]
         : JsonSafe<T[K], Depth[D]>;
     };
 
-type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly Json[]
-  | { readonly [key: string]: Json | undefined };
+type StoredResult = { storedAt: number; data: unknown };
 
-type StoredResult = { id: string; build: string; storedAt: number; data: Json };
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
-async function openResults(db: Db) {
-  const { collection, defineSchema, openDocStore } = await import("@opfs-lsm/docstore");
-  const schema = defineSchema({
-    version: 1,
-    collections: {
-      results: collection<StoredResult>().index("byBuild", "build").index("byStoredAt", "storedAt"),
-    },
-  });
-  const results = (await openDocStore(db, schema)).collection("results");
-  db.onStorageFull(async () => {
-    if ((await results.queryIds({ limit: 1 })).ids.length > 0) await results.clear();
-  });
-  return results;
+async function clearAll(db: Db): Promise<void> {
+  await db.batch((tx) => tx.deleteRange({}));
 }
-
-type Results = Awaited<ReturnType<typeof openResults>>;
 
 const openBrowserDb = async (): Promise<Db> =>
   (await import("@opfs-lsm/kv")).openDb({ name: DB_NAME });
 let openDb: () => Promise<Db> = openBrowserDb;
-let opened: Promise<Results> | undefined;
+let opened: Promise<Db> | undefined;
 // Opened on first use: importing the module must not load the store.
-const store = () => (opened ??= openDb().then(openResults));
+const store = () =>
+  (opened ??= openDb().then((db) => {
+    db.onStorageFull(async () => {
+      if ((await db.count({ limit: 1 })) > 0) await clearAll(db);
+    });
+    return db;
+  }));
 
 // Every storage call goes through here. A store that fails to open or to
 // answer reads as nothing stored and drops the write.
-async function safely<T>(operation: (results: Results) => Promise<T>, fallback: T): Promise<T> {
+async function safely<T>(operation: (db: Db) => Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -97,32 +86,46 @@ async function safely<T>(operation: (results: Results) => Promise<T>, fallback: 
   }
 }
 
-// A persist key can hold a panel's whole SQL, over the store's id limit.
+// A persist key can hold a panel's whole SQL, over kv's key limit.
 async function digest(text: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(text));
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-type Scope = {
-  read: (slot: string) => Promise<StoredResult | undefined>;
-  // Stores what one request returned.
-  keep: (slot: string, data: unknown) => Promise<void>;
-  forget: (slot: string) => Promise<void>;
-  end: () => void;
-};
+// The build comes first, so every other build's results are two key ranges.
+const buildPrefix = (build: string) => `${build}\0`;
+
+type Scope = { prefix: string; generation: number };
 
 // Undefined turns the cache off. It is never set on the server, where module
 // state is shared by every request.
 let active: Scope | undefined;
-// One per scope, so scoping the page again on each navigation reuses it.
-const scopes = new Map<string, Scope>();
+// A request stores its result only while its scope's generation is current.
+let generation = 0;
 let swept = false;
 
-const writing = new Set<Promise<unknown>>();
+const keyOf = async (scope: Scope, slot: string) =>
+  encoder.encode(scope.prefix + (await digest(slot)));
 
-async function clearStore() {
-  await safely(() => Promise.allSettled(writing), []);
-  await safely((results) => results.clear(), undefined);
+async function read(scope: Scope, slot: string): Promise<StoredResult | undefined> {
+  const key = await keyOf(scope, slot);
+  const bytes = await safely((db) => db.get(key), undefined);
+  if (!bytes) return undefined;
+  const stored: StoredResult = JSON.parse(decoder.decode(bytes));
+  return Date.now() - stored.storedAt <= MAX_AGE_MS ? stored : undefined;
+}
+
+// Stores what one request returned, unless the cache was cleared since it started.
+async function keep(scope: Scope, slot: string, data: unknown): Promise<void> {
+  const key = await keyOf(scope, slot);
+  if (scope.generation !== generation) return;
+  const stored: StoredResult = { storedAt: Date.now(), data };
+  await safely((db) => db.put(key, encoder.encode(JSON.stringify(stored))), 0);
+}
+
+async function forget(scope: Scope, slot: string): Promise<void> {
+  const key = await keyOf(scope, slot);
+  await safely((db) => db.delete(key), 0);
 }
 
 let broadcast: BroadcastChannel | undefined;
@@ -133,7 +136,7 @@ function channel(): BroadcastChannel | undefined {
     broadcast = new BroadcastChannel(CHANNEL_NAME);
     broadcast.onmessage = () => {
       endScopes();
-      void clearStore();
+      void safely(clearAll, undefined);
     };
   }
   return broadcast;
@@ -143,57 +146,29 @@ function channel(): BroadcastChannel | undefined {
 // result: after a sign-out, nothing that the session fetched is kept.
 function endScopes() {
   active = undefined;
-  for (const scope of scopes.values()) scope.end();
-  scopes.clear();
-}
-
-function createScope(page: { build: string; userId: string; organizationId: string }): Scope {
-  let ended = false;
-  const prefix = `${page.userId}:${page.organizationId}:`;
-  const idOf = async (slot: string) => prefix + (await digest(slot));
-  return {
-    read: async (slot) => {
-      const id = await idOf(slot);
-      const stored = await safely((results) => results.get(id), undefined);
-      const fresh = stored?.build === page.build && Date.now() - stored.storedAt <= MAX_AGE_MS;
-      return fresh ? stored : undefined;
-    },
-    // Until the cache is cleared: after a sign-out, nothing is written.
-    keep: async (slot, data) => {
-      const id = await idOf(slot);
-      if (ended) return;
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- `JsonSafe` on the persisters' result types makes it JSON
-      const doc: StoredResult = { id, build: page.build, storedAt: Date.now(), data: data as Json };
-      const put = store().then((results) => results.put(doc));
-      writing.add(put);
-      void put.finally(() => writing.delete(put)).catch(() => {});
-      await safely(() => put, undefined);
-    },
-    forget: async (slot) => {
-      const id = await idOf(slot);
-      await safely((results) => results.delete(id), false);
-    },
-    end: () => {
-      ended = true;
-    },
-  };
+  generation++;
 }
 
 /**
  * Removes what any user or organization stored over a week ago, or with a
- * build other than `build`, through the store's indexes. Keeps a deleted
- * user's or a left organization's data from staying forever. Runs once per
- * page load, when the page is first scoped.
+ * build other than `build`. Keeps a deleted user's or a left organization's
+ * data from staying forever. Runs once per page load, when the page is first
+ * scoped.
  */
 export async function sweepPersistentLocalCache(build: string): Promise<void> {
-  await safely(async (results) => {
-    const [older, newer, expired] = await Promise.all([
-      results.queryIds({ index: "byBuild", lt: build }),
-      results.queryIds({ index: "byBuild", gt: build }),
-      results.queryIds({ index: "byStoredAt", lt: Date.now() - MAX_AGE_MS }),
-    ]);
-    const ids = [...new Set([...older.ids, ...newer.ids, ...expired.ids])];
-    if (ids.length > 0) await results.deleteMany(ids);
+  await safely(async (db) => {
+    const start = encoder.encode(buildPrefix(build));
+    const end = encoder.encode(`${build}\u0001`);
+    const expired: Uint8Array[] = [];
+    for await (const { key, value } of db.range({ start, endExclusive: end })) {
+      const stored: StoredResult = JSON.parse(decoder.decode(value));
+      if (Date.now() - stored.storedAt > MAX_AGE_MS) expired.push(key);
+    }
+    await db.batch((tx) => {
+      tx.deleteRange({ endExclusive: start });
+      tx.deleteRange({ start: end });
+      for (const key of expired) tx.delete(key);
+    });
   }, undefined);
 }
 
@@ -212,13 +187,10 @@ export function scopePersistentLocalCache(
     active = undefined;
     return;
   }
-  const key = `${page.userId}:${page.organizationId}:${page.build}`;
-  let scope = scopes.get(key);
-  if (!scope) {
-    scope = createScope(page);
-    scopes.set(key, scope);
-  }
-  active = scope;
+  active = {
+    prefix: `${buildPrefix(page.build)}${page.userId}\0${page.organizationId}\0`,
+    generation,
+  };
   if (!swept) {
     swept = true;
     void sweepPersistentLocalCache(page.build);
@@ -235,7 +207,7 @@ export async function clearPersistentLocalCache(): Promise<void> {
   endScopes();
   if (typeof window === "undefined") return;
   channel()?.postMessage("cleared");
-  await clearStore();
+  await safely(clearAll, undefined);
 }
 
 // TanStack hands a persister the context it built for this `queryFn`,
@@ -271,7 +243,7 @@ async function persistUnder<T, TQueryKey extends QueryKey>(
     () => undefined,
     () => new Promise<undefined>(() => {}),
   );
-  const stored = await Promise.race([scope.read(slot), answered]);
+  const stored = await Promise.race([read(scope, slot), answered]);
   if (!stored) return request;
   request.catch(() => {});
   started.set(query, request);
@@ -298,11 +270,11 @@ async function fetchAndKeep<T, TQueryKey extends QueryKey>(
     data = await run(context);
   } catch (error) {
     const failed = !context.signal.aborted;
-    if (failed) void scope.forget(slot);
+    if (failed) void forget(scope, slot);
     throw error;
   }
   // A request that started later and already answered has the newer result.
-  if (query.state.dataUpdatedAt <= startedAt) void scope.keep(slot, data);
+  if (query.state.dataUpdatedAt <= startedAt) void keep(scope, slot, data);
   return data;
 }
 
@@ -374,11 +346,17 @@ export const persistentLocalCacheForTests = {
   useDb(open: () => Promise<Db>) {
     openDb = open;
     opened = undefined;
-    writing.clear();
   },
-  read: async (key: QueryKey): Promise<unknown> => (await active?.read(hashKey(key)))?.data,
-  write: async (key: QueryKey, data: unknown): Promise<void> => active?.keep(hashKey(key), data),
+  read: async (key: QueryKey): Promise<unknown> =>
+    active && (await read(active, hashKey(key)))?.data,
+  write: async (key: QueryKey, data: unknown): Promise<void> => {
+    if (active) await keep(active, hashKey(key), data);
+  },
   isScoped: (): boolean => active !== undefined,
   storedIds: (): Promise<string[]> =>
-    safely(async (results) => (await results.queryIds({})).ids, []),
+    safely(async (db) => {
+      const ids: string[] = [];
+      for await (const { key } of db.range()) ids.push(decoder.decode(key));
+      return ids;
+    }, []),
 };

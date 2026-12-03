@@ -1207,9 +1207,6 @@ importers:
       '@fontsource-variable/instrument-sans':
         specifier: ^5.2.8
         version: 5.2.8
-      '@opfs-lsm/docstore':
-        specifier: 0.4.0
-        version: 0.4.0
       '@opfs-lsm/kv':
         specifier: 0.4.0
         version: 0.4.0
@@ -4031,9 +4028,6 @@ packages:
     engines: {node: ^18.19.0 || >=20.6.0}
     peerDependencies:
       '@opentelemetry/api': ^1.1.0
-
-  '@opfs-lsm/docstore@0.4.0':
-    resolution: {integrity: sha512-BnQuEUogIvs3CDg/dGiya5Oz9miSvYmMg0x5iqgNVkCAD1PCzkKuOtSGCC7/yb2gaUdIdKxGbtP0HlDi3rb61g==}
 
   '@opfs-lsm/kv@0.4.0':
     resolution: {integrity: sha512-5eIwOmqF+cMq2CrT7Q0nJ0wsi68GLnh0MadF5wBkKaTn7L4IvtIZLI4FqvpiWslJGUEIXfW3uCcbY5gxtdnBxQ==}
@@ -14507,10 +14501,6 @@ snapshots:
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.7.1(@opentelemetry/api@1.9.1)
-
-  '@opfs-lsm/docstore@0.4.0':
-    dependencies:
-      '@opfs-lsm/kv': 0.4.0
 
   '@opfs-lsm/kv@0.4.0': {}
 
