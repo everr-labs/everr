@@ -5,9 +5,20 @@ signals: [traces, logs, metrics, errors, profiles]
 icon: SiTanstack
 ---
 
-The OpenTelemetry Node SDK instruments a [TanStack Start](https://tanstack.com/start) server's HTTP and database calls, but it sees each request as a raw path and can't tell server functions apart. The `@everr/tanstack-start-otel` package fills that gap through Start's middleware: request spans are named after their route, such as `GET /blog/$slug`, each server function call gets its own span, and failures are reported as errors.
+This guide shows you how to send traces, logs, metrics, and errors from your [TanStack Start](https://tanstack.com/start) app to Everr, from both the server and the browser. You'll use the OpenTelemetry Node SDK on the server, `@everr/tanstack-start-otel` for Start's requests and server functions, and `@everr/otel-web` in the browser.
 
-In the browser, `@everr/otel-web` picks up the same route templates, so a page, the requests it makes, and the server spans that answer them all land in one trace.
+Once it's set up, you get:
+
+- A span for every request, named after its route, such as `GET /blog/$slug`
+- A span for every server function call, such as `serverFn getPost`
+- Errors from server functions, failed requests, and crashes, grouped by where they happened
+- One trace from a click in the browser all the way to your database
+
+## Prerequisites
+
+- A TanStack Start app running on Node.js
+- The Everr CLI, with the local collector running (`everr local start`)
+- A public key for browser telemetry, if you plan to send it to Everr Cloud (see [Browser telemetry](/docs/integrations/browser-telemetry#mint-a-public-key))
 
 ## Let your agent wire it up
 
@@ -15,19 +26,19 @@ In the browser, `@everr/otel-web` picks up the same route templates, so a page, 
 /everr-setup-telemetry Instrument this TanStack Start app, server and browser, and send traces, logs, metrics, and errors to Everr
 ```
 
-The Agent sets up both halves and checks in your local collector that browser and server spans share a trace.
+The Agent sets up both the server and the browser, then checks in your local collector that their spans share a trace.
 
-## Alternative: wire it up by hand
+## Wire it up by hand
 
-### 1. Start the Node SDK
-
-Install the SDK, the auto-instrumentations, and the Everr packages:
+### Step 1. Install the packages
 
 ```bash
-npm install @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/auto-instrumentations-node @everr/otel-errors @everr/tanstack-start-otel
+npm install @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/auto-instrumentations-node @everr/otel-errors @everr/tanstack-start-otel @everr/otel-web
 ```
 
-Start the SDK in its own module. It reads the endpoint from the `OTEL_EXPORTER_OTLP_*` variables (see [Configure the endpoint](#configure-the-endpoint)), and `ErrorsInstrumentation` reports uncaught exceptions and unhandled rejections.
+### Step 2. Start the Node SDK
+
+Create `src/telemetry/node.ts`:
 
 ```ts title="src/telemetry/node.ts"
 import { ErrorsInstrumentation } from "@everr/otel-errors";
@@ -44,7 +55,7 @@ if (!state.__acmeTelemetry) {
       new ErrorsInstrumentation(),
       getNodeAutoInstrumentations({
         "@opentelemetry/instrumentation-fs": { enabled: false },
-        // The Start middleware creates the request span, so turn this one off.
+        // The Start middleware creates the request span instead.
         "@opentelemetry/instrumentation-http": { disableIncomingRequestInstrumentation: true },
       }),
     ],
@@ -55,7 +66,9 @@ if (!state.__acmeTelemetry) {
 }
 ```
 
-Import it first in your server entry, so it loads before anything it instruments. If your app has no `src/server.ts` yet, create one:
+Replace `acme-server` with a name that identifies your server.
+
+Then import it at the top of your server entry, so it loads before the code it instruments. If your app doesn't have a `src/server.ts` yet, create one:
 
 ```ts title="src/server.ts"
 import "./telemetry/node";
@@ -68,9 +81,9 @@ export default createServerEntry({
 });
 ```
 
-### 2. Register the middlewares
+### Step 3. Add the Start middlewares
 
-Add both middlewares to the start instance:
+Register the request and server function middlewares on your start instance:
 
 ```ts title="src/start.ts"
 import {
@@ -91,12 +104,13 @@ export const startInstance = createStart(() => ({
 }));
 ```
 
-Two things to watch for:
+<Callout type="warn">
+  Keep `createCsrfMiddleware()` in the list: setting `requestMiddleware` replaces Start's default
+  CSRF protection. Pass your app's own `getRouter` too, rather than creating a new router, because
+  the server shares one route tree across the whole process.
+</Callout>
 
-- **Keep `createCsrfMiddleware()`.** Setting `requestMiddleware` replaces Start's default middleware, and without it your server functions lose their CSRF protection.
-- **Pass your app's own `getRouter`, not a new router.** The server caches the route tree for the whole process, and a second router configured differently breaks rendering in production.
-
-Start throws `redirect()` and `notFound()` out of server functions. `isExpectedError` keeps them, and any routine failures of your own, from being reported as errors:
+`isExpectedError` tells the middleware which thrown values are normal control flow, like `redirect()` and `notFound()`, so they don't show up as errors. Add any routine failures of your own to the list:
 
 ```ts title="src/telemetry/expected-errors.ts"
 import { isNotFound, isRedirect } from "@tanstack/react-router";
@@ -112,15 +126,9 @@ export function isExpectedError(error: unknown): boolean {
 }
 ```
 
-### 3. Add the browser SDK
+### Step 4. Add the browser SDK
 
-Mint a public key as described in [Browser telemetry](/docs/integrations/browser-telemetry), and install the SDK:
-
-```bash
-npm install @everr/otel-web
-```
-
-Construct it in its own module and import that at the top of your root route. Use a different service name from the server's, so you can tell the two apart in queries.
+Create `src/telemetry/client.ts`:
 
 ```ts title="src/telemetry/client.ts"
 import { errors, interactions, network, pageviews, performance, WebSDK } from "@everr/otel-web";
@@ -132,13 +140,19 @@ new WebSDK({
 });
 ```
 
+Give the browser its own service name, so you can query it separately from the server.
+
+Import it at the top of your root route:
+
 ```tsx title="src/routes/__root.tsx"
 import "../telemetry/client";
 ```
 
-`network()` adds a `traceparent` header to same-origin requests, and reads the `x-everr-route` header the server sends back, so `fetch("/api/orders/42")` is recorded as `GET /api/orders/$id`, the same name as its server span.
+`network()` connects each `fetch` to the server span that answers it, and names it after the server's route, so `fetch("/api/orders/42")` appears as `GET /api/orders/$id`.
 
-To give page views and browser errors the page's route as well, register the router when you create it:
+### Step 5. Name pages after their routes
+
+Register your router with the browser SDK, so page views and browser errors carry the route (`/blog/$slug`) instead of the full path:
 
 ```ts title="src/router.tsx"
 import { setRouteResolver } from "@everr/otel-web";
@@ -153,15 +167,49 @@ export function getRouter() {
 }
 ```
 
-## Profiles
+### Step 6. Configure the endpoint
 
-To see which code ran during a request, add `@everr/otel-profiler`. It needs Node.js 24 or later.
+For local development, set the `otlp:` URL from `everr local status`. The browser SDK sends to the local collector on its own, with no key.
+
+```ini title=".env"
+OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
+```
+
+For production, use an API key with the **Send telemetry** capability for the server (see [Production telemetry](/docs/integrations/production-telemetry)), and your public key for the browser:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+VITE_EVERR_PUBLIC_INGEST_KEY=<your-public-key>
+```
+
+<Callout type="warn">
+  Only the public key belongs in a `VITE_` variable. Vite includes those in the browser bundle, so
+  keep the API key in your server's environment.
+</Callout>
+
+## Validate
+
+1. Start your app and open a page that calls a server function.
+2. Look for traces that contain spans from both the browser and the server:
+
+```sh
+everr local query "SELECT TraceId, groupUniqArray(SpanName) AS spans FROM traces WHERE ServiceName IN ('acme-web', 'acme-server') AND Timestamp >= now() - INTERVAL 15 MINUTE GROUP BY TraceId HAVING uniqExact(ServiceName) = 2 LIMIT 5"
+```
+
+Each row lists the browser's request span next to the server's `POST /_serverFn/<name>` and `serverFn <name>` spans.
+
+## Add profiles (optional)
+
+With `@everr/otel-profiler`, you can see which code ran during each request. It needs Node.js 24 or later.
 
 ```bash
 npm install @everr/otel-profiler @opentelemetry/exporter-trace-otlp-proto
 ```
 
-Give the SDK the profiler's context manager and span processor, then start the profiler. Setting `spanProcessors` replaces the SDK's default trace exporter, so add it back as well:
+Update `src/telemetry/node.ts` to add the profiler's context manager and span processor, then start the profiler:
 
 ```ts title="src/telemetry/node.ts"
 import {
@@ -177,38 +225,17 @@ const sdk = new NodeSDK({
   contextManager: new ProfilingContextManager(),
   spanProcessors: [
     new ProfilingSpanProcessor(),
+    // Listing span processors replaces the default trace exporter, so add it here.
     new tracing.BatchSpanProcessor(new OTLPTraceExporter()),
   ],
-  // ...instrumentations as in step 1
+  // ...instrumentations from step 2
 });
 sdk.start();
 
 const profiler = await startProfiler({ resourceAttributes: { "service.name": "acme-server" } });
 ```
 
-Call `profiler.shutdown()` alongside `sdk.shutdown()` so the last profile is sent.
-
-## Configure the endpoint
-
-For local development, use the `otlp:` URL from `everr local status`. The browser SDK sends to the local collector without a key.
-
-```ini
-OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
-```
-
-For production, the server needs an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)), and the browser needs the public key:
-
-```ini
-OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
-OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
-VITE_EVERR_PUBLIC_INGEST_KEY=<your-public-key>
-```
-
-- Never put the API key in a `VITE_` variable: Vite ships those to every visitor.
-- Set `OTEL_SDK_DISABLED=true` to turn the server SDK off, for example in tests.
-- If the browser calls an API on another origin, list it in `network({ tracePropagationTargets })`. The API must allow `traceparent` in `Access-Control-Allow-Headers` and expose `x-everr-route` in `Access-Control-Expose-Headers`.
+Call `profiler.shutdown()` together with `sdk.shutdown()` when the server stops, so the last profile is sent.
 
 ## What is sent
 
@@ -219,14 +246,28 @@ VITE_EVERR_PUBLIC_INGEST_KEY=<your-public-key>
 | Error           | `exception` log record    | Thrown errors (except `isExpectedError`), 5xx responses, uncaught exceptions and rejections |
 | Browser         | Page views, `fetch` spans | `everr.route.pattern` on page records, `url.template` on request spans                      |
 
-The Node auto-instrumentations add spans for outgoing HTTP, databases, Redis, and the other libraries they support.
+The Node auto-instrumentations also add spans for outgoing HTTP calls, databases, Redis, and the other libraries they support.
 
-## Verify
+## Troubleshooting
 
-Load a page that calls a server function, then look for traces that contain spans from both services:
+### Each request has two server spans
 
-```sh
-everr local query "SELECT TraceId, groupUniqArray(SpanName) AS spans FROM traces WHERE ServiceName IN ('acme-web', 'acme-server') AND Timestamp >= now() - INTERVAL 15 MINUTE GROUP BY TraceId HAVING uniqExact(ServiceName) = 2 LIMIT 5"
-```
+Set `disableIncomingRequestInstrumentation: true` on the HTTP instrumentation, as in step 2. The Start middleware already creates the request span.
 
-Each row should include the server's `POST /_serverFn/<name>` and `serverFn <name>` spans alongside the browser's request span.
+### Every redirect shows up as an error
+
+Pass `isExpectedError` to `createServerFnTelemetryMiddleware`, as in step 3.
+
+### Browser and server spans are in separate traces
+
+Check that `network()` is in the browser SDK's instrumentations. If your API is on another origin, list it in `network({ tracePropagationTargets })`, and have the API allow `traceparent` in `Access-Control-Allow-Headers` and expose `x-everr-route` in `Access-Control-Expose-Headers`.
+
+### Tests send telemetry
+
+Set `OTEL_SDK_DISABLED=true` in your test environment to turn the server SDK off.
+
+## Next steps
+
+- [Browser telemetry](/docs/integrations/browser-telemetry): consent, anonymization, and identifying signed-in users
+- [Build your first dashboard](/docs/quick-start/build-your-first-dashboard)
+- [Create your first alert](/docs/quick-start/create-your-first-alert)
