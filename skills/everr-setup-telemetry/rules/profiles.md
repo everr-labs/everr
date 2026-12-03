@@ -69,7 +69,7 @@ Profiles compress well, so set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` (or `Compre
 Span links:
 
 - `profiler.TracerProvider` labels the goroutine with `trace_id` and `span_id` while a sampled span is active. Goroutines started inside the span inherit the labels. The profiler turns them into the sample's `TraceId` and `SpanId`.
-- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), and end spans in reverse order of starting them. `End` restores the labels the goroutine had when the span started. A span ended on another goroutine, or ended before its child, leaves the finished span's labels on the goroutine, so its later CPU samples link to a span that is over.
+- Call `span.End()` on the goroutine that started the span (the usual `defer span.End()`), and end spans in reverse order of starting them. `End` resets the goroutine's labels to those of the context passed to `Start`, so start spans from the context that carries your `pprof.Do` labels, or those labels are dropped. A span ended on another goroutine, or ended before its child, leaves the finished span's labels on the goroutine, so its later CPU samples link to a span that is over.
 - A goroutine started inside a span keeps that span's labels for its whole life. Long-lived goroutines, such as the connection loops of a pooled `http.Transport`, keep linking their CPU samples to the span that started them.
 - Heap samples are never linked: Go records no labels on allocations.
 

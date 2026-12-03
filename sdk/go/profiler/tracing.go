@@ -12,8 +12,10 @@ import (
 // samples taken under those labels are exported with a link to the span.
 // Goroutines started inside the span inherit the labels.
 //
-// End must be called on the goroutine that started the span: it restores the
-// labels the goroutine had before the span started.
+// The span's labels are added to those of the context passed to Start, and
+// End must be called on the goroutine that started the span: it resets the
+// goroutine's labels to those of that context. Start spans from the context
+// that carries any pprof.Do labels, or they are dropped.
 //
 //	otel.SetTracerProvider(profiler.TracerProvider(sdkTracerProvider))
 func TracerProvider(tp trace.TracerProvider) trace.TracerProvider {
