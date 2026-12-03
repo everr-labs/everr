@@ -98,6 +98,7 @@ func TestEndpointResolution(t *testing.T) {
 		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
 		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
 		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
+		{name: "scoped IPv6 host and port", cfg: Config{Endpoint: "[fe80::1%eth0]:4318", Insecure: true}, want: "http://[fe80::1%25eth0]:4318/v1development/profiles"},
 		{name: "host keeps the scheme and base path from env", cfg: Config{Endpoint: "other:4318"}, envBase: "http://collector:4318/otlp", want: "http://other:4318/otlp/v1development/profiles"},
 		{name: "URL used as is", cfg: Config{EndpointURL: "https://ingest.example.com/custom"}, want: "https://ingest.example.com/custom"},
 		{name: "URL without a path", cfg: Config{EndpointURL: "https://ingest.example.com"}, want: "https://ingest.example.com/"},
@@ -135,13 +136,15 @@ func TestInvalidConfigFailsAtStart(t *testing.T) {
 		{EndpointURL: "http://collector:4318", TLSClientConfig: &tls.Config{}},
 		{Timeout: -time.Second},
 		{Compression: "zstd"},
+		{Headers: map[string]string{"bad key": "x"}},
+		{Headers: map[string]string{"Authorization": "Bearer\x00secret"}},
 	} {
 		if !startFails(cfg) {
 			t.Errorf("Start(%+v) must fail", cfg)
 		}
 	}
 
-	for _, v := range []string{"Authorization=Bearer%20k,bad key=x", "novalue", "a=%zz"} {
+	for _, v := range []string{"Authorization=Bearer%20k,bad key=x", "novalue", "a=%zz", "Authorization=Bearer%00secret"} {
 		t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", v)
 		if !startFails(Config{}) {
 			t.Errorf("Start with OTEL_EXPORTER_OTLP_HEADERS=%q must fail", v)

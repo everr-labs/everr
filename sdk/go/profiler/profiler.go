@@ -358,11 +358,18 @@ func resolve(cfg Config) (resolved, error) {
 
 	// Each source replaces the previous one, as in the OTel Go exporters, so
 	// only the one in use is parsed.
-	headers := cfg.Headers
+	headers, source := cfg.Headers, "Config.Headers"
 	if headers == nil {
-		name, v := envValue("HEADERS")
-		if headers, err = parseHeaders(name, v); err != nil {
+		var v string
+		source, v = envValue("HEADERS")
+		if headers, err = parseHeaders(source, v); err != nil {
 			return resolved{}, err
+		}
+	}
+	// net/http rejects these on every request, so they fail here instead.
+	for k, v := range headers {
+		if !isHeaderToken(k) || !isHeaderValue(v) {
+			return resolved{}, fmt.Errorf("profiler: %s has an invalid header %q", source, k)
 		}
 	}
 	headers = maps.Clone(headers)
@@ -501,9 +508,11 @@ func resolveEndpoint(cfg Config, tlsConfigured bool) (string, error) {
 	}
 
 	if cfg.Endpoint != "" {
-		u, err := url.Parse("http://" + cfg.Endpoint + "/")
-		// A scheme, path or query in Endpoint leaves a different host, and
-		// url.Parse rejects spaces and ports that are not numbers.
+		// Serializing Endpoint as a URL host escapes an IPv6 zone, such as
+		// [fe80::1%eth0]:4318, the way the request URL will. A scheme, path or
+		// query then leaves a different host, and url.Parse rejects spaces
+		// and ports that are not numbers.
+		u, err := url.Parse("http:" + (&url.URL{Host: cfg.Endpoint}).String() + "/")
 		if err != nil || u.Host != cfg.Endpoint || u.Hostname() == "" || u.Path != "/" {
 			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
 		}
@@ -595,6 +604,17 @@ func isHeaderToken(s string) bool {
 			return false
 		case unicode.IsLetter(c), unicode.IsDigit(c), strings.ContainsRune("!#$%&'*+-.^_`|~", c):
 		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isHeaderValue reports whether net/http will send v: no control
+// characters other than tab.
+func isHeaderValue(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; (c < ' ' && c != '\t') || c == 0x7f {
 			return false
 		}
 	}
