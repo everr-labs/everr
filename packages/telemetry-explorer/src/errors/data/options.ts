@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import {
   appQueryOptions,
   dataInfiniteQueryOptions,
@@ -98,6 +99,7 @@ export function errorIssueOptions(repo: ErrorsRepositoryLike, input: ErrorIssueO
         }),
       ),
     enabled: input.fingerprint.length > 0,
+    persister: persistLocally,
   });
 }
 

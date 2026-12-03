@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { dataInfiniteQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { inViewerTimeRange, viewerBucketWindow } from "@everr/ui/lib/time-range";
 import type { RunsExplorerInput, RunsFilter, RunsHistogramInput } from "../schemas";
@@ -45,6 +46,7 @@ export function runsHistogramOptions(
         now,
       );
     },
+    persister: persistLocally,
   });
 }
 
@@ -59,5 +61,6 @@ export function runsFilterOptions(repo: RunsRepositoryLike, input: Pick<RunsFilt
         { repos: [], branches: [], workflowNames: [] },
         (timeRange) => repo.filterOptions({ ...input, timeRange }),
       ),
+    persister: persistLocally,
   };
 }

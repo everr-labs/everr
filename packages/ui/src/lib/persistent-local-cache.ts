@@ -1,55 +1,91 @@
 // The persistent local cache: the last result a query fetched, kept in this
-// browser so the next visit shows it while the real request runs. It is
-// TanStack's per-query persister on IndexedDB. A query opts in with
-// `persister: persistLocally`. This module decides whose cache it is, when a
-// stored result is refreshed, and when the cache is emptied.
+// browser so the next visit shows it while the real request runs. Results are
+// documents of one @opfs-lsm/docstore collection, shared by every tab. A query
+// opts in with `persister: persistLocally`, or `persistLocallyAs(key)` when its
+// own key changes on every visit. This module decides whose cache it is, when
+// a stored result is refreshed, and when the cache is emptied.
+
+import type { Db } from "@opfs-lsm/kv";
 import {
-  experimental_createQueryPersister,
-  type PersistedQuery,
-} from "@tanstack/query-persist-client-core";
-import type {
-  FetchQueryOptions,
-  Query,
-  QueryClient,
-  QueryFunction,
-  QueryFunctionContext,
-  QueryKey,
+  type FetchQueryOptions,
+  hashKey,
+  notifyManager,
+  type Query,
+  type QueryClient,
+  type QueryFunction,
+  type QueryFunctionContext,
+  type QueryKey,
 } from "@tanstack/react-query";
-import { clear, createStore, del, delMany, entries, get, set, type UseStore } from "idb-keyval";
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-// An IndexedDB that never answers must not hold a page: past this, a read
-// counts as nothing stored and a write is dropped.
+// A store that never answers must not hold a page: past this, a read counts
+// as nothing stored and a write is dropped.
 const STORAGE_TIMEOUT_MS = 1000;
 const CHANNEL_NAME = "everr-persistent-local-cache";
+const DB_NAME = "everr-persistent-local-cache";
 
-type ScopePersister = ReturnType<typeof experimental_createQueryPersister<PersistedQuery>>;
-type Scope = {
-  persister: ScopePersister;
-  // Stores what one request of `query` returned.
-  keep: (query: Query, data: unknown) => Promise<void>;
-  end: () => void;
-};
+type Depth = [never, 0, 1, 2, 3, 4, 5, 6, 7];
 
-// Undefined turns the cache off. It is never set on the server, where module
-// state is shared by every request.
-let active: Scope | undefined;
-// One per scope, so scoping the page again on each navigation reuses it.
-const scopes = new Map<string, Scope>();
-let swept = false;
+/**
+ * What a persisted query may return: what JSON gives back as it was. A Date,
+ * Map, Set or class instance would come back as something else. Checked to
+ * eight levels deep, past which a recursive type (a document tree) passes.
+ */
+export type JsonSafe<T, D extends number = 8> = [D] extends [never]
+  ? T
+  : {
+      [K in keyof T]: T[K] extends
+        | Date
+        | Map<unknown, unknown>
+        | Set<unknown>
+        | bigint
+        | symbol
+        | ((...args: never[]) => unknown)
+        ? never
+        : JsonSafe<T[K], Depth[D]>;
+    };
 
-let idbStore: UseStore | undefined;
-// Created on first use: importing the module must not open a database.
-const store = () => (idbStore ??= createStore("everr-persistent-local-cache", "queries"));
+type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly Json[]
+  | { readonly [key: string]: Json | undefined };
 
-// Every storage call goes through here. A blocked or missing IndexedDB fails,
-// sometimes synchronously, and a stuck one never answers: each reads as
-// nothing stored and drops the write.
-async function safely<T>(operation: () => Promise<T>, fallback: T): Promise<T> {
+type StoredResult = { id: string; build: string; storedAt: number; data: Json };
+
+async function openResults(db: Db) {
+  const { collection, defineSchema, openDocStore } = await import("@opfs-lsm/docstore");
+  const schema = defineSchema({
+    version: 1,
+    collections: {
+      results: collection<StoredResult>().index("byBuild", "build").index("byStoredAt", "storedAt"),
+    },
+  });
+  const results = (await openDocStore(db, schema)).collection("results");
+  db.onStorageFull(async () => {
+    if ((await results.queryIds({ limit: 1 })).ids.length > 0) await results.clear();
+  });
+  return results;
+}
+
+type Results = Awaited<ReturnType<typeof openResults>>;
+
+const openBrowserDb = async (): Promise<Db> =>
+  (await import("@opfs-lsm/kv")).openDb({ name: DB_NAME });
+let openDb: () => Promise<Db> = openBrowserDb;
+let opened: Promise<Results> | undefined;
+// Opened on first use: importing the module must not load the store.
+const store = () => (opened ??= openDb().then(openResults));
+
+// Every storage call goes through here. A store that fails to open or to
+// answer reads as nothing stored and drops the write.
+async function safely<T>(operation: (results: Results) => Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      operation(),
+      store().then(operation),
       new Promise<T>((resolve) => {
         timer = setTimeout(() => resolve(fallback), STORAGE_TIMEOUT_MS);
       }),
@@ -61,6 +97,34 @@ async function safely<T>(operation: () => Promise<T>, fallback: T): Promise<T> {
   }
 }
 
+// A persist key can hold a panel's whole SQL, over the store's id limit.
+async function digest(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+type Scope = {
+  read: (slot: string) => Promise<StoredResult | undefined>;
+  // Stores what one request returned.
+  keep: (slot: string, data: unknown) => Promise<void>;
+  forget: (slot: string) => Promise<void>;
+  end: () => void;
+};
+
+// Undefined turns the cache off. It is never set on the server, where module
+// state is shared by every request.
+let active: Scope | undefined;
+// One per scope, so scoping the page again on each navigation reuses it.
+const scopes = new Map<string, Scope>();
+let swept = false;
+
+const writing = new Set<Promise<unknown>>();
+
+async function clearStore() {
+  await safely(() => Promise.allSettled(writing), []);
+  await safely((results) => results.clear(), undefined);
+}
+
 let broadcast: BroadcastChannel | undefined;
 // Tells the other tabs of this browser that the cache was emptied, so a
 // request still running there cannot store its result after a sign-out.
@@ -69,9 +133,7 @@ function channel(): BroadcastChannel | undefined {
     broadcast = new BroadcastChannel(CHANNEL_NAME);
     broadcast.onmessage = () => {
       endScopes();
-      // A write this tab started before the message can land after the other
-      // tab's clear. IndexedDB runs this clear after it.
-      void safely(() => clear(store()), undefined);
+      void clearStore();
     };
   }
   return broadcast;
@@ -87,44 +149,30 @@ function endScopes() {
 
 function createScope(page: { build: string; userId: string; organizationId: string }): Scope {
   let ended = false;
-  const prefix = `everr:${page.userId}:${page.organizationId}:`;
-  // Until the cache is cleared: after a sign-out, nothing is written.
-  const write = async (key: string, value: PersistedQuery) => {
-    if (!ended) await safely(() => set(key, value, store()), undefined);
-  };
-  // TanStack reads, expires and removes entries. It does not write them:
-  // its write stores the query's state as it is when the write runs, which
-  // can be a later request's result, of another organization after a switch.
-  const persister = experimental_createQueryPersister<PersistedQuery>({
-    storage: {
-      getItem: (key) => safely(() => get<PersistedQuery>(key, store()), undefined),
-      setItem: write,
-      removeItem: (key) => safely(() => del(key, store()), undefined),
-    },
-    // IndexedDB keeps the query state as it is, so a Date stays a Date.
-    serialize: (query) => query,
-    deserialize: (query) => query,
-    prefix,
-    buster: page.build,
-    maxAge: MAX_AGE_MS,
-  });
+  const prefix = `${page.userId}:${page.organizationId}:`;
+  const idOf = async (slot: string) => prefix + (await digest(slot));
   return {
-    persister,
-    // The entry TanStack's `retrieveQuery` reads.
-    keep: (query, data) =>
-      write(`${prefix}-${query.queryHash}`, {
-        buster: page.build,
-        queryHash: query.queryHash,
-        queryKey: query.queryKey,
-        state: {
-          ...query.state,
-          data,
-          dataUpdatedAt: Date.now(),
-          status: "success",
-          fetchStatus: "idle",
-          error: null,
-        },
-      }),
+    read: async (slot) => {
+      const id = await idOf(slot);
+      const stored = await safely((results) => results.get(id), undefined);
+      const fresh = stored?.build === page.build && Date.now() - stored.storedAt <= MAX_AGE_MS;
+      return fresh ? stored : undefined;
+    },
+    // Until the cache is cleared: after a sign-out, nothing is written.
+    keep: async (slot, data) => {
+      const id = await idOf(slot);
+      if (ended) return;
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- `JsonSafe` on the persisters' result types makes it JSON
+      const doc: StoredResult = { id, build: page.build, storedAt: Date.now(), data: data as Json };
+      const put = store().then((results) => results.put(doc));
+      writing.add(put);
+      void put.finally(() => writing.delete(put)).catch(() => {});
+      await safely(() => put, undefined);
+    },
+    forget: async (slot) => {
+      const id = await idOf(slot);
+      await safely((results) => results.delete(id), false);
+    },
     end: () => {
       ended = true;
     },
@@ -133,22 +181,20 @@ function createScope(page: { build: string; userId: string; organizationId: stri
 
 /**
  * Removes what any user or organization stored over a week ago, or with a
- * build other than `build`. TanStack's own clean-up only sees the scope it
- * belongs to, which would keep a deleted user's or a left organization's data
- * forever. Runs once per page load, when the page is first scoped.
+ * build other than `build`, through the store's indexes. Keeps a deleted
+ * user's or a left organization's data from staying forever. Runs once per
+ * page load, when the page is first scoped.
  */
 export async function sweepPersistentLocalCache(build: string): Promise<void> {
-  const stored = await safely(() => entries<string, PersistedQuery>(store()), []);
-  const now = Date.now();
-  const expired = stored
-    .filter(
-      ([, query]) =>
-        query?.buster !== build ||
-        !query.state?.dataUpdatedAt ||
-        now - query.state.dataUpdatedAt > MAX_AGE_MS,
-    )
-    .map(([key]) => key);
-  if (expired.length > 0) await safely(() => delMany(expired, store()), undefined);
+  await safely(async (results) => {
+    const [older, newer, expired] = await Promise.all([
+      results.queryIds({ index: "byBuild", lt: build }),
+      results.queryIds({ index: "byBuild", gt: build }),
+      results.queryIds({ index: "byStoredAt", lt: Date.now() - MAX_AGE_MS }),
+    ]);
+    const ids = [...new Set([...older.ids, ...newer.ids, ...expired.ids])];
+    if (ids.length > 0) await results.deleteMany(ids);
+  }, undefined);
 }
 
 /**
@@ -189,7 +235,7 @@ export async function clearPersistentLocalCache(): Promise<void> {
   endScopes();
   if (typeof window === "undefined") return;
   channel()?.postMessage("cleared");
-  await safely(() => clear(store()), undefined);
+  await clearStore();
 }
 
 // TanStack hands a persister the context it built for this `queryFn`,
@@ -201,57 +247,100 @@ function asPlainQueryFn<T, TQueryKey extends QueryKey, TPageParam>(
   return queryFn as (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>;
 }
 
+const started = new WeakMap<Query, Promise<unknown>>();
+
+async function persistUnder<T, TQueryKey extends QueryKey>(
+  slot: string,
+  run: (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>,
+  context: QueryFunctionContext<TQueryKey>,
+  query: Query,
+): Promise<T> {
+  const scope = active;
+  if (!scope) return run(context);
+  const pending = started.get(query);
+  if (pending) {
+    started.delete(query);
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- started by this query's own fetch
+    return pending as Promise<T>;
+  }
+  const request = fetchAndKeep(slot, run, context, query, scope);
+  if (query.state.data !== undefined) return request;
+  // Only an answer beats the stored result. A failure waits for it, so the
+  // page still shows the stored result next to the error.
+  const answered = request.then(
+    () => undefined,
+    () => new Promise<undefined>(() => {}),
+  );
+  const stored = await Promise.race([scope.read(slot), answered]);
+  if (!stored) return request;
+  request.catch(() => {});
+  started.set(query, request);
+  // After the restored result is on the query, as TanStack's own restore: the
+  // stored update time, not now.
+  notifyManager.schedule(() => {
+    query.setState({ dataUpdatedAt: stored.storedAt });
+    query.fetch().catch(() => {});
+  });
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- stored by a query with this persist key
+  return stored.data as T;
+}
+
+async function fetchAndKeep<T, TQueryKey extends QueryKey>(
+  slot: string,
+  run: (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>,
+  context: QueryFunctionContext<TQueryKey>,
+  query: Query,
+  scope: Scope,
+): Promise<T> {
+  const startedAt = Date.now();
+  let data: T;
+  try {
+    data = await run(context);
+  } catch (error) {
+    const failed = !context.signal.aborted;
+    if (failed) void scope.forget(slot);
+    throw error;
+  }
+  // A request that started later and already answered has the newer result.
+  if (query.state.dataUpdatedAt <= startedAt) void scope.keep(slot, data);
+  return data;
+}
+
 /**
  * The `persister` of a query that keeps its last result in this browser, for
  * the user and organization of the page, for 7 days and until the next
  * deploy. A query with no data starts with the stored result, then always
  * fetches the current one, whatever its `staleTime`: a stored result can be
  * days old, and a reload is when the reader expects current data. Only what
- * the `queryFn` returns is stored. Without a scope (the server, the local
- * app, no organization) it only runs the `queryFn`.
+ * the `queryFn` returns is stored, and it must be JSON. A request that fails
+ * removes the stored result. Without a scope (the
+ * server, the local app, no organization) it only runs the `queryFn`.
  *
  * A loader that decides where to go from the result (a redirect) must not
  * act on a stored result: it reads with {@link fetchCurrentQuery} instead.
  */
-export async function persistLocally<T, TQueryKey extends QueryKey, TPageParam>(
+export function persistLocally<T extends JsonSafe<T>, TQueryKey extends QueryKey, TPageParam>(
   queryFn: QueryFunction<T, TQueryKey, TPageParam>,
   context: QueryFunctionContext<TQueryKey>,
   query: Query,
 ): Promise<T> {
-  const run = asPlainQueryFn(queryFn);
-  const scope = active;
-  if (!scope) return run(context);
-  if (query.state.data === undefined) {
-    const restored = await scope.persister.retrieveQuery<T>(query.queryHash, (stored) => {
-      // Runs after the restored result is on the query. As TanStack's own
-      // restore: the stored update time, not now.
-      query.setState({
-        dataUpdatedAt: stored.state.dataUpdatedAt,
-        errorUpdatedAt: stored.state.errorUpdatedAt,
-      });
-      // A new request, not this one. A failure shows on the query; it is not
-      // an unhandled rejection.
-      query.fetch().catch(() => {});
-    });
-    if (restored !== undefined) return restored;
-  }
-  return fetchAndKeep(run, context, query, scope);
+  return persistUnder(query.queryHash, asPlainQueryFn(queryFn), context, query);
 }
 
-async function fetchAndKeep<T, TQueryKey extends QueryKey>(
-  run: (context: QueryFunctionContext<TQueryKey>) => T | Promise<T>,
-  context: QueryFunctionContext<TQueryKey>,
-  query: Query,
-  scope: Scope,
-): Promise<T> {
-  // The request asks for the organization of the page when it starts. If the
-  // page moved while the stored result was read, it is not this scope's.
-  const forScope = active === scope;
-  const startedAt = Date.now();
-  const data = await run(context);
-  // A request that started later and already answered has the newer result.
-  if (forScope && query.state.dataUpdatedAt <= startedAt) void scope.keep(query, data);
-  return data;
+/**
+ * {@link persistLocally} under `key` instead of the query's own key, for a
+ * query whose key changes on every visit, such as a panel keyed by the
+ * instant its relative range was read at. `key` names what the result shows
+ * (the panel and its relative range), so the next visit starts from the last
+ * result, then fetches its own.
+ */
+export function persistLocallyAs(key: QueryKey) {
+  const slot = hashKey(key);
+  return <T extends JsonSafe<T>, TQueryKey extends QueryKey, TPageParam>(
+    queryFn: QueryFunction<T, TQueryKey, TPageParam>,
+    context: QueryFunctionContext<TQueryKey>,
+    query: Query,
+  ): Promise<T> => persistUnder(slot, asPlainQueryFn(queryFn), context, query);
 }
 
 // The persister of `fetchCurrentQuery`: it never starts from the stored
@@ -262,7 +351,7 @@ async function persistFetched<T, TQueryKey extends QueryKey, TPageParam>(
   query: Query,
 ): Promise<T> {
   const run = asPlainQueryFn(queryFn);
-  return active ? fetchAndKeep(run, context, query, active) : run(context);
+  return active ? fetchAndKeep(query.queryHash, run, context, query, active) : run(context);
 }
 
 /**
@@ -281,5 +370,15 @@ export function fetchCurrentQuery<TQueryFnData, TError, TData, TQueryKey extends
   });
 }
 
-/** The persister of the current scope. For the testing helpers only. */
-export const activePersister = (): ScopePersister | undefined => active?.persister;
+export const persistentLocalCacheForTests = {
+  useDb(open: () => Promise<Db>) {
+    openDb = open;
+    opened = undefined;
+    writing.clear();
+  },
+  read: async (key: QueryKey): Promise<unknown> => (await active?.read(hashKey(key)))?.data,
+  write: async (key: QueryKey, data: unknown): Promise<void> => active?.keep(hashKey(key), data),
+  isScoped: (): boolean => active !== undefined,
+  storedIds: (): Promise<string[]> =>
+    safely(async (results) => (await results.queryIds({})).ids, []),
+};

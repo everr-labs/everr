@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { dataQueryOptions } from "@everr/ui/lib/query-options";
 import { withViewerTimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -30,6 +31,7 @@ export function profileSampleTypesOptions({ repo, filters }: FilterInput) {
     queryKey: ["profiles", "sample-types", filters] as const,
     queryFn: () => repo.listSampleTypes(withViewerTimeRange(filters)),
     placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 
@@ -57,6 +59,7 @@ export function profileHistogramOptions({
     queryFn: () => repo.histogram(withViewerTimeRange({ ...filters, ...picked(sampleType) })),
     enabled: enabled && sampleType !== undefined,
     placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 
@@ -86,6 +89,7 @@ export function profileVersionsOptions({
     queryFn: () => repo.listVersions(withViewerTimeRange(filters)),
     enabled,
     placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 

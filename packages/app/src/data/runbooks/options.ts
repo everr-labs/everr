@@ -10,6 +10,7 @@ export const runbookOptions = (project: string, slug: string, preview?: string) 
   appQueryOptions({
     queryKey: [...runbooksQueryKey, project, slug, preview ?? ""],
     queryFn: () => getRunbook({ data: { project, slug, preview } }),
+    persister: persistLocally,
   });
 
 export const runbookListOptions = (preview?: string) =>

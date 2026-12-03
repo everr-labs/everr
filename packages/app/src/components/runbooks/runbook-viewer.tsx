@@ -1,4 +1,3 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { useRouteContext, useRouterState, useSearch } from "@tanstack/react-router";
 import { FileQuestion } from "lucide-react";
 import { useEffect, useMemo } from "react";
@@ -7,6 +6,7 @@ import { SharedTimeCursorProvider } from "#app/components/dashboards/visualizati
 import { useHasVisibleVariables, VariableBar } from "#app/components/dashboards/variable-bar.tsx";
 import { lastViewedRunbook } from "#app/data/runbooks/last-viewed.ts";
 import { runbookOptions } from "#app/data/runbooks/options.ts";
+import { useSuspenseQueryOrNotFound } from "#app/lib/use-suspense-query-or-not-found.ts";
 import {
   findPage,
   makeRunbookLinkResolver,
@@ -33,7 +33,7 @@ export function RunbookViewer({
   // single source of truth; the route loader has already ensured the data.
   const {
     data: { document: runbook },
-  } = useSuspenseQuery(runbookOptions(project, slug, preview));
+  } = useSuspenseQueryOrNotFound(runbookOptions(project, slug, preview));
   const page = useMemo(() => findPage(runbook.spec, pagePath), [runbook.spec, pagePath]);
   // Memoized with the rest: a fresh tree would re-render every link in the
   // pages nav on any render of this component.

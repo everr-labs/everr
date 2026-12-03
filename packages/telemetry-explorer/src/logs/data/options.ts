@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { dataInfiniteQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { inViewerTimeRange, viewerBucketWindow } from "@everr/ui/lib/time-range";
 import type {
@@ -42,6 +43,7 @@ export function logsTotalsOptions(repo: LogsRepositoryLike, input: LogsTotalsInp
       inViewerTimeRange(input.timeRange, NO_LOGS_TOTALS, (timeRange) =>
         repo.totals({ ...input, timeRange }),
       ),
+    persister: persistLocally,
   });
 }
 
@@ -62,5 +64,6 @@ export function logsHistogramOptions(
       inViewerTimeRange(input.timeRange, [], () =>
         repo.histogram({ ...input, ...viewerBucketWindow(input.timeRange) }),
       ),
+    persister: persistLocally,
   });
 }
