@@ -5,6 +5,7 @@ import {
   SiJavascript,
   SiLaravel,
   SiSupabase,
+  SiSymfony,
   SiTanstack,
   SiVercel,
 } from "@icons-pack/react-simple-icons";
@@ -54,6 +55,7 @@ const BRAND_ICONS: Partial<
   SiJavascript,
   SiLaravel,
   SiSupabase,
+  SiSymfony,
   SiTanstack,
   SiVercel,
 };

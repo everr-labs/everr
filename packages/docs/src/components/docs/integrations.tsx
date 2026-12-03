@@ -6,6 +6,7 @@ import {
   SiNodedotjs,
   SiOpentelemetry,
   SiSupabase,
+  SiSymfony,
   SiTanstack,
   SiVercel,
 } from "@icons-pack/react-simple-icons";
@@ -82,6 +83,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Route templates and server functions, server and browser",
     Logo: SiTanstack,
     href: "/docs/integrations/tanstack-start",
+  },
+  {
+    name: "Symfony",
+    summary: "Route templates, Messenger jobs, and queue metrics on PHP-FPM",
+    Logo: SiSymfony,
+    href: "/docs/integrations/symfony",
   },
 ];
 
