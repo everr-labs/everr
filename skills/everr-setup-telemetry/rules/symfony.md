@@ -13,7 +13,7 @@ Put the app-owned classes under `src/Telemetry/` with attribute-based autoconfig
 ## Extensions And Packages
 
 - `ext-opentelemetry` is required: the auto-instrumentation packages hook through it. Install `ext-protobuf` too; plain-PHP protobuf encoding runs on every request.
-- Docker on the official image: `install-php-extensions opentelemetry protobuf` (mlocati). Elsewhere: `pecl install opentelemetry protobuf`, then enable both. PIE installs `open-telemetry/ext-opentelemetry` but not the protobuf extension.
+- Docker on the official image: `pecl install opentelemetry protobuf && docker-php-ext-enable opentelemetry protobuf`. On Alpine variants, wrap it in `apk add --no-cache --virtual .build-deps $PHPIZE_DEPS` and `apk del .build-deps`. Follow the image's existing style if it already uses another installer, such as mlocati's `install-php-extensions`. Elsewhere: `pecl install`, then enable both in `php.ini`. PIE installs `open-telemetry/ext-opentelemetry` but not the protobuf extension.
 - Check with `php --ri opentelemetry` in the same image or SAPI that serves the app.
 
 ```sh
