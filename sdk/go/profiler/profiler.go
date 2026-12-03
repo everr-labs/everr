@@ -69,8 +69,9 @@ const (
 // OTEL_EXPORTER_OTLP_INSECURE, and the matching _HEADERS variables), then
 // these fields override it. Each OTEL_EXPORTER_OTLP_PROFILES_* variable
 // replaces its generic OTEL_EXPORTER_OTLP_* one, and a blank variable counts
-// as unset. With nothing set, profiles go to the spec's default,
-// http://localhost:4318/v1development/profiles.
+// as unset. With no endpoint set, profiles go to the spec's default,
+// http://localhost:4318/v1development/profiles, or to
+// https://localhost:4318/v1development/profiles when TLS is configured.
 //
 // Unlike the exporters, which log a value they cannot use and fall back to a
 // default, Start fails on an invalid value in use, and when both Endpoint and
@@ -113,7 +114,8 @@ type Config struct {
 	DisableCPU bool
 	// Interval is how often profiles are collected and exported. Defaults to 15s.
 	Interval time.Duration
-	// Timeout bounds each export, like the OTel Go exporters' WithTimeout.
+	// Timeout bounds each export, like the OTel Go exporters' WithTimeout. It
+	// cannot be negative.
 	// Defaults to OTEL_EXPORTER_OTLP_PROFILES_TIMEOUT or
 	// OTEL_EXPORTER_OTLP_TIMEOUT (a positive number of milliseconds; the
 	// exporters also take 0 for no timeout), then 10s.
@@ -130,10 +132,11 @@ type Config struct {
 	// endpoint.
 	TLSClientConfig *tls.Config
 	// HTTPClient sends the exports, like the OTel Go exporters'
-	// WithHTTPClient. When set, it uses its own timeout and TLS settings.
-	// Timeout and OTEL_EXPORTER_OTLP_TIMEOUT are then ignored, but TLS
-	// settings are still read and still fail with an HTTP endpoint, as in the
-	// exporters.
+	// WithHTTPClient. When set, it uses its own TLS settings and timeout.
+	// Unlike WithHTTPClient, Timeout (or OTEL_EXPORTER_OTLP_TIMEOUT, or 10s)
+	// still bounds each export, since nothing else would stop a hung export
+	// from blocking profiling and Stop. TLS settings are still read and still
+	// fail with an HTTP endpoint, as in the exporters.
 	HTTPClient *http.Client
 }
 
@@ -158,10 +161,12 @@ type resolved struct {
 	resource map[string]string
 	interval time.Duration
 	client   *http.Client
-	// timeout bounds each export, 0 when a custom HTTPClient owns it.
+	// timeout bounds each export, with a custom HTTPClient too.
 	timeout time.Duration
-	gzip    bool
-	cpu     bool
+	// transport is the profiler's own, nil with a custom HTTPClient.
+	transport *http.Transport
+	gzip      bool
+	cpu       bool
 }
 
 // Start begins profiling. It fails when the configuration is invalid. When
@@ -212,6 +217,11 @@ func (p *Profiler) Stop(ctx context.Context) error {
 func (p *Profiler) run() {
 	defer close(p.done)
 	defer p.cancel()
+	if p.cfg.transport != nil {
+		// The connections of the profiler's own transport would otherwise
+		// outlive Stop by up to its idle timeout.
+		defer p.cfg.transport.CloseIdleConnections()
+	}
 	ticker := time.NewTicker(p.cfg.interval)
 	defer ticker.Stop()
 	for {
@@ -274,6 +284,9 @@ func (p *Profiler) flush(restart bool) {
 // send recovers from a panic, so a bug in conversion or export costs one
 // interval instead of crashing the process being profiled. The CPU profile is
 // already stopped and restarted by then, so the next interval starts clean.
+// Collecting and parsing the profiles stays outside the recovery: a panic
+// between stopping and restarting the CPU profile would leave it in an
+// unknown state.
 func (p *Profiler) send(profiles []*profile.Profile, w window) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -300,18 +313,18 @@ func (p *Profiler) export(request proto.Message) error {
 		body = gz.Bytes()
 	}
 
-	ctx := p.ctx
-	if p.cfg.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, p.cfg.timeout)
-		defer cancel()
-	}
+	// The deadline applies with a custom HTTPClient too: nothing above the
+	// profiler bounds an export, as the trace SDK's batch processor does for
+	// the exporters.
+	ctx, cancel := context.WithTimeout(p.ctx, p.cfg.timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	// As in the OTel exporters, Headers can replace the User-Agent but not the
-	// encoding headers the body depends on.
+	// Headers can replace the User-Agent, as in the OTel exporters, but not
+	// the Content-Type or Content-Encoding the body depends on. The exporters
+	// let a Content-Encoding from Headers through when they do not compress.
 	req.Header.Set("User-Agent", "Everr Go Profiler/"+version)
 	for k, v := range p.cfg.headers {
 		req.Header.Set(k, v)
@@ -336,7 +349,11 @@ func (p *Profiler) export(request proto.Message) error {
 }
 
 func resolve(cfg Config) (resolved, error) {
-	endpoint, err := resolveEndpoint(cfg)
+	tlsCfg, err := resolveTLS(cfg)
+	if err != nil {
+		return resolved{}, err
+	}
+	endpoint, err := resolveEndpoint(cfg, tlsCfg != nil)
 	if err != nil {
 		return resolved{}, err
 	}
@@ -382,21 +399,18 @@ func resolve(cfg Config) (resolved, error) {
 	}
 	// TLS settings are checked against the scheme even with a custom
 	// HTTPClient, as the OTel exporters do.
-	tlsCfg, err := resolveTLS(cfg)
-	if err != nil {
-		return resolved{}, err
-	}
 	if tlsCfg != nil && strings.HasPrefix(endpoint, "http://") {
 		return resolved{}, fmt.Errorf("profiler: TLS is configured but the endpoint %s is HTTP", endpoint)
 	}
-	r := resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: cfg.HTTPClient, gzip: compressed, cpu: !cfg.DisableCPU}
+	timeout, err := resolveTimeout(cfg)
+	if err != nil {
+		return resolved{}, err
+	}
+	r := resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: cfg.HTTPClient, timeout: timeout, gzip: compressed, cpu: !cfg.DisableCPU}
 	if r.client == nil {
-		if r.timeout, err = resolveTimeout(cfg); err != nil {
-			return resolved{}, err
-		}
-		transport := newTransport()
-		transport.TLSClientConfig = tlsCfg
-		r.client = &http.Client{Timeout: r.timeout, Transport: transport}
+		r.transport = newTransport()
+		r.transport.TLSClientConfig = tlsCfg
+		r.client = &http.Client{Timeout: timeout, Transport: r.transport}
 	}
 	return r, nil
 }
@@ -413,6 +427,9 @@ func envValue(name string) (string, string) {
 }
 
 func resolveTimeout(cfg Config) (time.Duration, error) {
+	if cfg.Timeout < 0 {
+		return 0, fmt.Errorf("profiler: Config.Timeout %s is negative", cfg.Timeout)
+	}
 	if cfg.Timeout > 0 {
 		return cfg.Timeout, nil
 	}
@@ -500,7 +517,7 @@ func newTransport() *http.Transport {
 // resolveEndpoint follows the OTel Go OTLP/HTTP exporters: the environment
 // sets the scheme, host and path, then the Config fields override parts of
 // them.
-func resolveEndpoint(cfg Config) (string, error) {
+func resolveEndpoint(cfg Config, tlsConfigured bool) (string, error) {
 	if cfg.Endpoint != "" && cfg.EndpointURL != "" {
 		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
 	}
@@ -541,8 +558,9 @@ func resolveEndpoint(cfg Config) (string, error) {
 		t.insecure = true
 	}
 	// With nothing configured, use the spec's default, http://localhost:4318.
-	// A host from Endpoint alone still defaults to HTTPS, as in WithEndpoint.
-	if defaulted && cfg.Endpoint == "" && cfg.EndpointURL == "" {
+	// A host from Endpoint alone, or TLS settings, keep the Go exporters'
+	// HTTPS default.
+	if defaulted && cfg.Endpoint == "" && cfg.EndpointURL == "" && !tlsConfigured {
 		t.insecure = true
 	}
 
@@ -589,6 +607,10 @@ func parseHeaders(name, s string) (map[string]string, error) {
 		return out, nil
 	}
 	for _, pair := range strings.Split(s, ",") {
+		if strings.TrimSpace(pair) == "" {
+			// A blank entry, as a trailing comma leaves, holds no header.
+			continue
+		}
 		k, v, ok := strings.Cut(pair, "=")
 		k = strings.TrimSpace(k)
 		if !ok || !isHeaderToken(k) {

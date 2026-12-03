@@ -7,10 +7,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -282,7 +284,7 @@ func TestEndpointResolution(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tt.envBase)
 			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", tt.envInsecure)
 			t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_INSECURE", "")
-			got, err := resolveEndpoint(tt.cfg)
+			got, err := resolveEndpoint(tt.cfg, false)
 			if err != nil || got != tt.want {
 				t.Fatalf("resolveEndpoint = %q, %v; want %q", got, err, tt.want)
 			}
@@ -319,9 +321,14 @@ func TestHeadersReplaceLowerPrecedenceSources(t *testing.T) {
 func TestInvalidHeaderEntriesFailAtStart(t *testing.T) {
 	for _, v := range []string{"Authorization=Bearer%20k,bad key=x", "novalue", "a=%zz"} {
 		t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", v)
-		if _, err := Start(Config{}); err == nil {
-			t.Errorf("Start with OTEL_EXPORTER_OTLP_HEADERS=%q must fail", v)
+		if _, err := resolve(Config{}); err == nil {
+			t.Errorf("OTEL_EXPORTER_OTLP_HEADERS=%q must fail", v)
 		}
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer%20k, ,")
+	if r, err := resolve(Config{}); err != nil || r.headers["Authorization"] != "Bearer k" {
+		t.Errorf("headers = %v, %v; want blank entries skipped", r.headers, err)
 	}
 
 	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "a=1")
@@ -348,7 +355,10 @@ func TestStartWithAReplacedDefaultTransport(t *testing.T) {
 	http.DefaultTransport = wrappedTransport{original}
 	defer func() { http.DefaultTransport = original }()
 
-	p, err := Start(Config{Interval: time.Hour, DisableCPU: true})
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	p, err := Start(Config{EndpointURL: closed.URL, Interval: time.Hour, DisableCPU: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,8 +381,8 @@ func TestInvalidEndpointsFailAtStart(t *testing.T) {
 		{EndpointURL: "ingest.example.com:4318"},
 		{Endpoint: "a.example.com:443", EndpointURL: "https://b.example.com"},
 	} {
-		if _, err := Start(cfg); err == nil {
-			t.Errorf("Start(%+v) must fail", cfg)
+		if _, err := resolve(cfg); err == nil {
+			t.Errorf("resolve(%+v) must fail", cfg)
 		}
 	}
 }
@@ -599,5 +609,99 @@ func TestClientCertificateFromEnvironment(t *testing.T) {
 	}
 	if tlsCfg == nil || len(tlsCfg.Certificates) != 1 {
 		t.Fatalf("TLS config = %+v, want the profiles client certificate", tlsCfg)
+	}
+}
+
+func TestTimeoutBoundsExportsWithACustomClient(t *testing.T) {
+	requests := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+
+	p, err := Start(Config{
+		EndpointURL: server.URL,
+		Interval:    50 * time.Millisecond,
+		Timeout:     100 * time.Millisecond,
+		DisableCPU:  true,
+		HTTPClient:  &http.Client{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = p.Stop(ctx)
+	}()
+
+	// The second export proves the first one was cut off by the timeout.
+	for range 2 {
+		select {
+		case <-requests:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a hung export blocked the next interval")
+		}
+	}
+}
+
+func TestDefaultTimeout(t *testing.T) {
+	r, err := resolve(Config{})
+	if err != nil || r.timeout != 10*time.Second || r.client.Timeout != 10*time.Second {
+		t.Fatalf("timeout = %s (client %s), %v; want 10s", r.timeout, r.client.Timeout, err)
+	}
+	if _, err := resolve(Config{Timeout: -time.Second}); err == nil {
+		t.Error("a negative Timeout must fail")
+	}
+}
+
+func TestTLSClientConfig(t *testing.T) {
+	cfg := &tls.Config{ServerName: "collector"}
+	r, err := resolve(Config{TLSClientConfig: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.endpoint != "https://localhost:4318/v1development/profiles" {
+		t.Errorf("endpoint = %s, want HTTPS when TLS is configured and no endpoint is", r.endpoint)
+	}
+	if r.transport.TLSClientConfig == cfg || r.transport.TLSClientConfig.ServerName != "collector" {
+		t.Error("the transport must use a copy of TLSClientConfig")
+	}
+}
+
+func TestStopClosesIdleConnections(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+		}
+	}
+	server.Start()
+	defer server.Close()
+
+	p, err := Start(Config{EndpointURL: server.URL, Interval: time.Hour, DisableCPU: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the export connection stayed open after Stop")
 	}
 }
