@@ -57,6 +57,9 @@ export function setRouteResolver(next: RouteResolvers | null | undefined): void 
   resolvers = next;
 }
 
+/** True once the host registered a page resolver. */
+export const hasPageResolver = (): boolean => !!resolvers?.page;
+
 /** Gives the page pattern for `url`. The function from the host must never
  * cause a failure of the capture. */
 export function routePattern(url: string): string | null | undefined {

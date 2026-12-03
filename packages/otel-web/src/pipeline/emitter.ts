@@ -10,6 +10,7 @@
 // because minification keeps the property names but it does not keep the tuple
 // indexes.
 import type { SpanContext } from "@opentelemetry/api";
+import { hasPageResolver, routePattern } from "../state/route.js";
 import type { Send, Signal } from "./transport.js";
 
 export type AttrValue = string | number | boolean | string[] | number[] | boolean[];
@@ -243,6 +244,7 @@ export type SegmentRequest = [
 // record before the sampling. Also, the flush at the batch size keeps the queue
 // small.
 const MAX_BATCH_SIZE = 32;
+const ROUTE = "everr.route.pattern";
 const SCHEDULED_DELAY_MS = 5_000;
 
 // The keepalive limit for the data in transmission, in bytes. The code counts
@@ -303,6 +305,29 @@ export function createEmitter(
   const withEnvelope = (attributes: Record<string, AttrValue | null | undefined> = {}) => {
     const session = attributes["session.id"];
     return { ...envelope(typeof session === "string" ? session : undefined), ...attributes };
+  };
+
+  // The SDK usually starts before the host's router exists, so the records of
+  // the first moments (the initial page view above all) are built before the
+  // page resolver is registered. Such a record keeps its own URL here and gets
+  // its route when it leaves the queue, if a resolver exists by then.
+  let unrouted: [KeyValue[], string][] = [];
+  const wire = (attributes: Record<string, AttrValue | null | undefined>): KeyValue[] => {
+    const values = toKeyValues(attributes);
+    const url = attributes["url.full"];
+    if (!hasPageResolver() && attributes[ROUTE] == null && typeof url === "string") {
+      unrouted.push([values, url]);
+    }
+    return values;
+  };
+  const routeUnrouted = (): void => {
+    if (hasPageResolver()) {
+      for (const [values, url] of unrouted) {
+        const route = routePattern(url);
+        if (route) values.push({ key: ROUTE, value: { stringValue: route } });
+      }
+    }
+    unrouted = [];
   };
 
   // One function makes the OTLP envelope for the two signals. The three keys
@@ -373,6 +398,7 @@ export function createEmitter(
   const flush = (keepalive?: boolean): Promise<void> => {
     clearTimeout(timer);
     timer = undefined;
+    routeUnrouted();
     // Array.sort is stable, so records with the same timestamp keep their
     // capture order. The exit path truncates before this sort, preserving its
     // rule that records emitted by hide handlers stay in the constrained batch.
@@ -405,6 +431,9 @@ export function createEmitter(
     //
     // The code does not do this when the host sends the data. The limit is a
     // constraint of fetch only. Thus the code discards no record.
+    //
+    // The late routes go in first, so the truncation measures them.
+    routeUnrouted();
     if (truncateAtExit) {
       spanQueue = spanQueue.slice(
         firstFitting(spanQueue, bytes(build("Spans", "spans", [])), EXIT_BUDGET / 4),
@@ -470,7 +499,7 @@ export function createEmitter(
       severityNumber: item.severityNumber,
       eventName: item.eventName,
       body: toAnyValue(item.body),
-      attributes: toKeyValues(item.attributes),
+      attributes: wire(item.attributes),
       ...(span ? { traceId: span.traceId, spanId: span.spanId, flags: span.traceFlags } : {}),
     };
   };
@@ -558,7 +587,7 @@ export function createEmitter(
       kind,
       startTimeUnixNano: unixNano(startTime),
       endTimeUnixNano: unixNano(endTime),
-      attributes: toKeyValues(item.attributes),
+      attributes: wire(item.attributes),
       // UNSET is absent. JSON also removes a value of undefined.
       status: item.status,
       ...(wireLinks?.length ? { links: wireLinks } : {}),
