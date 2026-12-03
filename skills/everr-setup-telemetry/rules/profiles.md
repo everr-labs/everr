@@ -55,7 +55,9 @@ Span links:
 
 Notes:
 
-- Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process. If something else does hold the CPU profile when an interval starts, that interval has no CPU profile and the next one retries.
+- Go allows one CPU profile per process, and the profiler holds it almost all the time. While it runs, `/debug/pprof/profile` requests and other CPU profilers (such as the Datadog or Pyroscope profilers) fail with "cpu profiling already in use". Run only one CPU profiler per process, or set `DisableCPU: true` to send heap profiles only and leave the CPU profile free. If something else does hold the CPU profile when an interval starts, that interval has no CPU profile and the next one retries.
+- Every process gets a random `service.instance.id` unless `ResourceAttributes` or `OTEL_RESOURCE_ATTRIBUTES` sets one, so replicas stay apart. Set the same value on the tracer provider's resource (for example the pod name) when profiles and traces should share it.
+- A panic while converting or exporting an interval is recovered and reported to the OpenTelemetry error handler. That interval is lost and profiling continues.
 - `Stop(ctx)` cancels exports still in flight when `ctx` ends, and releases the CPU profile before it returns.
 - Export errors go to the OpenTelemetry error handler (`otel.SetErrorHandler`), which logs them by default.
 
@@ -69,7 +71,7 @@ GROUP BY SampleType, SampleUnit
 LIMIT 20
 ```
 
-Expect `cpu`, `samples`, `inuse_space`, `inuse_objects`, `alloc_space`, and `alloc_objects`, with `linked` above zero for `cpu` when traffic ran inside spans.
+Expect `cpu`, `samples`, `inuse_space`, `inuse_objects`, `alloc_space`, and `alloc_objects`, with `linked` above zero for `cpu` when traffic ran inside spans. With `DisableCPU`, expect only the four heap types.
 
 ## Node.js
 

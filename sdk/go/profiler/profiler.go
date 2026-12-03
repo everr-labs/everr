@@ -1,8 +1,9 @@
 // Package profiler continuously profiles a Go program and exports the
 // profiles as OTLP profiles over HTTP.
 //
-// Every interval it collects a CPU profile and a heap profile and posts them
-// to the collector's /v1development/profiles endpoint:
+// Every interval it collects a CPU profile (unless Config.DisableCPU is set)
+// and a heap profile and posts them to the collector's
+// /v1development/profiles endpoint:
 //
 //   - CPU: cpu/nanoseconds and samples/count for the interval.
 //   - Heap: inuse_space/bytes and inuse_objects/count, a snapshot of live
@@ -18,6 +19,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -74,6 +76,11 @@ type Config struct {
 	// deployment.environment.name and service.version. Merged over
 	// OTEL_RESOURCE_ATTRIBUTES.
 	ResourceAttributes map[string]string
+	// DisableCPU turns off CPU profiling and sends heap profiles only. Go
+	// allows one CPU profile per process and the profiler holds it almost all
+	// the time, so set this to leave it free for /debug/pprof/profile or
+	// another CPU profiler.
+	DisableCPU bool
 	// Interval is how often profiles are collected and exported. Defaults to 15s.
 	Interval time.Duration
 	// HTTPClient sends the exports. Defaults to a client with a 10s timeout.
@@ -101,6 +108,7 @@ type resolved struct {
 	resource map[string]string
 	interval time.Duration
 	client   *http.Client
+	cpu      bool
 }
 
 // Start begins profiling. It fails when no endpoint is configured or the
@@ -166,6 +174,9 @@ func (p *Profiler) run() {
 // already holds the process's one CPU profile. That interval then has no CPU
 // profile and the next one tries again.
 func (p *Profiler) startCPU() {
+	if !p.cfg.cpu {
+		return
+	}
 	p.cpu.Reset()
 	p.cpuOn = pprof.StartCPUProfile(&p.cpu) == nil
 }
@@ -202,6 +213,18 @@ func (p *Profiler) flush(restart bool) {
 	if len(profiles) == 0 {
 		return
 	}
+	p.send(profiles, w)
+}
+
+// send recovers from a panic, so a bug in conversion or export costs one
+// interval instead of crashing the process being profiled. The CPU profile is
+// already stopped and restarted by then, so the next interval starts clean.
+func (p *Profiler) send(profiles []*profile.Profile, w window) {
+	defer func() {
+		if r := recover(); r != nil {
+			otel.Handle(fmt.Errorf("profiler: panic: %v", r))
+		}
+	}()
 	if err := p.export(toOTLP(profiles, w, p.cfg.resource)); err != nil {
 		otel.Handle(fmt.Errorf("profiler: export: %w", err))
 	}
@@ -267,6 +290,9 @@ func resolve(cfg Config) (resolved, error) {
 	if resource["service.name"] == "" {
 		resource["service.name"] = "unknown_service:" + executableName()
 	}
+	if resource["service.instance.id"] == "" {
+		resource["service.instance.id"] = newInstanceID()
+	}
 	resource["process.runtime.name"] = "go"
 	resource["process.runtime.version"] = runtime.Version()
 	resource["telemetry.sdk.language"] = "go"
@@ -279,7 +305,7 @@ func resolve(cfg Config) (resolved, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
-	return resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: client}, nil
+	return resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: client, cpu: !cfg.DisableCPU}, nil
 }
 
 // resolveEndpoint follows the OTel Go OTLP/HTTP exporters: Endpoint is a
@@ -340,6 +366,16 @@ func parseList(s string) map[string]string {
 		out[k] = strings.TrimSpace(v)
 	}
 	return out
+}
+
+// newInstanceID returns a random version 4 UUID, as semantic conventions
+// suggest for service.instance.id when nothing better identifies the process.
+func newInstanceID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func firstNonEmpty(values ...string) string {

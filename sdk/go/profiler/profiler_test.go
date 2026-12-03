@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -240,6 +241,90 @@ func TestInvalidEndpointsFailAtStart(t *testing.T) {
 		if _, err := Start(cfg); err == nil {
 			t.Errorf("Start(%+v) must fail", cfg)
 		}
+	}
+}
+
+func TestDisableCPUSendsHeapOnlyAndLeavesTheCPUProfileFree(t *testing.T) {
+	bodies := make(chan *pb.ProfilesData, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zr, _ := gzip.NewReader(r.Body)
+		raw, _ := io.ReadAll(zr)
+		var req pb.ProfilesData
+		_ = proto.Unmarshal(raw, &req)
+		bodies <- &req
+	}))
+	defer server.Close()
+
+	p, err := Start(Config{EndpointURL: server.URL, DisableCPU: true, Interval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("CPU profile held with DisableCPU: %v", err)
+	}
+	pprof.StopCPUProfile()
+	if err := p.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	req := <-bodies
+	for _, prof := range req.ResourceProfiles[0].ScopeProfiles[0].Profiles {
+		switch typ := req.Dictionary.StringTable[prof.SampleType.TypeStrindex]; typ {
+		case "cpu", "samples":
+			t.Errorf("DisableCPU sent a %s profile", typ)
+		}
+	}
+}
+
+type panickyTransport struct{ calls atomic.Int32 }
+
+func (t *panickyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.calls.Add(1) == 1 {
+		panic("boom")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestPanicInAnIntervalKeepsProfiling(t *testing.T) {
+	received := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case received <- struct{}{}:
+		default:
+		}
+	}))
+	defer server.Close()
+
+	p, err := Start(Config{
+		EndpointURL: server.URL,
+		Interval:    50 * time.Millisecond,
+		HTTPClient:  &http.Client{Transport: &panickyTransport{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop(context.Background())
+
+	select {
+	case <-received:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no export after the panicking interval")
+	}
+}
+
+func TestServiceInstanceID(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.example.com")
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "")
+
+	a, _ := resolve(Config{})
+	b, _ := resolve(Config{})
+	if a.resource["service.instance.id"] == "" || a.resource["service.instance.id"] == b.resource["service.instance.id"] {
+		t.Errorf("service.instance.id = %q and %q, want distinct generated IDs", a.resource["service.instance.id"], b.resource["service.instance.id"])
+	}
+
+	set, _ := resolve(Config{ResourceAttributes: map[string]string{"service.instance.id": "pod-1"}})
+	if got := set.resource["service.instance.id"]; got != "pod-1" {
+		t.Errorf("service.instance.id = %q, want the configured pod-1", got)
 	}
 }
 
