@@ -15,6 +15,7 @@ Once it's set up, you get:
 - One error per failed request, console command, or Messenger message, grouped by where it happened
 - Messenger jobs in the same trace as the request that dispatched them
 - Metrics for Messenger: messages consumed, processing time, failures, retries, and messages waiting in each queue
+- PHP runtime metrics (memory, garbage collection, OPcache, and CPU) for the built-in **PHP Runtime** dashboard
 
 <Callout title="Profiles">
   Everr can't profile PHP apps yet. Traces, logs, metrics, and errors work as described here.
@@ -62,13 +63,16 @@ php --ri opentelemetry
 ### Step 2. Install the packages
 
 ```sh
+composer config allow-plugins.tbachert/spi true
 composer require open-telemetry/sdk open-telemetry/exporter-otlp \
   open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine \
-  open-telemetry/opentelemetry-logger-monolog guzzlehttp/guzzle
+  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
+  guzzlehttp/guzzle
 ```
 
 - `opentelemetry-auto-symfony` traces requests, HttpClient calls, and Messenger.
 - `opentelemetry-auto-doctrine` traces Doctrine DBAL queries. If your app uses PDO without Doctrine, install `open-telemetry/opentelemetry-auto-pdo` instead. Don't install both: every query would show up twice.
+- `opentelemetry-metrics-runtime` reports memory, garbage collection, OPcache, and CPU metrics for each PHP process. It registers itself through the `tbachert/spi` Composer plugin, which is why the first command allows it: without the plugin, the SDK never loads it.
 - The OTLP exporter needs a PSR-18 HTTP client and PSR-17 factories. Guzzle provides both. If your app already has other implementations, you can use them instead.
 
 ### Step 3. Configure PHP-FPM
@@ -86,13 +90,13 @@ env[OTEL_TRACES_EXPORTER] = otlp
 env[OTEL_LOGS_EXPORTER] = otlp
 env[OTEL_METRICS_EXPORTER] = otlp
 env[OTEL_PROPAGATORS] = tracecontext,baggage
-env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = delta
+env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
 env[OTEL_PHP_MONOLOG_ATTRIB_MODE] = otel
 ```
 
 Replace `acme-api` with a name that identifies your app. Set the same variables for your console commands and Messenger workers, which run outside FPM.
 
-`delta` temporality matters on FPM: every request starts with fresh counters, so each export carries only what happened since the last one, and Everr adds the exports up.
+`lowmemory` temporality matters on FPM. Every request starts with fresh counters, so your counters and histograms are sent as deltas, which Everr adds up. The runtime metrics stay cumulative for each PHP process: with `delta`, each request would resend its process's whole CPU time and memory history as if it were new.
 
 ### Step 4. Send logs and errors
 
@@ -212,6 +216,8 @@ final readonly class RouteTemplate
 ```
 
 `onTerminate` changes `_route` at the very end of the request, when only listeners with a lower priority still run. Requests that match no route keep the span name `GET` and get no header.
+
+The Symfony instrumentation briefly used route templates, but went back to route names because loading the route collection on every request was too slow ([opentelemetry-php#2083](https://github.com/open-telemetry/opentelemetry-php/issues/2083)). An opt-in fix that caches templates is in review ([opentelemetry-php-contrib#755](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/755)). Once it's released, `onTerminate` is no longer needed, but keep `onResponse` for the `x-everr-route` header.
 
 ### Step 6. Join Messenger jobs to the request that sent them
 
@@ -355,7 +361,7 @@ final class MessengerMetrics
     private function attributes(AbstractWorkerMessageEvent $event, string $operation): array
     {
         return [
-            'messaging.system' => 'symfony_doctrine', // the broker behind your transport, such as rabbitmq
+            'messaging.system.name' => 'symfony_doctrine', // the broker behind your transport, such as rabbitmq
             'messaging.destination.name' => $event->getReceiverName(),
             'messaging.operation.name' => $operation,
             'messaging.operation.type' => $operation,
@@ -480,6 +486,10 @@ everr local query "SELECT TraceId, groupArray(SpanName) AS spans FROM traces WHE
 ### Nothing arrives
 
 Check that FPM passes the `OTEL_*` variables to PHP: a value in Symfony's `.env` files doesn't reach the SDK. Set `OTEL_LOG_LEVEL=debug` to print the SDK's own messages to the FPM log. A `No PSR-17 url factory found` message means the exporter has no HTTP client: install `guzzlehttp/guzzle`.
+
+### The PHP Runtime dashboard is empty
+
+Composer didn't run the `tbachert/spi` plugin, so the SDK doesn't know about `opentelemetry-metrics-runtime`. Run `composer config allow-plugins.tbachert/spi true`, then `composer dump-autoload`.
 
 ### Every query appears twice
 
