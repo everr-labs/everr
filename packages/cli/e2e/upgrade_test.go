@@ -19,7 +19,6 @@ func TestUpgradeIsANoopWhenAlreadyUpToDate(t *testing.T) {
 	url, requests := releaseMetadataServer(t, everrcli.Version)
 	out := NewEnv(t).WithReleaseMetadataURL(url).Run("upgrade").Success(t).Stdout
 	assertContains(t, out, "Already up to date")
-	assertNotContains(t, out, updateNotice)
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("metadata requests = %d, want 1", got)
 	}

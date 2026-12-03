@@ -99,6 +99,7 @@ func (c *Client) newRequest(ctx context.Context, method, rawURL string, query ur
 		req.URL.RawQuery = query.Encode()
 	}
 	req.Header.Set("Authorization", c.bearer)
+	req.Header.Set("User-Agent", build.UserAgent())
 	req.Header.Set("Content-Type", contentType)
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	return req, nil

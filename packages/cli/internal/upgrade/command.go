@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/everr-labs/everr/packages/cli/internal/build"
-	"github.com/everr-labs/everr/packages/cli/internal/cmdutil"
 	"github.com/everr-labs/everr/packages/cli/internal/homebrew"
 	"github.com/everr-labs/everr/packages/cli/internal/updatenotice"
 )
@@ -42,7 +41,6 @@ func NewCommand() *cobra.Command {
 			return run(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 
@@ -161,6 +159,7 @@ func downloadBytes(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}
+	req.Header.Set("User-Agent", build.UserAgent())
 	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)

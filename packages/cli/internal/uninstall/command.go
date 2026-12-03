@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/everr-labs/everr/packages/cli/internal/cmdutil"
 	"github.com/everr-labs/everr/packages/cli/internal/homebrew"
 	"github.com/everr-labs/everr/packages/cli/internal/local"
 	"github.com/everr-labs/everr/packages/cli/internal/session"
@@ -23,7 +22,6 @@ func NewCommand() *cobra.Command {
 			return run(c.OutOrStdout(), c.InOrStdin())
 		},
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 

@@ -62,7 +62,6 @@ func addAgentFlag(cmd *cobra.Command, usage string) func() []Provider {
 }
 
 func leaf(cmd *cobra.Command) *cobra.Command {
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 

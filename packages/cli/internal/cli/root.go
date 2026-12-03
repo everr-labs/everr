@@ -23,7 +23,6 @@ import (
 	"github.com/everr-labs/everr/packages/cli/internal/updatenotice"
 	"github.com/everr-labs/everr/packages/cli/internal/upgrade"
 	"github.com/everr-labs/everr/packages/cli/internal/wrap"
-	"golang.org/x/term"
 )
 
 func init() {
@@ -182,6 +181,7 @@ func Main(argv []string) int {
 	root.SetArgs(argv)
 
 	finish := func(error) {}
+	waitUpdateCheck := func() {}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		if isHelp(cmd) {
 			return nil
@@ -189,14 +189,15 @@ func Main(argv []string) int {
 		ctx, done := commandtelemetry.Start(cmd.Context(), cmd, append([]string{cmdutil.RootName}, argv...))
 		finish = done
 		cmd.SetContext(ctx)
-		if !isUpgrade(cmd) && cmdutil.PrintsHumanStdout(cmd, term.IsTerminal(int(os.Stdout.Fd()))) {
-			updatenotice.MaybePrint(ctx, cmd)
+		if showsUpdateNotice(cmd) {
+			waitUpdateCheck = updatenotice.Start(ctx, cmd.ErrOrStderr())
 		}
 		return nil
 	}
 
 	_, err = root.ExecuteContextC(context.Background())
 	finish(err)
+	waitUpdateCheck()
 	shutdownTelemetry()
 
 	if captured && err != nil {
@@ -209,8 +210,22 @@ func Main(argv []string) int {
 	return local.ExitCode(err, cmdutil.ExitCode(err))
 }
 
-func isUpgrade(cmd *cobra.Command) bool {
-	return cmd.Name() == "upgrade" && cmd.Parent() == cmd.Root()
+// showsUpdateNotice reports whether cmd prints the update notice. It goes to
+// stderr, so it never corrupts machine output on stdout. `upgrade` already
+// acts on it, and `wrap` would mix it into the wrapped command's stderr.
+func showsUpdateNotice(cmd *cobra.Command) bool {
+	if !updatenotice.Enabled() {
+		return false
+	}
+	top := cmd
+	for top.HasParent() && top.Parent() != cmd.Root() {
+		top = top.Parent()
+	}
+	switch top.Name() {
+	case "upgrade", "wrap":
+		return false
+	}
+	return true
 }
 
 func printError(w io.Writer, err error) {

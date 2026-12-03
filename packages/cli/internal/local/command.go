@@ -54,11 +54,6 @@ func NewCommand(lifetime *Lifetime) *cobra.Command {
 			},
 		},
 	)
-	for _, sub := range cmd.Commands() {
-		if sub.Name() != "query" {
-			cmdutil.SetHumanStdout(sub, cmdutil.HumanAlways)
-		}
-	}
 	return cmd
 }
 

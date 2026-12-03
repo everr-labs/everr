@@ -40,7 +40,6 @@ func loginCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&url, "url", "", "Installation URL (defaults to the saved session or build default)")
 	cmd.Flags().BoolVar(&opts.NoOpen, "no-open", false, "Print the authorization URL without opening a browser")
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 
@@ -52,7 +51,6 @@ func logoutCommand() *cobra.Command {
 			return auth.Logout(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 
@@ -66,7 +64,6 @@ func statusCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print connection details, including the ingestion endpoint, as JSON")
-	cmdutil.SetHumanStdout(cmd, func(bool) bool { return !asJSON })
 	return cmd
 }
 
@@ -96,8 +93,7 @@ func queryCommand() *cobra.Command {
 
 const recordingAbout = "Read recordings of browser pages in the remote installation: the page a user saw"
 
-// recordingCommand is `everr cloud recording`. Its output is for agents: it
-// declares no human stdout, so no update notice is ever appended to it.
+// recordingCommand is `everr cloud recording`. Its output is for agents.
 func recordingCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "recording", Short: recordingAbout}
 	cmd.AddCommand(recordingShowCommand())

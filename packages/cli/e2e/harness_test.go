@@ -56,7 +56,10 @@ func NewEnv(t *testing.T) *Env {
 			t.Fatal(err)
 		}
 	}
-	return &Env{t: t, HomeDir: home, ConfigDir: config}
+	env := &Env{t: t, HomeDir: home, ConfigDir: config}
+	// Keep the background release check off the network unless a test
+	// serves release metadata.
+	return env.WithReleaseMetadataURL("http://127.0.0.1:9/everr-app/release-metadata.json")
 }
 
 // Setenv adds an environment variable to every command this Env runs.
@@ -70,6 +73,8 @@ func (e *Env) WithAPIBaseURL(url string) *Env {
 	return e.Setenv("EVERR_API_BASE_URL_FOR_TESTS", url)
 }
 
+// WithReleaseMetadataURL points the release check at a test server. A later
+// call wins, since exec keeps the last value of a repeated variable.
 func (e *Env) WithReleaseMetadataURL(url string) *Env {
 	return e.Setenv("EVERR_RELEASE_METADATA_URL_FOR_TESTS", url)
 }
@@ -83,6 +88,7 @@ func (e *Env) Command(args ...string) *exec.Cmd {
 		key, _, _ := strings.Cut(kv, "=")
 		switch key {
 		case "EVERR_CONFIG_DIR", "EVERR_API_KEY", "EVERR_API_TOKEN", "EVERR_API_URL",
+			"CI", "EVERR_NO_UPDATE_NOTICE",
 			"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME":
 			continue
 		}

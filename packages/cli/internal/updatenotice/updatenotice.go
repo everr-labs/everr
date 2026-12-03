@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/spf13/cobra"
-
+	"github.com/everr-labs/everr/packages/cli/internal/atomicfile"
 	"github.com/everr-labs/everr/packages/cli/internal/build"
 	"github.com/everr-labs/everr/packages/cli/internal/homebrew"
 )
@@ -38,51 +39,90 @@ type cacheFile struct {
 	UpdateAvailable bool   `json:"update_available"`
 }
 
-// MaybePrint prints an upgrade notice before cmd runs, when one is due.
-func MaybePrint(ctx context.Context, cmd *cobra.Command) {
-	status, err := check(ctx)
-	if err != nil || !status.UpdateAvailable {
+// DisableEnv turns the notice and its release check off.
+const DisableEnv = "EVERR_NO_UPDATE_NOTICE"
+
+// Enabled reports whether this process should check for a newer release:
+// not in CI and not when the user opted out.
+func Enabled() bool {
+	return !envSet(DisableEnv) && !envSet("CI")
+}
+
+// envSet treats a non-empty value as set, except one that parses as false,
+// since some setups export CI=false.
+func envSet(name string) bool {
+	value := os.Getenv(name)
+	if value == "" {
+		return false
+	}
+	set, err := strconv.ParseBool(value)
+	return err != nil || set
+}
+
+// Start prints an upgrade notice to w from the last recorded check, and
+// refreshes a stale check in the background so the network round trip
+// overlaps the command. Call the returned wait before exiting so the refresh
+// can record its result; it waits at most the fetch timeout from Start.
+func Start(ctx context.Context, w io.Writer) (wait func()) {
+	path, err := cachePath()
+	if err != nil {
+		return func() {}
+	}
+	cached, hasCache := readCache(path)
+	cached = cached.forCurrentVersion()
+	if hasCache {
+		printNotice(w, cached)
+		if !isStale(cached, time.Now()) {
+			return func() {}
+		}
+	}
+	unsaved := make(chan cacheFile, 1)
+	go func() {
+		defer close(unsaved)
+		if status, saved := refresh(context.WithoutCancel(ctx), path); !saved {
+			unsaved <- status
+		}
+	}()
+	return func() {
+		// When the result can't be saved (a read-only data dir, as in some
+		// sandboxes), no later run would ever print it, so print it now.
+		if status, ok := <-unsaved; ok && status.LatestVersion != cached.LatestVersion {
+			printNotice(w, status)
+		}
+	}
+}
+
+func printNotice(w io.Writer, status cacheFile) {
+	if !status.UpdateAvailable {
 		return
 	}
-	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "A new version is available: %s\n", status.LatestVersion)
-	fmt.Fprintf(out, "Run: %s\n", upgradeCommand())
+	fmt.Fprintf(w, "A new version of %s is available: %s (you have %s). Run: %s\n",
+		build.CommandName(), status.LatestVersion, build.Version(), upgradeCommand())
 }
 
 func upgradeCommand() string {
 	if homebrew.Installed() {
 		return homebrew.UpgradeCommand
 	}
-	return "everr upgrade"
+	return build.CommandName() + " upgrade"
 }
 
-func check(ctx context.Context) (cacheFile, error) {
-	path, err := cachePath()
-	if err != nil {
-		return cacheFile{}, err
-	}
-	cached, hasCache := readCache(path)
-	if hasCache {
-		current := cached.forCurrentVersion()
-		if current.UpdateAvailable || !isStale(current, time.Now()) {
-			return current, nil
-		}
-	}
-
+// refresh fetches the latest version and records it. A failed fetch is
+// recorded too, so an unreachable or hanging endpoint costs one timeout a day
+// instead of one per command. It keeps the version in the cache as it is now,
+// not as Start read it, so it never undoes a newer version that a concurrent
+// process recorded meanwhile.
+func refresh(ctx context.Context, path string) (status cacheFile, saved bool) {
 	metadata, err := FetchReleaseMetadata(ctx, fetchTimeout)
-	if err != nil {
-		if hasCache {
-			return cached.forCurrentVersion(), nil
-		}
-		return cacheFile{}, err
+	if err == nil {
+		status.LatestVersion = metadata.Version
+	} else {
+		current, _ := readCache(path)
+		status.LatestVersion = current.LatestVersion
 	}
-	cache := cacheFile{
-		LastCheckedAt:   time.Now().UTC().Format(timestampLayout),
-		LatestVersion:   metadata.Version,
-		UpdateAvailable: IsNewer(metadata.Version, build.Version()),
-	}
-	_ = writeCache(path, cache)
-	return cache, nil
+	status.LastCheckedAt = time.Now().UTC().Format(timestampLayout)
+	status = status.forCurrentVersion()
+	return status, writeCache(path, status) == nil
 }
 
 func (c cacheFile) forCurrentVersion() cacheFile {
@@ -110,7 +150,7 @@ func writeCache(path string, cache cacheFile) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, body, 0o644); err != nil {
+	if err := atomicfile.WriteFile(path, body, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
@@ -134,6 +174,7 @@ func FetchReleaseMetadata(ctx context.Context, timeout time.Duration) (ReleaseMe
 	if err != nil {
 		return ReleaseMetadata{}, fmt.Errorf("GET %s: %w", url, err)
 	}
+	req.Header.Set("User-Agent", build.UserAgent())
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return ReleaseMetadata{}, fmt.Errorf("GET %s: %w", url, err)

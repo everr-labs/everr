@@ -1,6 +1,7 @@
 package updatenotice
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -43,5 +44,20 @@ func TestWrittenTimestampsParseBack(t *testing.T) {
 	cache := cacheFile{LastCheckedAt: now.UTC().Format(timestampLayout)}
 	if isStale(cache, now) {
 		t.Fatalf("fresh timestamp %q reads as stale", cache.LastCheckedAt)
+	}
+}
+
+func TestFailedRefreshKeepsAVersionRecordedMeanwhile(t *testing.T) {
+	t.Setenv(releaseMetadataURLEnv, "http://127.0.0.1:9/release-metadata.json")
+	path := filepath.Join(t.TempDir(), "cache.json")
+	if err := writeCache(path, cacheFile{LastCheckedAt: "2000-01-01T00:00:00Z", LatestVersion: "2099.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, saved := refresh(t.Context(), path); !saved {
+		t.Fatal("refresh did not save")
+	}
+	got, _ := readCache(path)
+	if got.LatestVersion != "2099.2.0" || isStale(got, time.Now()) {
+		t.Fatalf("cache = %+v", got)
 	}
 }

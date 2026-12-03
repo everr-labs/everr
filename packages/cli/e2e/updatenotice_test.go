@@ -6,13 +6,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	everrcli "github.com/everr-labs/everr/packages/cli"
 )
 
-const updateNotice = "A new version is available"
+const updateNotice = "A new version of everr is available"
 
 func writeUpdateCache(t *testing.T, env *Env, latestVersion string, updateAvailable bool, lastCheckedAt string) {
 	t.Helper()
@@ -33,12 +35,13 @@ func writeUpdateCache(t *testing.T, env *Env, latestVersion string, updateAvaila
 }
 
 // releaseMetadataServer serves release metadata for version and counts
-// requests.
+// requests. Requests without the CLI User-Agent get a 404.
 func releaseMetadataServer(t *testing.T, version string) (url string, requests *atomic.Int32) {
 	t.Helper()
 	requests = &atomic.Int32{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/everr-app/release-metadata.json" || r.URL.RawQuery != "" {
+		if r.URL.Path != "/everr-app/release-metadata.json" || r.URL.RawQuery != "" ||
+			!strings.HasPrefix(r.UserAgent(), "everr-cli/"+everrcli.Version+" ") {
 			http.NotFound(w, r)
 			return
 		}
@@ -50,24 +53,62 @@ func releaseMetadataServer(t *testing.T, version string) (url string, requests *
 	return server.URL + "/everr-app/release-metadata.json", requests
 }
 
-func TestCachedUpdatePrintsNoticeWithoutNetwork(t *testing.T) {
+// freshCheck is a check recent enough that the CLI does not refresh it.
+var freshCheck = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+
+func TestCachedUpdatePrintsNoticeOnStderrWithoutNetwork(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, "2099-01-01T00:00:00Z")
-	out := env.Run("skills", "list").Success(t).Stdout
-	assertContains(t, out, "A new version is available: 2099.1.0", "Run: everr upgrade")
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	url, requests := releaseMetadataServer(t, "2099.2.0")
+	res := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t)
+	assertContains(t, res.Stderr, updateNotice+": 2099.1.0 (you have "+everrcli.Version+"). Run: everr upgrade")
+	assertNotContains(t, res.Stdout, updateNotice)
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("metadata requests = %d, want 0", got)
+	}
 }
 
-func TestStaleCacheFetchesReleaseMetadataAndRecordsUpdate(t *testing.T) {
+func TestFailedReleaseCheckWaitsADayBeforeRetrying(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "0.0.1", false, "2000-01-01T00:00:00Z")
-	url, requests := releaseMetadataServer(t, "2099.1.0")
+	writeUpdateCache(t, env, "2098.1.0", true, "2000-01-01T00:00:00Z")
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	env.WithReleaseMetadataURL(server.URL + "/everr-app/release-metadata.json")
 
-	out := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t).Stdout
-	assertContains(t, out, "A new version is available: 2099.1.0", "Run: everr upgrade")
+	for range 2 {
+		assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2098.1.0")
+	}
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("metadata requests = %d, want 1", got)
 	}
+}
 
+func TestNoticeKeepsMachineOutputClean(t *testing.T) {
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/sql": {Body: "{\"ok\":1}\n"}})
+	env := NewEnv(t).WithAPIBaseURL(srv.URL)
+	env.WriteSession(srv.URL, "token-sql")
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+
+	res := env.Run("cloud", "query", "SELECT 1 AS ok", "--format", "ndjson").Success(t)
+	if res.Stdout != "{\"ok\":1}\n" {
+		t.Errorf("stdout = %q", res.Stdout)
+	}
+	assertContains(t, res.Stderr, updateNotice)
+}
+
+func TestReleaseCheckRunsInTheBackgroundAndNotifiesOnTheNextRun(t *testing.T) {
+	env := NewEnv(t)
+	url, requests := releaseMetadataServer(t, "2099.1.0")
+	env.WithReleaseMetadataURL(url)
+
+	assertNotContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("metadata requests = %d, want 1", got)
+	}
 	body, err := os.ReadFile(env.UpdateCachePath())
 	if err != nil {
 		t.Fatal(err)
@@ -79,26 +120,95 @@ func TestStaleCacheFetchesReleaseMetadataAndRecordsUpdate(t *testing.T) {
 	if cache["latest_version"] != "2099.1.0" || cache["update_available"] != true {
 		t.Fatalf("cache = %s", body)
 	}
+
+	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("metadata requests = %d after a fresh check, want 1", got)
+	}
+}
+
+func TestStaleCacheStillNotifiesAndRefreshes(t *testing.T) {
+	env := NewEnv(t)
+	writeUpdateCache(t, env, "2098.1.0", true, "2000-01-01T00:00:00Z")
+	url, requests := releaseMetadataServer(t, "2099.1.0")
+
+	assertContains(t, env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t).Stderr, updateNotice+": 2098.1.0")
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("metadata requests = %d, want 1", got)
+	}
+	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice+": 2099.1.0")
 }
 
 func TestCachedCurrentVersionDoesNotPrintNotice(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, everrcli.Version, true, "2099-01-01T00:00:00Z")
-	assertNotContains(t, env.Run("skills", "list").Success(t).Stdout, updateNotice)
+	writeUpdateCache(t, env, everrcli.Version, true, freshCheck)
+	assertNotContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
 }
 
-func TestWrapStdoutIsNotPrefixedByUpdateNotice(t *testing.T) {
-	env := NewEnv(t).Setenv("EVERR_OTLP_HTTP_ORIGIN", "http://127.0.0.1:9")
-	writeUpdateCache(t, env, "2099.1.0", true, "2099-01-01T00:00:00Z")
-	if out := env.Run("wrap", "--", "sh", "-c", "printf 'child stdout\\n'").Failure(t, 2).Stdout; out != "" {
-		t.Fatalf("stdout = %q", out)
+func TestCIAndOptOutSilenceTheNoticeAndTheCheck(t *testing.T) {
+	for _, kv := range [][2]string{{"CI", "true"}, {"EVERR_NO_UPDATE_NOTICE", "1"}} {
+		t.Run(kv[0], func(t *testing.T) {
+			env := NewEnv(t)
+			writeUpdateCache(t, env, "2099.1.0", true, "2000-01-01T00:00:00Z")
+			url, requests := releaseMetadataServer(t, "2099.1.0")
+			res := env.WithReleaseMetadataURL(url).Setenv(kv[0], kv[1]).Run("skills", "list").Success(t)
+			assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
+			if got := requests.Load(); got != 0 {
+				t.Fatalf("metadata requests = %d, want 0", got)
+			}
+		})
 	}
+}
+
+func TestUnsavableCheckStillPrintsTheNotice(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	env := NewEnv(t)
+	dataDir := platformDataLocalDir(env.HomeDir)
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dataDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+	url, _ := releaseMetadataServer(t, "2099.1.0")
+
+	res := env.WithReleaseMetadataURL(url).Run("skills", "list").Success(t)
+	assertContains(t, res.Stderr, updateNotice+": 2099.1.0")
+	assertNotContains(t, res.Stdout, updateNotice)
+}
+
+func TestCIFalseKeepsTheNotice(t *testing.T) {
+	env := NewEnv(t).Setenv("CI", "false")
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	assertContains(t, env.Run("skills", "list").Success(t).Stderr, updateNotice)
+}
+
+func TestUpgradePrintsNoNotice(t *testing.T) {
+	env := NewEnv(t)
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	url, _ := releaseMetadataServer(t, everrcli.Version)
+	res := env.WithReleaseMetadataURL(url).Run("upgrade").Success(t)
+	assertContains(t, res.Stdout, "Already up to date")
+	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
+}
+
+func TestWrapPrintsNoNotice(t *testing.T) {
+	env := NewEnv(t).Setenv("EVERR_OTLP_HTTP_ORIGIN", "http://127.0.0.1:9")
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	res := env.Run("wrap", "--", "sh", "-c", "printf 'child stdout\\n'").Failure(t, 2)
+	if res.Stdout != "" {
+		t.Fatalf("stdout = %q", res.Stdout)
+	}
+	assertNotContains(t, res.Stderr, updateNotice)
 }
 
 func TestVersionFlagRemainsAvailableWithoutNotice(t *testing.T) {
 	env := NewEnv(t)
-	writeUpdateCache(t, env, "2099.1.0", true, "2099-01-01T00:00:00Z")
-	out := env.Run("--version").Success(t).Stdout
-	assertContains(t, out, "everr")
-	assertNotContains(t, out, updateNotice)
+	writeUpdateCache(t, env, "2099.1.0", true, freshCheck)
+	res := env.Run("--version").Success(t)
+	assertContains(t, res.Stdout, "everr")
+	assertNotContains(t, res.Stdout+res.Stderr, updateNotice)
 }

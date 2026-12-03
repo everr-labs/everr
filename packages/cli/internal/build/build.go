@@ -33,6 +33,12 @@ var commandName = sync.OnceValue(func() string {
 	return "everr"
 })
 
+// UserAgent identifies this CLI build in outgoing HTTP requests, so the
+// server can tell which versions are still in use.
+func UserAgent() string {
+	return fmt.Sprintf("everr-cli/%s (%s/%s)", Version(), runtime.GOOS, runtime.GOARCH)
+}
+
 // CommandName is the name users type to run this binary: everr-dev for
 // installed debug builds, everr otherwise.
 func CommandName() string { return commandName() }

@@ -48,7 +48,6 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().SetInterspersed(false)
 	cmdutil.Positionals(cmd, cmdutil.Arg{Name: "COMMAND", Help: "Command and arguments to run", Variadic: true})
 	// stdout carries the wrapped command's output untouched.
-	cmdutil.SetHumanStdout(cmd, func(bool) bool { return false })
 	return cmd
 }
 
