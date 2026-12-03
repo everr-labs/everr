@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -51,26 +52,31 @@ const (
 
 // Config configures the profiler. Unset fields fall back to the standard
 // OpenTelemetry environment variables.
+//
+// Endpoint, EndpointURL, Insecure and Headers behave like the OTel Go
+// OTLP/HTTP exporters' WithEndpoint, WithEndpointURL, WithInsecure and
+// WithHeaders. The environment is read first (OTEL_EXPORTER_OTLP_ENDPOINT as a
+// base URL, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT as is,
+// OTEL_EXPORTER_OTLP_INSECURE, and the matching _HEADERS variables), then
+// these fields override it. With nothing set, profiles go to
+// https://localhost:4318/v1development/profiles.
 type Config struct {
 	// Endpoint is the host and port profiles are sent to, such as
-	// "ingest.example.com:443", with no scheme or path, in the shape of the
-	// OTel Go exporters' WithEndpoint. Profiles go to /v1development/profiles
-	// over HTTPS, or HTTP when Insecure is set. Unlike WithEndpoint, it takes
-	// nothing from the environment: the scheme and path never come from
-	// OTEL_EXPORTER_OTLP_ENDPOINT. Set Endpoint or EndpointURL, not both. When
-	// neither is set, OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT is used as is, or
-	// OTEL_EXPORTER_OTLP_ENDPOINT with /v1development/profiles appended.
+	// "ingest.example.com:443", with no scheme or path. It replaces only the
+	// host: the scheme and path still come from the environment, defaulting
+	// to HTTPS and /v1development/profiles. Set Endpoint or EndpointURL, not
+	// both.
 	Endpoint string
 	// EndpointURL is the full URL profiles are posted to, such as
-	// "https://ingest.example.com/v1development/profiles", in the shape of the
-	// OTel Go exporters' WithEndpointURL. Its path is used as is.
+	// "https://ingest.example.com/v1development/profiles". Its scheme decides
+	// between HTTP and HTTPS, and its path is used as is.
 	EndpointURL string
-	// Insecure sends to Endpoint over HTTP instead of HTTPS. URLs, from
-	// EndpointURL or the environment, carry their own scheme.
+	// Insecure sends over HTTP instead of HTTPS.
 	Insecure bool
 	// Headers are sent with every export, for example
-	// {"Authorization": "Bearer <ingest-key>"}. Merged over
-	// OTEL_EXPORTER_OTLP_HEADERS and OTEL_EXPORTER_OTLP_PROFILES_HEADERS.
+	// {"Authorization": "Bearer <ingest-key>"}. When set, they replace the
+	// headers from OTEL_EXPORTER_OTLP_HEADERS and
+	// OTEL_EXPORTER_OTLP_PROFILES_HEADERS.
 	Headers map[string]string
 	// ServiceName sets service.name. Defaults to OTEL_SERVICE_NAME.
 	ServiceName string
@@ -113,8 +119,7 @@ type resolved struct {
 	cpu      bool
 }
 
-// Start begins profiling. It fails when no endpoint is configured or the
-// endpoint is invalid. When OTEL_SDK_DISABLED is true, it returns a profiler
+// Start begins profiling. It fails when the endpoint is invalid. When OTEL_SDK_DISABLED is true, it returns a profiler
 // that does nothing.
 func Start(cfg Config) (*Profiler, error) {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("OTEL_SDK_DISABLED")), "true") {
@@ -277,12 +282,13 @@ func resolve(cfg Config) (resolved, error) {
 		return resolved{}, err
 	}
 
+	// Each source replaces the previous one, as in the OTel Go exporters.
 	headers := parseList(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"))
-	for k, v := range parseList(os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS")) {
-		headers[k] = v
+	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS"); v != "" {
+		headers = parseList(v)
 	}
-	for k, v := range cfg.Headers {
-		headers[k] = v
+	if cfg.Headers != nil {
+		headers = maps.Clone(cfg.Headers)
 	}
 
 	resource := parseList(os.Getenv("OTEL_RESOURCE_ATTRIBUTES"))
@@ -296,7 +302,7 @@ func resolve(cfg Config) (resolved, error) {
 		resource["service.name"] = "unknown_service:" + executableName()
 	}
 	if resource["service.instance.id"] == "" {
-		resource["service.instance.id"] = newInstanceID()
+		resource["service.instance.id"] = instanceID()
 	}
 	resource["process.runtime.name"] = "go"
 	resource["process.runtime.version"] = runtime.Version()
@@ -313,49 +319,80 @@ func resolve(cfg Config) (resolved, error) {
 	return resolved{endpoint: endpoint, headers: headers, resource: resource, interval: interval, client: client, cpu: !cfg.DisableCPU}, nil
 }
 
-// resolveEndpoint follows the OTel Go OTLP/HTTP exporters: Endpoint is a
-// host and port, EndpointURL and OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT are used
-// as is, and OTEL_EXPORTER_OTLP_ENDPOINT is a base URL for the signal path.
+// resolveEndpoint follows the OTel Go OTLP/HTTP exporters: the environment
+// sets the scheme, host and path, then the Config fields override parts of
+// them.
 func resolveEndpoint(cfg Config) (string, error) {
-	switch {
-	case cfg.Endpoint != "" && cfg.EndpointURL != "":
+	if cfg.Endpoint != "" && cfg.EndpointURL != "" {
 		return "", errors.New("profiler: set Config.Endpoint or Config.EndpointURL, not both")
-	case cfg.Endpoint != "":
-		scheme := "https"
-		if cfg.Insecure {
-			scheme = "http"
+	}
+	t := target{host: "localhost:4318", path: profilesPath}
+	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
+		if err := t.setURL("OTEL_EXPORTER_OTLP_ENDPOINT", v, true); err != nil {
+			return "", err
 		}
-		u, err := url.Parse(scheme + "://" + cfg.Endpoint + profilesPath)
-		// A scheme, path or query in Endpoint leaves a different host, and
-		// url.Parse rejects spaces and ports that are not numbers.
-		if err != nil || u.Host != cfg.Endpoint || u.Hostname() == "" || u.Path != profilesPath {
-			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
-		}
-		return u.String(), nil
-	case cfg.EndpointURL != "":
-		return endpointURL("Config.EndpointURL", cfg.EndpointURL, false)
 	}
 	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT"); v != "" {
-		return endpointURL("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", v, false)
+		if err := t.setURL("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", v, false); err != nil {
+			return "", err
+		}
 	}
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); v != "" {
-		return endpointURL("OTEL_EXPORTER_OTLP_ENDPOINT", v, true)
+	for _, name := range []string{"OTEL_EXPORTER_OTLP_INSECURE", "OTEL_EXPORTER_OTLP_PROFILES_INSECURE"} {
+		if v := os.Getenv(name); v != "" {
+			t.insecure = strings.EqualFold(strings.TrimSpace(v), "true")
+		}
 	}
-	return "", errors.New("profiler: no endpoint, set Config.Endpoint, Config.EndpointURL or OTEL_EXPORTER_OTLP_ENDPOINT")
+
+	if cfg.Endpoint != "" {
+		u, err := url.Parse("http://" + cfg.Endpoint + "/")
+		// A scheme, path or query in Endpoint leaves a different host, and
+		// url.Parse rejects spaces and ports that are not numbers.
+		if err != nil || u.Host != cfg.Endpoint || u.Hostname() == "" || u.Path != "/" {
+			return "", fmt.Errorf("profiler: Config.Endpoint %q must be a host and port, such as ingest.example.com:443; set Config.EndpointURL for a URL", cfg.Endpoint)
+		}
+		t.host = cfg.Endpoint
+	}
+	if cfg.EndpointURL != "" {
+		if err := t.setURL("Config.EndpointURL", cfg.EndpointURL, false); err != nil {
+			return "", err
+		}
+	}
+	if cfg.Insecure {
+		t.insecure = true
+	}
+
+	scheme := "https"
+	if t.insecure {
+		scheme = "http"
+	}
+	return (&url.URL{Scheme: scheme, Host: t.host, Path: t.path}).String(), nil
 }
 
-func endpointURL(source, raw string, base bool) (string, error) {
+type target struct {
+	host     string
+	path     string
+	insecure bool
+}
+
+// setURL applies an endpoint URL. A base URL, as OTEL_EXPORTER_OTLP_ENDPOINT
+// is, gets the profiles path appended. Any other URL is used as is, with an
+// empty path meaning the root.
+func (t *target) setURL(source, raw string, base bool) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("profiler: %s %q is not an http or https URL", source, raw)
+		return fmt.Errorf("profiler: %s %q is not an http or https URL", source, raw)
 	}
-	u.RawPath = ""
-	if base {
-		u.Path = path.Join("/", u.Path, profilesPath)
-	} else if u.Path == "" {
-		u.Path = "/"
+	t.host = u.Host
+	t.insecure = u.Scheme == "http"
+	switch {
+	case base:
+		t.path = path.Join("/", u.Path, profilesPath)
+	case u.Path == "":
+		t.path = "/"
+	default:
+		t.path = u.Path
 	}
-	return u.String(), nil
+	return nil
 }
 
 // parseList reads the key1=value1,key2=value2 format the OTel environment
@@ -376,15 +413,16 @@ func parseList(s string) map[string]string {
 	return out
 }
 
-// newInstanceID returns a random version 4 UUID, as semantic conventions
-// suggest for service.instance.id when nothing better identifies the process.
-func newInstanceID() string {
+// instanceID is a random version 4 UUID, generated once per process, as
+// semantic conventions recommend for service.instance.id when nothing else
+// identifies the instance.
+var instanceID = sync.OnceValue(func() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
+})
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {

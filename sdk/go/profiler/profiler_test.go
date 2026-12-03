@@ -236,29 +236,54 @@ func TestDisabledSDKSendsNothing(t *testing.T) {
 
 func TestEndpointResolution(t *testing.T) {
 	tests := []struct {
-		name         string
-		cfg          Config
-		env, envBase string
-		want         string
+		name                      string
+		cfg                       Config
+		env, envBase, envInsecure string
+		want                      string
 	}{
+		{name: "nothing set", want: "https://localhost:4318/v1development/profiles"},
 		{name: "host and port", cfg: Config{Endpoint: "ingest.example.com:443"}, want: "https://ingest.example.com:443/v1development/profiles"},
-		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
 		{name: "insecure host and port", cfg: Config{Endpoint: "localhost:4318", Insecure: true}, want: "http://localhost:4318/v1development/profiles"},
+		{name: "IPv6 host and port", cfg: Config{Endpoint: "[::1]:4318", Insecure: true}, want: "http://[::1]:4318/v1development/profiles"},
+		{name: "host keeps the scheme and base path from env", cfg: Config{Endpoint: "other:4318"}, envBase: "http://collector:4318/otlp", want: "http://other:4318/otlp/v1development/profiles"},
 		{name: "URL used as is", cfg: Config{EndpointURL: "https://ingest.example.com/custom"}, want: "https://ingest.example.com/custom"},
 		{name: "URL without a path", cfg: Config{EndpointURL: "https://ingest.example.com"}, want: "https://ingest.example.com/"},
-		{name: "config wins over env", cfg: Config{Endpoint: "a.example.com:443"}, envBase: "https://b.example.com", want: "https://a.example.com:443/v1development/profiles"},
+		{name: "URL wins over env", cfg: Config{EndpointURL: "https://a.example.com/p"}, envBase: "http://b.example.com", want: "https://a.example.com/p"},
 		{name: "signal env used as is", env: "http://collector:4318/p", envBase: "https://b.example.com", want: "http://collector:4318/p"},
 		{name: "base env gets the signal path", envBase: "https://ingest.example.com/otlp/", want: "https://ingest.example.com/otlp/v1development/profiles"},
+		{name: "insecure env", envBase: "https://collector:4318", envInsecure: "true", want: "http://collector:4318/v1development/profiles"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", tt.env)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", tt.envBase)
+			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", tt.envInsecure)
+			t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_INSECURE", "")
 			got, err := resolveEndpoint(tt.cfg)
 			if err != nil || got != tt.want {
 				t.Fatalf("resolveEndpoint = %q, %v; want %q", got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestHeadersReplaceLowerPrecedenceSources(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "a=1,b=2")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "")
+	r, _ := resolve(Config{})
+	if len(r.headers) != 2 || r.headers["a"] != "1" {
+		t.Errorf("headers = %v, want the generic env headers", r.headers)
+	}
+
+	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_HEADERS", "c=3")
+	r, _ = resolve(Config{})
+	if len(r.headers) != 1 || r.headers["c"] != "3" {
+		t.Errorf("headers = %v, want only the profiles env headers", r.headers)
+	}
+
+	r, _ = resolve(Config{Headers: map[string]string{"d": "4"}})
+	if len(r.headers) != 1 || r.headers["d"] != "4" {
+		t.Errorf("headers = %v, want only the configured headers", r.headers)
 	}
 }
 
@@ -361,25 +386,23 @@ func TestServiceInstanceID(t *testing.T) {
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "")
 
 	a, _ := resolve(Config{})
-	b, _ := resolve(Config{})
+	b, _ := resolve(Config{Interval: time.Minute})
 	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(a.resource["service.instance.id"]) {
 		t.Errorf("service.instance.id = %q, want a version 4 UUID", a.resource["service.instance.id"])
 	}
-	if a.resource["service.instance.id"] == "" || a.resource["service.instance.id"] == b.resource["service.instance.id"] {
-		t.Errorf("service.instance.id = %q and %q, want distinct generated IDs", a.resource["service.instance.id"], b.resource["service.instance.id"])
+	if a.resource["service.instance.id"] != b.resource["service.instance.id"] {
+		t.Errorf("service.instance.id = %q and %q, want one ID for the process", a.resource["service.instance.id"], b.resource["service.instance.id"])
+	}
+
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-0")
+	env, _ := resolve(Config{})
+	if got := env.resource["service.instance.id"]; got != "pod-0" {
+		t.Errorf("service.instance.id = %q, want pod-0 from OTEL_RESOURCE_ATTRIBUTES", got)
 	}
 
 	set, _ := resolve(Config{ResourceAttributes: map[string]string{"service.instance.id": "pod-1"}})
 	if got := set.resource["service.instance.id"]; got != "pod-1" {
 		t.Errorf("service.instance.id = %q, want the configured pod-1", got)
-	}
-}
-
-func TestStartWithoutEndpointFails(t *testing.T) {
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
-	t.Setenv("OTEL_EXPORTER_OTLP_PROFILES_ENDPOINT", "")
-	if _, err := Start(Config{}); err == nil {
-		t.Fatal("Start must fail without an endpoint")
 	}
 }
 
