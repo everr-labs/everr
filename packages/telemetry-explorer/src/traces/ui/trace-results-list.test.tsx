@@ -33,9 +33,12 @@ import { TraceResultsList } from "./trace-results-list";
 // and a target no longer in the document never intersects.
 let footerVisible = false;
 const observers = new Set<FakeIntersectionObserver>();
+const created: FakeIntersectionObserver[] = [];
 
 class FakeIntersectionObserver {
-  constructor(private callback: IntersectionObserverCallback) {}
+  constructor(private callback: IntersectionObserverCallback) {
+    created.push(this);
+  }
   observe(target: Element) {
     observers.add(this);
     if (footerVisible && target.isConnected) this.report();
@@ -61,6 +64,7 @@ function scrollToEnd() {
 beforeEach(() => {
   footerVisible = false;
   observers.clear();
+  created.length = 0;
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
 });
 
@@ -268,5 +272,18 @@ describe("TraceResultsList", () => {
       }),
     );
     expect(onLoadMore).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores an intersection queued before the load failed", () => {
+    const onLoadMore = vi.fn();
+    const rows = [row({ traceId: "a" })];
+    const { rerender } = renderList({ rows, hasMore: true, onLoadMore });
+    const queued = created.at(-1);
+
+    rerender(list({ rows, hasMore: true, isError: true, error: new Error("boom"), onLoadMore }));
+    // A real observer still runs its callback for an entry it queued before
+    // `disconnect()`.
+    act(() => queued?.report());
+    expect(onLoadMore).not.toHaveBeenCalled();
   });
 });

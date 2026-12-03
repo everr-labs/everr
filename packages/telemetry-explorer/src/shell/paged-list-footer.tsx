@@ -41,10 +41,15 @@ function useLoadMoreSentinel(enabled: boolean, rowCount: number, onLoadMore: () 
 
   useEffect(() => {
     if (!enabled || !sentinel) return;
+    // `disconnect()` keeps entries already queued, and the callback still runs
+    // for them. Without this flag, an observer cleaned up by a failed load
+    // could start one more page.
+    let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (!active || !entries.some((entry) => entry.isIntersecting)) return;
         // One page per observer: the next one starts once the page lands.
+        active = false;
         observer.disconnect();
         loadMore();
       },
@@ -54,7 +59,10 @@ function useLoadMoreSentinel(enabled: boolean, rowCount: number, onLoadMore: () 
       },
     );
     observer.observe(sentinel);
-    return () => observer.disconnect();
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [enabled, rowCount, sentinel]);
 
   return setSentinel;
