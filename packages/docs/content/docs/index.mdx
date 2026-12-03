@@ -29,16 +29,28 @@ We believe observability should be a first-class citizen in every project, from 
 ## How it works
 
 <Flow>
-  <FlowStep step={1} icon={<Sparkles />} title="Instrument" command="everr skills install --all">
+  <FlowStep
+    step={1}
+    accent="blue"
+    icon={<Sparkles />}
+    title="Instrument"
+    command="everr skills install --all"
+  >
     Your coding agent adds OpenTelemetry to your app with the Everr skills and checks the data
     against a local collector before you push. Or wire it up by hand: Everr speaks OTLP.
   </FlowStep>
-  <FlowStep step={2} icon={<Telescope />} title="Explore" command={'everr local query "<SQL>"'}>
+  <FlowStep
+    step={2}
+    accent="green"
+    icon={<Telescope />}
+    title="Explore"
+    command={'everr local query "<SQL>"'}
+  >
     Traces, logs, and metrics land in one place, linked by trace. Query them in SQL from the CLI or
     the browser, locally while you develop and in Everr Cloud or your own installation in
     production.
   </FlowStep>
-  <FlowStep step={3} icon={<Siren />} title="Act" command="everr apply ./everr">
+  <FlowStep step={3} accent="peach" icon={<Siren />} title="Act" command="everr apply ./everr">
     Dashboards, alerts, and runbooks are files in your repo, reviewed in a pull request and
     published with `everr apply`. Alerts reach Slack, Discord, Telegram, or any webhook, with the
     runbook attached.

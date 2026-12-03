@@ -2,16 +2,15 @@ import { cn } from "@everr/ui/lib/utils";
 import Link from "fumadocs-core/link";
 import type * as PageTree from "fumadocs-core/page-tree";
 import { DocsTitle } from "fumadocs-ui/layouts/notebook/page";
+import { useCopyButton } from "fumadocs-ui/utils/use-copy-button";
 import { ArrowRight, Check, Copy } from "lucide-react";
-import { type ReactNode, createContext, use, useRef, useState } from "react";
+import { type ReactNode, createContext, use } from "react";
 import { Mascot } from "@/components/mascot";
 import { Button } from "@/components/ui/button";
 import { docsSections, sectionAccent, sectionPages } from "./sections";
 
 /** The docs page tree, for home components that list the sections */
 export const HomeTreeContext = createContext<PageTree.Root | null>(null);
-
-const INSTALL_COMMAND = "curl -fsSL https://everr.dev/install.sh | sh";
 
 export function DocsHero({ title, description }: { title: string; description?: string }) {
   return (
@@ -44,7 +43,7 @@ export function DocsHero({ title, description }: { title: string; description?: 
           </Button>
         </div>
         <CopyCommand
-          command={INSTALL_COMMAND}
+          command="curl -fsSL https://everr.dev/install.sh | sh"
           className="mt-6 animate-[rise_0.8s_var(--ease-out-expo)_0.2s_both]"
         />
       </div>
@@ -97,14 +96,7 @@ function SignalChip({ className, children }: { className: string; children: Reac
 }
 
 function CopyCommand({ command, className }: { command: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const copy = async () => {
-    await navigator.clipboard.writeText(command);
-    setCopied(true);
-    clearTimeout(reset.current);
-    reset.current = setTimeout(() => setCopied(false), 1500);
-  };
+  const [copied, copy] = useCopyButton(() => navigator.clipboard.writeText(command));
   return (
     <div
       className={cn(
@@ -118,7 +110,7 @@ function CopyCommand({ command, className }: { command: string; className?: stri
       </code>
       <button
         type="button"
-        onClick={() => void copy()}
+        onClick={copy}
         aria-label={copied ? "Copied" : "Copy the install command"}
         className="flex size-7 shrink-0 items-center justify-center rounded-md text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground [&_svg]:size-3.5"
       >
@@ -137,53 +129,54 @@ export function Lead({ children }: { children: ReactNode }) {
   );
 }
 
-// Each stage of the flow wears its own color, as `--stage`. Whole classes, so Tailwind finds them
-const STAGE_ACCENTS = [
-  "[--stage:var(--ctp-blue)]",
-  "[--stage:var(--ctp-green)]",
-  "[--stage:var(--ctp-peach)]",
-];
+// The colors a step or pillar can wear, as `--tint`. Whole classes, so Tailwind finds them
+const ACCENTS = {
+  blue: "[--tint:var(--ctp-blue)]",
+  mauve: "[--tint:var(--ctp-mauve)]",
+  green: "[--tint:var(--ctp-green)]",
+  peach: "[--tint:var(--ctp-peach)]",
+};
+
+type Accent = keyof typeof ACCENTS;
 
 export function Flow({ children }: { children: ReactNode }) {
   return <ol className="not-prose my-6 grid gap-4 md:grid-cols-3">{children}</ol>;
 }
 
-/** A stage of how Everr works, with the command that does it. Its place in the flow sets its color */
+/** A stage of how Everr works, with the command that does it */
 export function FlowStep({
   icon,
   title,
   command,
   step,
+  accent,
   children,
 }: {
   icon: ReactNode;
   title: string;
   command: string;
-  step: 1 | 2 | 3;
+  step: number;
+  accent: Accent;
   children: ReactNode;
 }) {
   return (
     <li
       className={cn(
-        STAGE_ACCENTS[step - 1],
+        ACCENTS[accent],
         "group/stage relative flex flex-col rounded-xl border bg-fd-card/40 p-5",
       )}
     >
       {/* The connector to the next stage */}
-      {step < 3 && (
-        <span
-          aria-hidden="true"
-          className="absolute top-9 -right-4 z-10 hidden size-4 items-center justify-center text-fd-muted-foreground md:flex [&_svg]:size-4"
-        >
-          <ArrowRight />
-        </span>
-      )}
+      <ArrowRight
+        aria-hidden="true"
+        className="absolute top-9 -right-4 hidden size-4 text-fd-muted-foreground md:block md:group-last/stage:hidden"
+      />
       <div className="flex items-center gap-3">
-        <span className="relative flex size-10 items-center justify-center rounded-lg bg-(--stage)/12 text-(--stage) ring-1 ring-(--stage)/25 [&_svg]:size-5">
+        <span className="flex size-10 items-center justify-center rounded-lg bg-(--tint)/12 text-(--tint) ring-1 ring-(--tint)/25 [&_svg]:size-5">
           {icon}
         </span>
         <span className="flex flex-col">
-          <span className="font-mono text-[0.6875rem] tracking-wider text-(--stage) uppercase">
+          <span className="font-mono text-[0.6875rem] tracking-wider text-(--tint) uppercase">
             Step {step}
           </span>
           <span className="text-base font-semibold">{title}</span>
@@ -191,7 +184,7 @@ export function FlowStep({
       </div>
       <p className="mt-4 mb-4 text-sm leading-relaxed text-fd-muted-foreground">{children}</p>
       <code className="mt-auto block truncate rounded-md border bg-fd-background/60 px-2.5 py-1.5 font-mono text-xs text-fd-foreground/80">
-        <span className="text-(--stage) select-none">$ </span>
+        <span className="text-(--tint) select-none">$ </span>
         {command}
       </code>
     </li>
@@ -201,13 +194,6 @@ export function FlowStep({
 export function Pillars({ children }: { children: ReactNode }) {
   return <div className="not-prose my-6 grid gap-4 sm:grid-cols-2">{children}</div>;
 }
-
-const PILLAR_ACCENTS = {
-  blue: "[--pillar:var(--ctp-blue)]",
-  mauve: "[--pillar:var(--ctp-mauve)]",
-  green: "[--pillar:var(--ctp-green)]",
-  peach: "[--pillar:var(--ctp-peach)]",
-};
 
 export function Pillar({
   icon,
@@ -219,24 +205,24 @@ export function Pillar({
   icon: ReactNode;
   title: string;
   href: string;
-  accent: keyof typeof PILLAR_ACCENTS;
+  accent: Accent;
   children: ReactNode;
 }) {
   return (
     <Link
       href={href}
       className={cn(
-        PILLAR_ACCENTS[accent],
-        "group relative flex gap-4 overflow-hidden rounded-xl border bg-fd-card/40 p-5 transition-colors hover:border-(--pillar)/40 hover:bg-(--pillar)/4",
+        ACCENTS[accent],
+        "group flex gap-4 rounded-xl border bg-fd-card/40 p-5 transition-colors hover:border-(--tint)/40 hover:bg-(--tint)/4",
       )}
     >
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-(--pillar)/12 text-(--pillar) [&_svg]:size-5">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-(--tint)/12 text-(--tint) [&_svg]:size-5">
         {icon}
       </span>
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex items-center gap-1.5 font-semibold">
           {title}
-          <ArrowRight className="size-3.5 -translate-x-1 text-(--pillar) opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
+          <ArrowRight className="size-3.5 -translate-x-1 text-(--tint) opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
         </span>
         <span className="text-sm leading-relaxed text-fd-muted-foreground">{children}</span>
       </span>
