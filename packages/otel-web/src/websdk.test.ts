@@ -8,6 +8,7 @@ import { pageviews } from "./instrumentations/pageviews/index.js";
 import { performance as performanceInstrumentation } from "./instrumentations/performance/index.js";
 import { logger } from "./logger.js";
 import { setRouteResolver } from "./state/route.js";
+import { setAttributes } from "./state/attributes.js";
 import { clearIdentity, identify } from "./state/session.js";
 import { attrs, type OtlpBatch, type OtlpRecord, startClient, UNIQUE_ID } from "./test-kit.js";
 import type { WebSDKOptions } from "./types.js";
@@ -129,6 +130,71 @@ describe("init (anonymized)", () => {
     const [initial] = await records();
     expect(initial.eventName).toBe("everr.browser.page_view");
     expect(attrs(initial)["everr.route.pattern"]).toBe("/home");
+  });
+
+  it("routes a record whose resolver learns the pattern after the record is built", async () => {
+    start();
+    const learned = new Map<string, string>();
+    setRouteResolver({ page: (url) => learned.get(url) });
+    history.pushState(null, "", "/settings");
+    learned.set(window.location.href, "/settings");
+    const all = await records();
+    const view = all.find(
+      (r) => r.eventName === "everr.browser.page_view" && attrs(r)["url.path"] === "/settings",
+    );
+    expect(attrs(view!)["everr.route.pattern"]).toBe("/settings");
+  });
+
+  it("gives page_leave the route of the page that was left", async () => {
+    start();
+    setRouteResolver({
+      page: (url) => (new URL(url).pathname === "/" ? "/home" : "/other"),
+    });
+    history.pushState(null, "", "/pricing");
+    const [initial, leave, spa] = await records();
+    expect(attrs(initial)["everr.route.pattern"]).toBe("/home");
+    expect(leave.eventName).toBe("everr.browser.page_leave");
+    expect(attrs(leave)["everr.route.pattern"]).toBe("/home");
+    expect(attrs(spa)["everr.route.pattern"]).toBe("/other");
+  });
+
+  it("keeps a route set in beforeSend or setAttributes, and hides the route from beforeSend", async () => {
+    const seen: boolean[] = [];
+    start({
+      beforeSend: (item) => {
+        if (item.kind === "log" && item.body === "hooked") {
+          seen.push("everr.route.pattern" in item.attributes);
+          item.attributes["everr.route.pattern"] = "/from-hook";
+        }
+        return item;
+      },
+    });
+    setRouteResolver({ page: () => "/resolved" });
+    logger.info("hooked");
+    setAttributes({ "everr.route.pattern": "/from-ambient" });
+    logger.info("ambient");
+    setAttributes({ "everr.route.pattern": null });
+    const all = await records();
+    expect(seen).toEqual([false]);
+    expect(all.map((r) => attrs(r)["everr.route.pattern"])).toEqual([
+      "/resolved",
+      "/from-hook",
+      "/from-ambient",
+    ]);
+  });
+
+  it("routes a record by its page even when beforeSend rewrites url.full", async () => {
+    start({
+      beforeSend: (item) => {
+        item.attributes["url.full"] = "redacted";
+        return item;
+      },
+    });
+    setRouteResolver({ page: (url) => (url === "redacted" ? null : "/home") });
+    logger.info("redacted url");
+    const all = await records();
+    expect(all.map((r) => attrs(r)["url.full"])).toEqual(["redacted", "redacted"]);
+    expect(all.map((r) => attrs(r)["everr.route.pattern"])).toEqual(["/home", "/home"]);
   });
 
   it("resolves each record's own page URL to a pattern and survives a throwing resolver", async () => {
