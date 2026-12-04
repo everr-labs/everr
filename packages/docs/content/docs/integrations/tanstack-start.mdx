@@ -182,7 +182,7 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
 
 For production, use an API key with the **Send telemetry** capability for the server (see [Production telemetry](/docs/integrations/production-telemetry)), and your public key for the browser:
 
-```ini
+```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
