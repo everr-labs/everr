@@ -20,8 +20,6 @@ Once it's set up, you get:
 - Access to the Cloudflare dashboard for the account that owns the Worker
 - An Everr API key with the **Send telemetry** capability (see [Mint an API key](/docs/integrations/production-telemetry#mint-an-api-key))
 
-Use a regular API key, not a public key. Public keys only work from browser origins you allowlist, and Cloudflare sends its exports from its own servers.
-
 ## Step 1. Add Everr as a destination
 
 Each Cloudflare destination carries one signal, so you create two: one for traces and one for logs.
@@ -97,7 +95,7 @@ npx wrangler deploy
 
 Send a few requests to your Worker, then wait: Cloudflare can take several minutes to deliver exported data.
 
-1. In the Cloudflare dashboard, open **Observability** > **Destinations**. Both destinations should show **Last: n minutes ago**.
+1. In the Cloudflare dashboard, open **Observability** > **Destinations**. Both destinations should show **Last: n minutes ago**. **Never run** means nothing was exported yet: check the Worker got traffic since the deploy and that the destination names in Wrangler match. **Error** means delivery failed, usually because the API key was revoked.
 2. In Everr, open **Traces** and filter by the service. Cloudflare sets `service.name` to the name of your Worker, and `cloud.provider` to `cloudflare`.
 3. Open a trace and check that its logs appear next to it.
 
@@ -135,10 +133,3 @@ These come from Cloudflare's export, which Cloudflare describes as a beta:
 - **Traces stop at Cloudflare.** Cloudflare doesn't propagate trace context to services outside Cloudflare yet, so a request from your Worker to your own backend starts a separate trace.
 - **Short spans can show 0 ms.** The Workers runtime only advances its clock on I/O, so code that does no I/O can report a duration of zero.
 - **Names can change.** Cloudflare hasn't finalized its span and attribute names. Dashboards and alerts built on `cloudflare.*` attributes may need updating as Cloudflare changes them.
-
-## Troubleshooting
-
-- **The destination won't save**: the test export failed. Check the endpoint ends in `/v1/traces` or `/v1/logs`, and that the header value starts with `Bearer `.
-- **The destination shows Never run**: Cloudflare hasn't exported anything yet. Check the Worker got traffic since the deploy, that `enabled` is `true`, that the destination name in Wrangler matches the dashboard, and that `head_sampling_rate` isn't `0`.
-- **The destination shows Error**: Cloudflare could not deliver. The key may have been revoked or lost the **Send telemetry** capability. Mint a new one and update the header on both destinations.
-- **Data shows up under the wrong organization**: the key decides where data goes. Check the destinations use a key from the right organization.
