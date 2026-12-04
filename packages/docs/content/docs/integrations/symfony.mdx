@@ -1,0 +1,520 @@
+---
+title: Symfony
+description: Send traces, logs, metrics, and errors from a Symfony app on PHP-FPM to Everr with the official OpenTelemetry PHP extension and packages. Hand the setup to your agent, or wire it up yourself.
+signals: [traces, logs, metrics, errors]
+icon: SiSymfony
+---
+
+This guide shows you how to send traces, logs, metrics, and errors from a [Symfony](https://symfony.com) app running on PHP-FPM to Everr. It uses only the official OpenTelemetry PHP projects: the `opentelemetry` extension, the PHP SDK, and the Symfony, Doctrine, and Monolog instrumentations. A few short listeners fill in what they miss.
+
+Once it's set up, you get:
+
+- A span for every request, named after its route, such as `GET /orders/{id}`
+- A span for every database query, with the SQL and its placeholders
+- Your Monolog logs, each linked to the request or job that wrote it
+- One error per failed request, console command, or Messenger message, grouped by where it happened
+- Messenger jobs in the same trace as the request that dispatched them
+- Metrics for Messenger: messages consumed, processing time, failures, retries, and messages waiting in each queue
+- PHP runtime metrics (memory, garbage collection, OPcache, and CPU) for the built-in **PHP Runtime** dashboard
+
+<Callout title="Profiles">
+  Everr can't profile PHP apps yet. Traces, logs, metrics, and errors work as described here.
+</Callout>
+
+## Prerequisites
+
+- A Symfony 6.4 or later app on PHP 8.1 or later, served by PHP-FPM. This guide was tested with Symfony 7.4 on PHP 8.4.
+- The Everr CLI, with the local collector running (`everr local start`)
+
+## Let your agent wire it up
+
+```text
+/everr-setup-telemetry Instrument this Symfony app and send traces, logs, metrics, and errors to Everr
+```
+
+The Agent installs the extension and packages, adds every listener below plus the ones this guide only mentions, and checks in your local collector that each failure lands as exactly one error.
+
+## Wire it up by hand
+
+### Step 1. Install the extensions
+
+The `opentelemetry` extension is required: the instrumentation packages hook into Symfony, Doctrine, and PDO through it. The `protobuf` extension is optional but recommended, because encoding OTLP in plain PHP is slow and runs on every request.
+
+In a Docker image based on the official PHP image, install them with PECL and enable them with the image's own helper:
+
+```dockerfile title="Dockerfile"
+FROM php:8.4-fpm
+RUN pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf
+```
+
+The Alpine variants have no compiler, so add the build tools first and remove them afterwards:
+
+```dockerfile title="Dockerfile"
+FROM php:8.4-fpm-alpine
+RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
+    && pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf \
+    && apk del .build-deps
+```
+
+To pin a version, add it to the package name, such as `protobuf-5.36.2`. Anywhere else, use PECL, then enable both extensions in your `php.ini`:
+
+```sh
+pecl install opentelemetry protobuf
+```
+
+Check that PHP loads it:
+
+```sh
+php --ri opentelemetry
+```
+
+### Step 2. Install the packages
+
+```sh
+composer config allow-plugins.tbachert/spi true
+composer require open-telemetry/sdk open-telemetry/exporter-otlp \
+  open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine \
+  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
+  guzzlehttp/guzzle
+```
+
+- `opentelemetry-auto-symfony` traces requests, HttpClient calls, and Messenger.
+- `opentelemetry-auto-doctrine` traces Doctrine DBAL queries. If your app uses PDO without Doctrine, install `open-telemetry/opentelemetry-auto-pdo` instead. Don't install both: every query would show up twice.
+- `opentelemetry-metrics-runtime` reports memory, garbage collection, OPcache, and CPU metrics for each PHP process. It registers itself through the `tbachert/spi` Composer plugin, which is why the first command allows it: without the plugin, the SDK never loads it.
+- The OTLP exporter needs a PSR-18 HTTP client and PSR-17 factories. Guzzle provides both. If your app already has other implementations, you can use them instead.
+
+### Step 3. Configure PHP-FPM
+
+The SDK reads its settings from environment variables when Composer's autoloader runs, before Symfony boots. Symfony's `.env` files load too late, so the SDK never sees them. Set the variables in the environment that starts PHP-FPM, and pass them to the pool:
+
+```ini title="php-fpm.d/www.conf"
+env[OTEL_PHP_AUTOLOAD_ENABLED] = true
+env[OTEL_SERVICE_NAME] = acme-api
+env[OTEL_RESOURCE_ATTRIBUTES] = $OTEL_RESOURCE_ATTRIBUTES
+env[OTEL_EXPORTER_OTLP_ENDPOINT] = $OTEL_EXPORTER_OTLP_ENDPOINT
+env[OTEL_EXPORTER_OTLP_HEADERS] = $OTEL_EXPORTER_OTLP_HEADERS
+env[OTEL_EXPORTER_OTLP_PROTOCOL] = http/protobuf
+env[OTEL_TRACES_EXPORTER] = otlp
+env[OTEL_LOGS_EXPORTER] = otlp
+env[OTEL_METRICS_EXPORTER] = otlp
+env[OTEL_PROPAGATORS] = tracecontext,baggage
+env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
+env[OTEL_PHP_MONOLOG_ATTRIB_MODE] = otel
+```
+
+Replace `acme-api` with a name that identifies your app. Set the same variables for your console commands and Messenger workers, which run outside FPM.
+
+`lowmemory` temporality matters on FPM. Every request starts with fresh counters, so your counters and histograms are sent as deltas, which Everr adds up. The runtime metrics stay cumulative for each PHP process: with `delta`, each request would resend its process's whole CPU time and memory history as if it were new.
+
+### Step 4. Send logs and errors
+
+Register the OpenTelemetry Monolog handler as a service:
+
+```yaml title="config/services.yaml"
+services:
+  OpenTelemetry\API\Logs\LoggerProviderInterface:
+    factory: ['OpenTelemetry\API\Globals', "loggerProvider"]
+  OpenTelemetry\Contrib\Logs\Monolog\HandlerConfiguration:
+    arguments:
+      $mode: "%env(OTEL_PHP_MONOLOG_ATTRIB_MODE)%"
+  OpenTelemetry\Contrib\Logs\Monolog\Handler:
+    arguments:
+      $loggerProvider: '@OpenTelemetry\API\Logs\LoggerProviderInterface'
+      $level: !php/const Monolog\Level::Info
+      $config: '@OpenTelemetry\Contrib\Logs\Monolog\HandlerConfiguration'
+```
+
+Then add it to Monolog's handlers:
+
+```yaml title="config/packages/monolog.yaml"
+monolog:
+  handlers:
+    otel:
+      type: service
+      id: OpenTelemetry\Contrib\Logs\Monolog\Handler
+```
+
+Each log carries the trace and span it was written in. With `OTEL_PHP_MONOLOG_ATTRIB_MODE=otel`, your context keys become log attributes as written, and an `exception` in the context becomes `exception.type`, `exception.message`, and `exception.stacktrace`.
+
+That's all Everr needs for errors, because Symfony already logs every failure with its exception: uncaught exceptions in controllers (including PHP errors such as calling an undefined function), exceptions in console commands, and Messenger messages that fail for the last time. Retries are logged as warnings, so they don't count as errors. Log the failures your code catches the same way:
+
+```php
+$logger->error('order.charge.failed', ['exception' => $e]);
+```
+
+Symfony also logs 4xx responses, such as a 404, as errors. Lower them to notices for this handler, so they don't show up as errors in Everr:
+
+```php title="src/Telemetry/ClientErrorLevel.php"
+<?php
+
+namespace App\Telemetry;
+
+use Monolog\Attribute\AsMonologProcessor;
+use Monolog\Level;
+use Monolog\LogRecord;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+#[AsMonologProcessor(handler: 'otel')]
+final class ClientErrorLevel
+{
+    public function __invoke(LogRecord $record): LogRecord
+    {
+        $error = $record->context['exception'] ?? null;
+        if ($record->channel === 'request' && $error instanceof HttpExceptionInterface && $error->getStatusCode() < 500) {
+            return $record->with(level: Level::Notice);
+        }
+
+        return $record;
+    }
+}
+```
+
+Console commands have no span of their own, so their errors arrive without a trace. Once Messenger jobs join the request's trace ([step 6](#step-6-join-messenger-jobs-to-the-request-that-sent-them)), the final failure of a message is linked to that trace, but to the dispatch span rather than the one that failed. The setup skill adds a span for each console command and a Messenger middleware that links the final failure to its span.
+
+### Step 5. Name request spans after their route
+
+The Symfony instrumentation names request spans after the route's name, such as `GET app_order_show`, and sets `http.route` to it. Everr groups requests by route template, like `/orders/{id}`, which is also what the OpenTelemetry conventions ask for. This listener puts the template in place of the name just before the instrumentation reads it, and sends it in an `x-everr-route` response header for [the browser SDK](/docs/integrations/browser-telemetry):
+
+```php title="src/Telemetry/RouteTemplate.php"
+<?php
+
+namespace App\Telemetry;
+
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\Event\TerminateEvent;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouterInterface;
+use Symfony\Contracts\Cache\CacheInterface;
+
+final readonly class RouteTemplate
+{
+    public function __construct(
+        private RouterInterface $router,
+        #[Autowire(service: 'cache.system')] private CacheInterface $cache,
+    ) {}
+
+    #[AsEventListener]
+    public function onResponse(ResponseEvent $event): void
+    {
+        $name = $event->getRequest()->attributes->get('_route');
+        if (!$event->isMainRequest() || !is_string($name)) {
+            return;
+        }
+        // Loading the route collection is slow, so keep a name => path map until the next cache:clear.
+        $paths = $this->cache->get('app.route_paths', fn () => array_map(
+            fn (Route $route) => $route->getPath(),
+            $this->router->getRouteCollection()->all(),
+        ));
+        if (isset($paths[$name])) {
+            $event->getResponse()->headers->set('x-everr-route', $paths[$name]);
+        }
+    }
+
+    // Runs after the other listeners, right before the instrumentation names the span from `_route`.
+    #[AsEventListener(priority: -4096)]
+    public function onTerminate(TerminateEvent $event): void
+    {
+        if ($path = $event->getResponse()->headers->get('x-everr-route')) {
+            $event->getRequest()->attributes->set('_route', $path);
+        }
+    }
+}
+```
+
+`onTerminate` changes `_route` at the very end of the request, when only listeners with a lower priority still run. Requests that match no route keep the span name `GET` and get no header.
+
+The Symfony instrumentation briefly used route templates, but went back to route names because loading the route collection on every request was too slow ([opentelemetry-php#2083](https://github.com/open-telemetry/opentelemetry-php/issues/2083)). An opt-in fix that caches templates is in review ([opentelemetry-php-contrib#755](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/755)). Once it's released, `onTerminate` is no longer needed, but keep `onResponse` for the `x-everr-route` header.
+
+### Step 6. Join Messenger jobs to the request that sent them
+
+The Symfony instrumentation creates spans when a message is dispatched, sent, and consumed, but the worker starts a new trace for every message. To join them, carry the trace context in a stamp:
+
+```php title="src/Telemetry/TraceStamp.php"
+<?php
+
+namespace App\Telemetry;
+
+use Symfony\Component\Messenger\Stamp\StampInterface;
+
+final readonly class TraceStamp implements StampInterface
+{
+    public function __construct(public array $headers) {}
+}
+```
+
+Add it when a message is sent to a transport, and restore it in the worker while the message is handled:
+
+```php title="src/Telemetry/MessengerTraceContext.php"
+<?php
+
+namespace App\Telemetry;
+
+use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ScopeInterface;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+
+final class MessengerTraceContext
+{
+    private ?ScopeInterface $scope = null;
+
+    #[AsEventListener]
+    public function onSend(SendMessageToTransportsEvent $event): void
+    {
+        // A retried message keeps the stamp, and so the trace, of its first dispatch.
+        if ($event->getEnvelope()->last(TraceStamp::class)) {
+            return;
+        }
+        $headers = [];
+        TraceContextPropagator::getInstance()->inject($headers);
+        $event->setEnvelope($event->getEnvelope()->with(new TraceStamp($headers)));
+    }
+
+    #[AsEventListener(priority: -4096)]
+    public function onReceive(WorkerMessageReceivedEvent $event): void
+    {
+        $stamp = $event->getEnvelope()->last(TraceStamp::class);
+        if ($event->shouldHandle() && $stamp) {
+            $this->scope = TraceContextPropagator::getInstance()
+                ->extract($stamp->headers, null, Context::getRoot())
+                ->activate();
+        }
+    }
+
+    #[AsEventListener(priority: -4096)]
+    public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
+    {
+        $this->scope?->detach();
+        $this->scope = null;
+    }
+}
+```
+
+The worker's `CONSUME` spans, and the database queries and logs inside them, then join the trace of the request that dispatched the message.
+
+### Step 7. Add Messenger metrics
+
+Record the [OpenTelemetry messaging metrics](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-metrics/) from the worker's events. PHP has no background thread to export metrics, so a long-running `messenger:consume` worker would only send them when it stops. `onRunning` exports them at most once per second instead:
+
+```php title="src/Telemetry/MessengerMetrics.php"
+<?php
+
+namespace App\Telemetry;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Metrics\MeterInterface;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Messenger\Event\AbstractWorkerMessageEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageRetriedEvent;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
+
+final class MessengerMetrics
+{
+    private int $startedAt = 0;
+    private int $flushAt = 0;
+
+    #[AsEventListener(priority: -4095)]
+    public function onReceive(WorkerMessageReceivedEvent $event): void
+    {
+        $this->startedAt = hrtime(true);
+        $this->meter()->createCounter('messaging.client.consumed.messages', '{message}')
+            ->add(1, $this->attributes($event, 'receive'));
+    }
+
+    #[AsEventListener]
+    public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
+    {
+        $attributes = $this->attributes($event, 'process');
+        if ($event instanceof WorkerMessageFailedEvent) {
+            $error = $event->getThrowable();
+            $error = $error instanceof HandlerFailedException ? ($error->getPrevious() ?? $error) : $error;
+            $attributes['error.type'] = $error::class;
+        }
+        $this->meter()->createHistogram('messaging.process.duration', 's')
+            ->record((hrtime(true) - $this->startedAt) / 1e9, $attributes);
+    }
+
+    #[AsEventListener]
+    public function onRetry(WorkerMessageRetriedEvent $event): void
+    {
+        $this->meter()->createCounter('symfony.messenger.retries', '{retry}')
+            ->add(1, $this->attributes($event, 'process'));
+    }
+
+    #[AsEventListener]
+    public function onRunning(WorkerRunningEvent $event): void
+    {
+        $provider = Globals::meterProvider();
+        if (hrtime(true) >= $this->flushAt && method_exists($provider, 'forceFlush')) {
+            $this->flushAt = hrtime(true) + 1_000_000_000;
+            $provider->forceFlush();
+        }
+    }
+
+    private function meter(): MeterInterface
+    {
+        return Globals::meterProvider()->getMeter('app.messenger');
+    }
+
+    private function attributes(AbstractWorkerMessageEvent $event, string $operation): array
+    {
+        return [
+            'messaging.system.name' => 'symfony_doctrine', // the broker behind your transport, such as rabbitmq
+            'messaging.destination.name' => $event->getReceiverName(),
+            'messaging.operation.name' => $operation,
+            'messaging.operation.type' => $operation,
+            'everr.messaging.message.type' => $event->getEnvelope()->getMessage()::class,
+        ];
+    }
+}
+```
+
+- `messaging.client.consumed.messages` counts every delivery, retries included.
+- `messaging.process.duration` records how long each delivery took. Failed deliveries carry `error.type`, the class of the exception the handler threw.
+- `symfony.messenger.retries` counts deliveries that Messenger will retry. Deliveries that failed for the last time are the failed ones that weren't retried.
+
+If you run several workers, give each one its own `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES`, so you can tell them apart.
+
+### Step 8. Count the messages waiting in each queue
+
+A worker that stopped can't report that messages are piling up, so count them from a separate command and run it on a schedule:
+
+```php title="src/Telemetry/QueueSizeCommand.php"
+<?php
+
+namespace App\Telemetry;
+
+use OpenTelemetry\API\Globals;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Symfony\Contracts\Service\ServiceProviderInterface;
+
+#[AsCommand(name: 'app:telemetry:queue-size')]
+final class QueueSizeCommand extends Command
+{
+    public function __construct(
+        #[Autowire(service: 'messenger.receiver_locator')] private ServiceProviderInterface $receivers,
+    ) {
+        parent::__construct();
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        $gauge = Globals::meterProvider()->getMeter('app.messenger')
+            ->createGauge('symfony.messenger.queue.messages', '{message}');
+        foreach (array_keys($this->receivers->getProvidedServices()) as $name) {
+            // The locator lists each transport twice: under its name and as messenger.transport.<name>.
+            if (str_starts_with($name, 'messenger.transport.') && $this->receivers->has(substr($name, 20))) {
+                continue;
+            }
+            $receiver = $this->receivers->get($name);
+            if ($receiver instanceof MessageCountAwareInterface) {
+                $gauge->record($receiver->getMessageCount(), ['messaging.destination.name' => $name]);
+            }
+        }
+
+        return Command::SUCCESS;
+    }
+}
+```
+
+It reports every transport that can count its messages, including the failure transport, so the same metric shows the backlog and the messages that failed for good. Doctrine, Redis, AMQP, and Amazon SQS transports can count. Run it every minute, from cron or another scheduler that starts it as its own process; it sends the gauge when it exits:
+
+```sh
+* * * * * cd /app && bin/console app:telemetry:queue-size
+```
+
+## Configure the endpoint
+
+For local development, use the `otlp:` URL from `everr local status`. From a Docker container, replace `127.0.0.1` with `host.docker.internal`:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
+```
+
+For production, use an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)) and keep it in your secret manager:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.version=<your-release>
+```
+
+- Use the base endpoint. The exporters add `/v1/traces`, `/v1/logs`, and `/v1/metrics`.
+- To sample traces, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG`, such as `0.1`. Logs are still sent for requests that aren't sampled.
+- The SDK sends spans and logs in batches when a request ends. Symfony finishes the response first under FPM, so users don't wait for the export, but the FPM worker does before it takes the next request.
+- Set `OTEL_SDK_DISABLED=true` in the environment your tests start in to send nothing. To turn off one instrumentation, list it in `OTEL_PHP_DISABLED_INSTRUMENTATIONS`, such as `symfony`, `doctrine`, or `pdo`.
+
+## What is sent
+
+| Record           | Example name                        | Attributes                                                                                  |
+| ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| Request span     | `GET /orders/{id}`                  | `http.route`, `http.request.method`, `http.response.status_code`, `url.path`                |
+| Database span    | `SELECT orders`                     | `db.system.name`, `db.query.text`, `db.operation.name`, `db.namespace`, `server.address`    |
+| Messenger spans  | `DISPATCH App\Message\SendInvoice`  | `symfony.messenger.message`, `symfony.messenger.transport`; also `SEND` and `CONSUME` spans |
+| Log              | Your Monolog message                | Your context keys, the trace and span IDs                                                   |
+| Error            | Log with severity `ERROR` or higher | `exception.type`, `exception.message`, `exception.stacktrace`                               |
+| Messenger metric | `messaging.process.duration`        | `messaging.destination.name`, `error.type`, `everr.messaging.message.type`                  |
+| Queue metric     | `symfony.messenger.queue.messages`  | `messaging.destination.name`                                                                |
+
+Queries with bound parameters are recorded with their placeholders, such as `WHERE id = ?`. A value written into the SQL itself is recorded as written, so bind values rather than concatenating them.
+
+## Verify
+
+1. Open a page that queries the database, a page that fails, and a page that dispatches a message, and let a worker handle it.
+2. Check that each failure arrived as one error. Replace `acme-api` with your service name:
+
+```sh
+everr local query "SELECT Timestamp, SeverityText, Body, LogAttributes.\`exception.type\` AS type, TraceId FROM logs WHERE ServiceName = 'acme-api' AND SeverityNumber >= 17 AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp DESC LIMIT 20"
+```
+
+3. Check that the job joined the request's trace:
+
+```sh
+everr local query "SELECT TraceId, groupArray(SpanName) AS spans FROM traces WHERE ServiceName = 'acme-api' AND Timestamp >= now() - INTERVAL 15 MINUTE GROUP BY TraceId HAVING countIf(SpanName LIKE 'CONSUME %') > 0 AND countIf(SpanKind = 'Server') > 0 LIMIT 5"
+```
+
+## Troubleshooting
+
+### Nothing arrives
+
+Check that FPM passes the `OTEL_*` variables to PHP: a value in Symfony's `.env` files doesn't reach the SDK. Set `OTEL_LOG_LEVEL=debug` to print the SDK's own messages to the FPM log. A `No PSR-17 url factory found` message means the exporter has no HTTP client: install `guzzlehttp/guzzle`.
+
+### The PHP Runtime dashboard is empty
+
+Composer didn't run the `tbachert/spi` plugin, so the SDK doesn't know about `opentelemetry-metrics-runtime`. Run `composer config allow-plugins.tbachert/spi true`, then `composer dump-autoload`.
+
+### Every query appears twice
+
+Both the Doctrine and the PDO instrumentation are installed. Remove one, or turn it off with `OTEL_PHP_DISABLED_INSTRUMENTATIONS`.
+
+### 404s show up as errors
+
+Add the `ClientErrorLevel` processor from step 4.
+
+### Worker metrics only arrive when the worker stops
+
+Add the `onRunning` listener from step 7, which exports them while the worker runs.
+
+## Next steps
+
+- [Browser telemetry](/docs/integrations/browser-telemetry): send page views, web vitals, and browser errors, named after the routes in `x-everr-route`
+- [Build your first dashboard](/docs/quick-start/build-your-first-dashboard)
+- [Create your first alert](/docs/quick-start/create-your-first-alert)
