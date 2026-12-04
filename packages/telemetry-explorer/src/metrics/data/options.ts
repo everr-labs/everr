@@ -1,3 +1,4 @@
+import { persistLocally, persistLocallyAs } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { inViewerTimeRange, type TimeRange } from "@everr/ui/lib/time-range";
@@ -24,6 +25,7 @@ export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricC
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.catalog({ ...input, timeRange })),
     placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 
@@ -34,6 +36,7 @@ export function metricMetadataOptions(repo: MetricsRepositoryLike, input: Metric
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.metadata({ ...input, timeRange }),
       ),
+    persister: persistLocally,
   });
 }
 
@@ -43,6 +46,7 @@ export function metricNamesOptions(repo: MetricsRepositoryLike, input: MetricNam
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.names({ ...input, timeRange })),
     placeholderData: keepPreviousData,
+    persister: persistLocally,
   });
 }
 
@@ -60,6 +64,7 @@ export function metricKindOptions(
     queryKey: ["metrics", "kinds", input] as const,
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.kinds({ ...input, timeRange })),
+    persister: persistLocally,
     select: (kinds: string[]): string[] => {
       const present = new Set([...kinds, ...selected]);
       return MetricKindSchema.options.filter((kind) => present.has(kind));
@@ -100,6 +105,9 @@ export function metricSeriesOptions(
         return clock.fromExport ? { ...result, stepFromExport: true } : result;
       }),
     ...REFRESH_KEYED,
+    // The clock's bucket and epoch move on every visit; the chart is its
+    // query and step.
+    persister: persistLocallyAs(["metrics", "series", input, clock.step, clock.fromExport]),
   });
 }
 
@@ -126,6 +134,7 @@ export function metricSummaryQuantilesOptions(
       inViewerTimeRange(input.timeRange, [], (timeRange) =>
         repo.summaryQuantiles({ ...input, timeRange }),
       ),
+    persister: persistLocally,
   });
 }
 
@@ -139,5 +148,6 @@ export function metricExportIntervalOptions(
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.exportInterval({ ...input, timeRange }),
       ),
+    persister: persistLocally,
   });
 }

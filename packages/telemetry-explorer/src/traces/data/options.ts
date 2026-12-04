@@ -1,3 +1,4 @@
+import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import {
   appQueryOptions,
   dataInfiniteQueryOptions,
@@ -101,7 +102,7 @@ export function listServiceIdentitiesOptions(
   repo: TracesRepositoryLike,
   input: { timeRange: TimeRange },
 ) {
-  return appQueryOptions(serviceIdentitiesQuery(repo, input));
+  return appQueryOptions({ ...serviceIdentitiesQuery(repo, input), persister: persistLocally });
 }
 
 /** Shares `listServiceIdentitiesOptions`' cache entry, so the picker shows
@@ -112,6 +113,7 @@ export function serviceNamespaceFilterOptions(
 ) {
   return {
     ...serviceIdentitiesQuery(repo, input),
+    persister: persistLocally,
     select: namespacesOf,
   };
 }

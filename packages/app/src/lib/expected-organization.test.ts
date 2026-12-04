@@ -1,5 +1,6 @@
 import { clearPersistentLocalCache, persistLocally } from "@everr/ui/lib/persistent-local-cache";
 import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
+import { appQueryOptions } from "@everr/ui/lib/query-options";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { expectedOrganizationHeaders, expectOrganization } from "./expected-organization";
@@ -12,12 +13,10 @@ const browser = () => vi.stubGlobal("window", {});
 
 /** One visit: a page that fetches the list, which stores it when the page has a scope. */
 function visit(list: string[]) {
-  // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
-  return new QueryClient().fetchQuery({
-    queryKey: listKey,
-    queryFn: () => list,
-    persister: persistLocally,
-  });
+  return new QueryClient().fetchQuery(
+    // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
+    appQueryOptions({ queryKey: listKey, queryFn: () => list, persister: persistLocally }),
+  );
 }
 
 const stored = () => readActivePersistentLocalCache(listKey);

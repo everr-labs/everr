@@ -1,13 +1,10 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { persistLocally, persistLocallyAs } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import type { QueryClient } from "@tanstack/react-query";
 import type { PanelQuerySource } from "#app/components/dashboards/query-array.ts";
-import type {
-  QueryResultRow,
-  ResolvedTimeRange,
-} from "#app/components/dashboards/visualizations/index.tsx";
+import type { QueryResultRow } from "#app/components/dashboards/visualizations/index.tsx";
 import { createLimiter } from "#app/lib/limiter.ts";
 import { readPanelResponse } from "./columns";
 import type { VariableMeta, VariableValues } from "./interpolate";
@@ -35,6 +32,7 @@ export const dashboardOptions = (project: string, slug: string, preview?: string
     // when a card preview re-enters the viewport). Refresh leaves it alone too,
     // as it reloads only data; a reload picks up an applied change.
     staleTime: Number.POSITIVE_INFINITY,
+    persister: persistLocally,
   });
 
 export const dashboardListOptions = (preview?: string) =>
@@ -62,7 +60,9 @@ export const telemetryCapabilitiesOptions = (from: string, to: string) =>
 
 export const panelQueryOptions = (
   source: PanelQuerySource,
-  /** The page's range, resolved at the instant every panel shares. */
+  /** The range the page shows, such as `now-1h` to `now`. */
+  pageRange: TimeRange,
+  /** `pageRange`, resolved at the instant every panel shares. */
   range: TimeRange,
   /** The page's refresh count, so a refresh refetches a range that resolves the same. */
   epoch: number,
@@ -82,7 +82,7 @@ export const panelQueryOptions = (
     ],
     queryFn: async ({
       signal,
-    }): Promise<{ rows: QueryResultRow[]; timeRange?: ResolvedTimeRange }> => {
+    }): Promise<{ rows: QueryResultRow[]; timeRange?: { from: string; to: string } }> => {
       // `none` is never enabled, but the queryFn must still type-check.
       if (source.kind === "none") return { rows: [] };
       // The server returns the window rounded to whole seconds, and aligned
@@ -98,14 +98,23 @@ export const panelQueryOptions = (
           },
         }),
       );
-      const { rows, timeRange } = await readPanelResponse(response);
-      return { rows, timeRange: { from: new Date(timeRange.from), to: new Date(timeRange.to) } };
+      return readPanelResponse(response);
     },
     enabled:
       source.kind === "ClickHouseSQL" ? source.sql.trim().length > 0 : source.kind === "TestData",
     // A panel that scrolls out of view and back must not refetch. A refresh
     // moves the instant the range is read at, which gives it a new key.
     ...REFRESH_KEYED,
+    // The next visit reads the range at a new instant, so the result is kept
+    // under the range the page shows: the visit starts from the last one.
+    persister: persistLocallyAs([
+      "panel-query",
+      source,
+      pageRange,
+      alignToStep,
+      variables ?? null,
+      variableMeta ?? null,
+    ]),
   });
 
 export const variableOptionsQueryOptions = (query: string, from?: string, to?: string) =>
@@ -116,6 +125,7 @@ export const variableOptionsQueryOptions = (query: string, from?: string, to?: s
         data: { query, ...toViewerTimeRange({ from, to }) },
       }),
     enabled: query.trim().length > 0,
+    persister: persistLocally,
   });
 
 export const cachedDashboard = (

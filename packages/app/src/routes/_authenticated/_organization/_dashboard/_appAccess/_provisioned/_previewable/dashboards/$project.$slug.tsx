@@ -1,4 +1,3 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
 import gridLayoutCSS from "react-grid-layout/css/styles.css?url";
 import gridLayoutOverridesCSS from "#app/components/dashboards/dashboard-grid.css?url";
@@ -7,6 +6,7 @@ import { DashboardProvider } from "#app/components/dashboards/use-dashboard.tsx"
 import { lastViewedDashboard } from "#app/data/dashboards/last-viewed.ts";
 import { cachedDashboardName, dashboardOptions } from "#app/data/dashboards/options.ts";
 import { dashboardTimeDefaults } from "#app/data/dashboards/time-defaults.ts";
+import { useSuspenseQueryOrNotFound } from "#app/lib/use-suspense-query-or-not-found.ts";
 
 export const Route = createFileRoute(
   "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug",
@@ -95,7 +95,7 @@ function DashboardLayout() {
   // single source of truth; the loader has already ensured the data.
   const {
     data: { document },
-  } = useSuspenseQuery(dashboardOptions(project, slug, preview));
+  } = useSuspenseQueryOrNotFound(dashboardOptions(project, slug, preview));
   return (
     <DashboardProvider document={document}>
       <Outlet />

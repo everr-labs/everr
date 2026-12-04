@@ -1,20 +1,21 @@
-import "fake-indexeddb/auto";
 import {
-  hashKey,
   QueryClient,
   QueryClientProvider,
   type QueryKey,
   type UseQueryOptions,
   useQuery,
 } from "@tanstack/react-query";
+import { openHarnessDb } from "@opfs-lsm/kv/testing";
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createStore, entries } from "idb-keyval";
+import { appQueryOptions } from "./query-options";
+import { resetPersistentLocalCacheToMemory } from "../testing/persistent-local-cache";
 import {
-  activePersister,
   clearPersistentLocalCache,
   fetchCurrentQuery,
+  persistentLocalCacheForTests,
   persistLocally,
+  persistLocallyAs,
   scopePersistentLocalCache,
   sweepPersistentLocalCache,
 } from "./persistent-local-cache";
@@ -27,6 +28,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.useRealTimers();
   await clearPersistentLocalCache();
+  resetPersistentLocalCacheToMemory();
 });
 
 function deferred<T>() {
@@ -39,16 +41,29 @@ function deferred<T>() {
 
 /** What a query of the current scope with this key would start with. */
 function stored(queryKey: QueryKey = listKey) {
-  return activePersister()?.retrieveQuery(hashKey(queryKey));
+  return persistentLocalCacheForTests.read(queryKey);
 }
+
+const afterTheStoredRead = <T,>(answer: () => T) =>
+  new Promise<T>((resolve, reject) => {
+    setTimeout(() => {
+      try {
+        resolve(answer());
+      } catch (error) {
+        reject(error);
+      }
+    }, 50);
+  });
 
 /** Lets a scheduled write land, for checks that nothing was stored. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** One visit: a page that fetches the list, which stores it. */
-async function visit(list: unknown, queryKey: QueryKey = listKey) {
-  // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
-  await new QueryClient().fetchQuery({ queryKey, queryFn: () => list, persister: persistLocally });
+async function visit(list: string[], queryKey: QueryKey = listKey) {
+  await new QueryClient().fetchQuery(
+    // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
+    appQueryOptions({ queryKey, queryFn: () => list, persister: persistLocally }),
+  );
   await waitFor(async () => expect(await stored(queryKey)).toEqual(list));
 }
 
@@ -106,7 +121,7 @@ describe("a persisted query on a page with a user and organization", () => {
     scopePersistentLocalCache(page);
     await visit(["checkout"]);
     const queryClient = new QueryClient();
-    const queryFn = vi.fn(async () => ["api"]);
+    const queryFn = vi.fn(() => afterTheStoredRead(() => ["api"]));
 
     const list = await queryClient.ensureQueryData({
       queryKey: listKey,
@@ -119,6 +134,38 @@ describe("a persisted query on a page with a user and organization", () => {
     expect(queryFn).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the current result when it answers before the stored one is read", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["checkout"]);
+    const queryFn = vi.fn(async () => ["api"]);
+
+    const list = await new QueryClient().fetchQuery(
+      appQueryOptions({ queryKey: listKey, queryFn, persister: persistLocally }),
+    );
+
+    expect(list).toEqual(["api"]);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the stored result when the request fails before it is read", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["checkout"]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const list = await queryClient.ensureQueryData({
+      queryKey: listKey,
+      queryFn: async (): Promise<string[]> => {
+        throw new Error("offline");
+      },
+      persister: persistLocally,
+    });
+
+    expect(list).toEqual(["checkout"]);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(listKey)?.error).toEqual(new Error("offline")),
+    );
+  });
+
   it("keeps a failed refresh of a stored result on the query, not as an unhandled rejection", async () => {
     scopePersistentLocalCache(page);
     await visit(["checkout"]);
@@ -129,9 +176,10 @@ describe("a persisted query on a page with a user and organization", () => {
     try {
       await queryClient.ensureQueryData({
         queryKey: listKey,
-        queryFn: async () => {
-          throw new Error("offline");
-        },
+        queryFn: () =>
+          afterTheStoredRead((): string[] => {
+            throw new Error("offline");
+          }),
         persister: persistLocally,
       });
       await waitFor(() =>
@@ -144,6 +192,43 @@ describe("a persisted query on a page with a user and organization", () => {
 
     expect(queryClient.getQueryData(listKey)).toEqual(["checkout"]);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("does not show a stored result again once its refresh failed", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["deleted-dashboard"]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    await queryClient.ensureQueryData({
+      queryKey: listKey,
+      queryFn: () =>
+        afterTheStoredRead((): string[] => {
+          throw new Error("not found");
+        }),
+      persister: persistLocally,
+    });
+    await waitFor(() => expect(queryClient.getQueryState(listKey)?.status).toBe("error"));
+
+    await waitFor(async () => expect(await stored()).toBeUndefined());
+  });
+
+  it("keeps a stored result when the page cancels its refresh", async () => {
+    scopePersistentLocalCache(page);
+    await visit(["checkout"]);
+    const queryClient = new QueryClient();
+    const queryFn = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string[]>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+
+    await queryClient.ensureQueryData({ queryKey: listKey, queryFn, persister: persistLocally });
+    await waitFor(() => expect(queryFn).toHaveBeenCalled());
+    await queryClient.cancelQueries({ queryKey: listKey });
+    await settle();
+
+    expect(await stored()).toEqual(["checkout"]);
   });
 
   it("gives fetchCurrentQuery the fetched result, never the stored one, and stores it", async () => {
@@ -162,13 +247,29 @@ describe("a persisted query on a page with a user and organization", () => {
     await waitFor(async () => expect(await stored()).toEqual(["checkout"]));
   });
 
-  it("keeps a Date a Date", async () => {
+  it("starts a query whose key changed since the last visit from the result stored under its persist key", async () => {
     scopePersistentLocalCache(page);
-    const startedAt = new Date("2026-11-30T10:00:00Z");
+    const persistKey = ["panel", "now-1h", "now"];
+    await new QueryClient().fetchQuery(
+      appQueryOptions({
+        queryKey: ["panel", "2026-12-01T10:00:00Z"],
+        queryFn: async () => ["at-ten"],
+        persister: persistLocallyAs(persistKey),
+      }),
+    );
+    await waitFor(async () => expect(await stored(persistKey)).toEqual(["at-ten"]));
+    const fresh = deferred<string[]>();
 
-    await visit({ startedAt }, ["run"]);
+    renderList(new QueryClient(), {
+      queryKey: ["panel", "2026-12-02T09:00:00Z"],
+      queryFn: () => fresh.promise,
+      persister: persistLocallyAs(persistKey),
+    });
 
-    expect(await stored(["run"])).toEqual({ startedAt });
+    expect(await screen.findByText("at-ten")).toBeTruthy();
+    fresh.resolve(["at-nine"]);
+    expect(await screen.findByText("at-nine")).toBeTruthy();
+    await waitFor(async () => expect(await stored(persistKey)).toEqual(["at-nine"]));
   });
 
   it("never stores what setQueryData wrote", async () => {
@@ -185,11 +286,13 @@ describe("a persisted query on a page with a user and organization", () => {
     scopePersistentLocalCache(page);
     const slow = deferred<string[]>();
     const queryFn = vi.fn(() => slow.promise);
-    const request = new QueryClient().fetchQuery({
-      queryKey: listKey,
-      queryFn,
-      persister: persistLocally,
-    });
+    const request = new QueryClient().fetchQuery(
+      appQueryOptions({
+        queryKey: listKey,
+        queryFn,
+        persister: persistLocally,
+      }),
+    );
     await waitFor(() => expect(queryFn).toHaveBeenCalled());
 
     scopePersistentLocalCache({ ...page, organizationId: "org-b" });
@@ -200,23 +303,6 @@ describe("a persisted query on a page with a user and organization", () => {
     expect(await stored()).toBeUndefined();
     scopePersistentLocalCache(page);
     expect(await stored()).toEqual(["org-a-dashboard"]);
-  });
-
-  it("does not store a result under an organization the page left before the request went out", async () => {
-    scopePersistentLocalCache(page);
-    const request = new QueryClient().fetchQuery({
-      queryKey: listKey,
-      queryFn: async () => ["org-b-dashboard"],
-      persister: persistLocally,
-    });
-
-    // While the stored result is read: the request asks for org-b.
-    scopePersistentLocalCache({ ...page, organizationId: "org-b" });
-    await request;
-    await settle();
-
-    scopePersistentLocalCache(page);
-    expect(await stored()).toBeUndefined();
   });
 
   it("keeps an organization's result when the query already holds the next organization's", async () => {
@@ -265,11 +351,13 @@ describe("a persisted query on a page with a user and organization", () => {
   it("stores a result whose page was scoped again to the same user and organization", async () => {
     scopePersistentLocalCache(page);
     const slow = deferred<string[]>();
-    const request = new QueryClient().fetchQuery({
-      queryKey: listKey,
-      queryFn: () => slow.promise,
-      persister: persistLocally,
-    });
+    const request = new QueryClient().fetchQuery(
+      appQueryOptions({
+        queryKey: listKey,
+        queryFn: () => slow.promise,
+        persister: persistLocally,
+      }),
+    );
 
     scopePersistentLocalCache(undefined);
     scopePersistentLocalCache({ ...page });
@@ -303,15 +391,11 @@ describe("a persisted query on a page with a user and organization", () => {
     expect(await stored()).toBeUndefined();
   });
 
-  it("leaves the query working when IndexedDB fails", async () => {
+  it("leaves the query working when the store fails to open", async () => {
+    persistentLocalCacheForTests.useDb(() =>
+      Promise.reject(new DOMException("blocked", "InvalidStateError")),
+    );
     scopePersistentLocalCache(page);
-    const blocked = () => {
-      throw new DOMException("blocked", "InvalidStateError");
-    };
-    vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(blocked);
-    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(blocked);
-    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(blocked);
-    vi.spyOn(IDBObjectStore.prototype, "clear").mockImplementation(blocked);
 
     renderList(new QueryClient(), {
       queryKey: listKey,
@@ -324,12 +408,21 @@ describe("a persisted query on a page with a user and organization", () => {
   });
 });
 
-describe("an IndexedDB that never answers", () => {
-  it("lets the query fetch and sign-out finish after a second", async () => {
+describe("a store that never answers", () => {
+  it("sends the request without waiting for it", async () => {
+    persistentLocalCacheForTests.useDb(() => new Promise(() => {}));
     scopePersistentLocalCache(page);
-    const silent = () => ({}) as IDBRequest;
-    vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(silent);
-    vi.spyOn(IDBObjectStore.prototype, "clear").mockImplementation(silent);
+    const queryFn = vi.fn(async () => ["api"]);
+
+    renderList(new QueryClient(), { queryKey: listKey, queryFn, persister: persistLocally });
+
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("api", undefined, { timeout: 200 })).toBeTruthy();
+  });
+
+  it("lets the query fetch and sign-out finish after a second", async () => {
+    persistentLocalCacheForTests.useDb(() => new Promise(() => {}));
+    scopePersistentLocalCache(page);
 
     renderList(new QueryClient(), {
       queryKey: listKey,
@@ -358,9 +451,8 @@ describe("sweepPersistentLocalCache", () => {
     await sweepPersistentLocalCache(page.build);
 
     expect(await stored()).toEqual(["current"]);
-    const keys = (
-      await entries<string, unknown>(createStore("everr-persistent-local-cache", "queries"))
-    ).map(([key]) => key);
+    const keys = await persistentLocalCacheForTests.storedIds();
+    expect(keys).toHaveLength(1);
     expect(keys.some((key) => key.includes("org-left"))).toBe(false);
     expect(keys.some((key) => key.includes("org-old-build"))).toBe(false);
   });
@@ -373,7 +465,7 @@ describe("another tab of the browser", () => {
     const otherTab = new BroadcastChannel("everr-persistent-local-cache");
 
     otherTab.postMessage("cleared");
-    await waitFor(() => expect(activePersister()).toBeUndefined());
+    await waitFor(() => expect(persistentLocalCacheForTests.isScoped()).toBe(false));
     otherTab.close();
 
     scopePersistentLocalCache(page);
@@ -400,11 +492,13 @@ describe("a persisted query on a page without a scope", () => {
   });
 
   it("does not store its result", async () => {
-    await new QueryClient().fetchQuery({
-      queryKey: listKey,
-      queryFn: () => ["from-nowhere"],
-      persister: persistLocally,
-    });
+    await new QueryClient().fetchQuery(
+      appQueryOptions({
+        queryKey: listKey,
+        queryFn: () => ["from-nowhere"],
+        persister: persistLocally,
+      }),
+    );
     await settle();
 
     scopePersistentLocalCache(page);
@@ -431,11 +525,13 @@ describe("clearPersistentLocalCache", () => {
   it("stops a request still in flight from storing its result", async () => {
     scopePersistentLocalCache(page);
     const slow = deferred<string[]>();
-    const request = new QueryClient().fetchQuery({
-      queryKey: listKey,
-      queryFn: () => slow.promise,
-      persister: persistLocally,
-    });
+    const request = new QueryClient().fetchQuery(
+      appQueryOptions({
+        queryKey: listKey,
+        queryFn: () => slow.promise,
+        persister: persistLocally,
+      }),
+    );
 
     await clearPersistentLocalCache();
     slow.resolve(["checkout"]);
@@ -444,5 +540,22 @@ describe("clearPersistentLocalCache", () => {
 
     scopePersistentLocalCache(page);
     expect(await stored()).toBeUndefined();
+  });
+
+  it("removes a result whose write started while the store was still opening", async () => {
+    const opening = deferred<void>();
+    persistentLocalCacheForTests.useDb(async () => {
+      await opening.promise;
+      return openHarnessDb({ name: "still-opening", forceMemory: true });
+    });
+    scopePersistentLocalCache(page);
+    const write = persistentLocalCacheForTests.write(listKey, ["checkout"]);
+    await settle();
+
+    const cleared = clearPersistentLocalCache();
+    opening.resolve();
+    await Promise.all([write, cleared]);
+
+    expect(await persistentLocalCacheForTests.storedIds()).toEqual([]);
   });
 });

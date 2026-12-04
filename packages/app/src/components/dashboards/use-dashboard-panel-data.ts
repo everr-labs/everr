@@ -174,7 +174,15 @@ export function useDashboardPanelData(
   const overTime = drawsOverTime(panel.spec.plugin.kind);
   const results = useQueries({
     queries: requests.map((r) => ({
-      ...panelQueryOptions(r.source, range, epoch, overTime, r.variables, r.variableMeta),
+      ...panelQueryOptions(
+        r.source,
+        { from, to },
+        range,
+        epoch,
+        overTime,
+        r.variables,
+        r.variableMeta,
+      ),
       placeholderData: keepPreviousData,
       enabled:
         active &&
@@ -210,5 +218,9 @@ export function useDashboardPanelData(
   // The panel's queries all read one range. Placeholder data belongs to the
   // previous key, so its window is ignored.
   const queried = results.find((r) => !r.isPlaceholderData && r.data?.timeRange)?.data?.timeRange;
-  return useRetainedPanelData(panel, { ...combined, timeRange: queried ?? fallback });
+  const timeRange = useMemo(
+    () => (queried ? { from: new Date(queried.from), to: new Date(queried.to) } : fallback),
+    [queried, fallback],
+  );
+  return useRetainedPanelData(panel, { ...combined, timeRange });
 }
