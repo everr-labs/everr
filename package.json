@@ -27,7 +27,7 @@
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
     "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-boundaries": "^7.2.0",
+    "eslint-plugin-boundaries": "^7.4.5",
     "fallow": "^3.35.0",
     "lefthook": "^2.1.6",
     "oxlint-plugin-eslint": "^1.88.0",

@@ -21,10 +21,16 @@ type Integration = {
 
 export const INTEGRATIONS: Integration[] = [
   {
-    name: "Browser",
+    name: "Browser telemetry",
     summary: "Web vitals, errors, and analytics with @everr/otel-web",
     Logo: SiJavascript,
     href: "/docs/integrations/browser-telemetry",
+  },
+  {
+    name: "Laravel Go",
+    summary: "Traces, logs, grouped errors, and profiles",
+    Logo: SiLaravel,
+    href: "/docs/integrations/laravel-go",
   },
   {
     name: "Laravel Rust",

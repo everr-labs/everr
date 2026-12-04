@@ -2,6 +2,7 @@ import { blog, devlog, docs, pages } from "fumadocs-mdx:collections/server";
 import {
   SiCloudflareworkers,
   SiGithubactions,
+  SiJavascript,
   SiLaravel,
   SiTanstack,
 } from "@icons-pack/react-simple-icons";
@@ -48,6 +49,7 @@ const BRAND_ICONS: Partial<
 > = {
   SiCloudflareworkers,
   SiGithubactions,
+  SiJavascript,
   SiLaravel,
   SiTanstack,
 };
