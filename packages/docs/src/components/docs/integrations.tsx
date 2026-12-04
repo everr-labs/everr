@@ -5,6 +5,7 @@ import {
   SiLaravel,
   SiNodedotjs,
   SiOpentelemetry,
+  SiSupabase,
   SiTanstack,
   SiVercel,
 } from "@icons-pack/react-simple-icons";
@@ -50,6 +51,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Traces with a Vercel Trace Drain",
     Logo: SiVercel,
     href: "/docs/integrations/vercel",
+  },
+  {
+    name: "Supabase",
+    summary: "Logs with a Supabase log drain",
+    Logo: SiSupabase,
+    href: "/docs/integrations/supabase",
   },
   {
     name: "Any OpenTelemetry SDK",

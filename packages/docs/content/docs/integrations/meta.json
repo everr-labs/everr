@@ -13,6 +13,7 @@
     "---Platforms---",
     "cloudflare-workers",
     "vercel",
+    "supabase",
     "---Any language---",
     "production-telemetry",
     "---CI---",
