@@ -11,7 +11,7 @@ Once it's set up, you get:
 
 - A span for every invocation of your `fetch`, `scheduled`, and `queue` handlers
 - A span for every outgoing `fetch` and every binding call, such as KV, R2, D1, Queues, and Durable Objects
-- Your `console.log()` output and other Workers logs, next to the traces they belong to
+- Your `console.log()` output and other Workers logs, tagged with the trace ID of the request that wrote them
 - Any custom spans you create with Cloudflare's tracing API
 
 ## Prerequisites
@@ -24,25 +24,27 @@ Once it's set up, you get:
 
 Each Cloudflare destination carries one signal, so you create two: one for traces and one for logs.
 
-In the Cloudflare dashboard, go to **Observability** > **Destinations** and select **Add destination**. Create the traces destination:
+In the Cloudflare dashboard, go to **Observability** > **Destinations** and select **Add destination**. Create the traces destination, with the header under **Custom Headers**:
 
-| Field            | Value                                    |
-| ---------------- | ---------------------------------------- |
-| Destination name | `everr-traces`                           |
-| Destination type | Traces                                   |
-| OTLP endpoint    | `https://ingest.everr.dev/v1/traces`     |
-| Custom headers   | `Authorization`: `Bearer <your-api-key>` |
+| Field                | Value                                |
+| -------------------- | ------------------------------------ |
+| Destination Type     | Traces                               |
+| OTLP Traces Endpoint | `https://ingest.everr.dev/v1/traces` |
+| Destination Name     | `everr-traces`                       |
+| Header name          | `Authorization`                      |
+| Header value         | `Bearer <your-api-key>`              |
 
 Select **Save**. Cloudflare sends a test export with your headers before it saves the destination, so a wrong endpoint or key shows up right away.
 
 Then create the logs destination the same way:
 
-| Field            | Value                                    |
-| ---------------- | ---------------------------------------- |
-| Destination name | `everr-logs`                             |
-| Destination type | Logs                                     |
-| OTLP endpoint    | `https://ingest.everr.dev/v1/logs`       |
-| Custom headers   | `Authorization`: `Bearer <your-api-key>` |
+| Field              | Value                              |
+| ------------------ | ---------------------------------- |
+| Destination Type   | Logs                               |
+| OTLP Logs Endpoint | `https://ingest.everr.dev/v1/logs` |
+| Destination Name   | `everr-logs`                       |
+| Header name        | `Authorization`                    |
+| Header value       | `Bearer <your-api-key>`            |
 
 Destinations belong to your Cloudflare account, so every Worker in the account can use them.
 
@@ -97,7 +99,7 @@ Send a few requests to your Worker, then wait: Cloudflare can take several minut
 
 1. In the Cloudflare dashboard, open **Observability** > **Destinations**. Both destinations should show **Last: n minutes ago**. **Never run** means nothing was exported yet: check the Worker got traffic since the deploy and that the destination names in Wrangler match. **Error** means delivery failed, usually because the API key was revoked.
 2. In Everr, open **Traces** and filter by the service. Cloudflare sets `service.name` to the name of your Worker, and `cloud.provider` to `cloudflare`.
-3. Open a trace and check that its logs appear next to it.
+3. Open **Logs** and check that your `console.log()` output is there. To see the logs of one request, filter Logs by the trace ID of its trace.
 
 ## Add custom spans
 
