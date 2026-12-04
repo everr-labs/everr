@@ -1,5 +1,6 @@
 import { blog, devlog, docs, pages } from "fumadocs-mdx:collections/server";
 import {
+  SiCloudflareworkers,
   SiGithubactions,
   SiJavascript,
   SiLaravel,
@@ -46,6 +47,7 @@ function docsSectionPlugin(): LoaderPlugin {
 const BRAND_ICONS: Partial<
   Record<string, ComponentType<{ title?: string; "aria-hidden"?: boolean }>>
 > = {
+  SiCloudflareworkers,
   SiGithubactions,
   SiJavascript,
   SiLaravel,

@@ -10,6 +10,8 @@
     "laravel-go",
     "laravel-rust",
     "tanstack-start",
+    "---Platforms---",
+    "cloudflare-workers",
     "---Any language---",
     "production-telemetry",
     "---CI---",
