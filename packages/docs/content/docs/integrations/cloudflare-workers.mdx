@@ -1,0 +1,144 @@
+---
+title: Cloudflare Workers
+description: Send traces and logs from Cloudflare Workers to Everr with Cloudflare's built-in OpenTelemetry export. No SDK, no code changes.
+signals: [traces, logs]
+icon: SiCloudflareworkers
+---
+
+This guide shows you how to send traces and logs from your [Cloudflare Workers](https://developers.cloudflare.com/workers/) to Everr. Cloudflare traces your Workers for you and exports the data over OpenTelemetry (OTLP), so there is no SDK to install: you add Everr as a destination in Cloudflare, then turn on the export in your Wrangler config.
+
+Once it's set up, you get:
+
+- A span for every invocation of your `fetch`, `scheduled`, and `queue` handlers
+- A span for every outgoing `fetch` and every binding call, such as KV, R2, D1, Queues, and Durable Objects
+- Your `console.log()` output and other Workers logs, next to the traces they belong to
+- Any custom spans you create with Cloudflare's tracing API
+
+## Prerequisites
+
+- A Worker you deploy with [Wrangler](https://developers.cloudflare.com/workers/wrangler/)
+- Access to the Cloudflare dashboard for the account that owns the Worker
+- An Everr API key with the **Send telemetry** capability (see [Mint an API key](/docs/integrations/production-telemetry#mint-an-api-key))
+
+Use a regular API key, not a public key. Public keys only work from browser origins you allowlist, and Cloudflare sends its exports from its own servers.
+
+## Step 1. Add Everr as a destination
+
+Each Cloudflare destination carries one signal, so you create two: one for traces and one for logs.
+
+In the Cloudflare dashboard, go to **Observability** > **Destinations** and select **Add destination**. Create the traces destination:
+
+| Field            | Value                                    |
+| ---------------- | ---------------------------------------- |
+| Destination name | `everr-traces`                           |
+| Destination type | Traces                                   |
+| OTLP endpoint    | `https://ingest.everr.dev/v1/traces`     |
+| Custom headers   | `Authorization`: `Bearer <your-api-key>` |
+
+Select **Save**. Cloudflare sends a test export with your headers before it saves the destination, so a wrong endpoint or key shows up right away.
+
+Then create the logs destination the same way:
+
+| Field            | Value                                    |
+| ---------------- | ---------------------------------------- |
+| Destination name | `everr-logs`                             |
+| Destination type | Logs                                     |
+| OTLP endpoint    | `https://ingest.everr.dev/v1/logs`       |
+| Custom headers   | `Authorization`: `Bearer <your-api-key>` |
+
+Destinations belong to your Cloudflare account, so every Worker in the account can use them.
+
+## Step 2. Turn on the export
+
+In your Worker's Wrangler config, enable traces and logs and point each one at its destination by name:
+
+```jsonc title="wrangler.jsonc"
+{
+  "observability": {
+    "traces": {
+      "enabled": true,
+      "destinations": ["everr-traces"],
+      "head_sampling_rate": 1,
+    },
+    "logs": {
+      "enabled": true,
+      "destinations": ["everr-logs"],
+      "head_sampling_rate": 1,
+    },
+  },
+}
+```
+
+If your project uses `wrangler.toml`:
+
+```toml title="wrangler.toml"
+[observability.traces]
+enabled = true
+destinations = ["everr-traces"]
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+destinations = ["everr-logs"]
+head_sampling_rate = 1
+```
+
+The names in `destinations` must match the destination names in the dashboard exactly.
+
+## Step 3. Deploy
+
+The new config takes effect on the next deploy:
+
+```bash
+npx wrangler deploy
+```
+
+## Validate
+
+Send a few requests to your Worker, then wait: Cloudflare can take several minutes to deliver exported data.
+
+1. In the Cloudflare dashboard, open **Observability** > **Destinations**. Both destinations should show **Last: n minutes ago**.
+2. In Everr, open **Traces** and filter by the service. Cloudflare sets `service.name` to the name of your Worker, and `cloud.provider` to `cloudflare`.
+3. Open a trace and check that its logs appear next to it.
+
+## Add custom spans
+
+Cloudflare traces handlers, `fetch`, and bindings for you. To time your own code, such as a slow computation or a call that goes through a library, wrap it in a span with the `tracing` API from `cloudflare:workers`:
+
+```ts title="src/index.ts"
+import { tracing } from "cloudflare:workers";
+
+export default {
+  async fetch(request, env) {
+    const order = await tracing.enterSpan("load order", async (span) => {
+      const id = new URL(request.url).searchParams.get("id");
+      span.setAttribute("order.id", id);
+      return env.ORDERS.get(id, "json");
+    });
+    return Response.json(order);
+  },
+} satisfies ExportedHandler<Env>;
+```
+
+`enterSpan` ends the span when the callback returns. Spans you create this way are exported to Everr with the rest of the trace. See Cloudflare's [custom spans](https://developers.cloudflare.com/workers/observability/traces/custom-spans/) guide for the full API.
+
+## Control volume and cost
+
+- **Sampling.** `head_sampling_rate` is the share of invocations Cloudflare records, from `0` to `1`. Lower it on busy Workers to send fewer traces and logs. Traces and logs have separate rates.
+- **Storage in Cloudflare.** By default Cloudflare also keeps a copy of exported data in its own dashboard, which counts toward your Cloudflare Observability usage. Set `"persist": false` in the `traces` and `logs` blocks to send data only to Everr.
+
+## Limitations
+
+These come from Cloudflare's export, which Cloudflare describes as a beta:
+
+- **No metrics.** Cloudflare exports traces and logs only. Workers metrics, such as request counts and CPU time, can't be exported over OpenTelemetry. Every root span carries `cloudflare.cpu_time_ms` and `cloudflare.wall_time_ms`, so you can chart them from traces instead.
+- **Traces stop at Cloudflare.** Cloudflare doesn't propagate trace context to services outside Cloudflare yet, so a request from your Worker to your own backend starts a separate trace.
+- **Short spans can show 0 ms.** The Workers runtime only advances its clock on I/O, so code that does no I/O can report a duration of zero.
+- **Names can change.** Cloudflare hasn't finalized its span and attribute names. Dashboards and alerts built on `cloudflare.*` attributes may need updating as Cloudflare changes them.
+
+## Troubleshooting
+
+- **The destination won't save**: the test export failed. Check the endpoint ends in `/v1/traces` or `/v1/logs`, and that the header value starts with `Bearer `.
+- **The destination shows Never run**: Cloudflare hasn't exported anything yet. Check the Worker got traffic since the deploy, that `enabled` is `true`, that the destination name in Wrangler matches the dashboard, and that `head_sampling_rate` isn't `0`.
+- **The destination shows Error**: Cloudflare could not deliver. The key may have been revoked or lost the **Send telemetry** capability. Mint a new one and update the header on both destinations.
+- **Data shows up under the wrong organization**: the key decides where data goes. Check the destinations use a key from the right organization.

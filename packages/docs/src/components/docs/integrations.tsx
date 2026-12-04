@@ -1,4 +1,5 @@
 import {
+  SiCloudflareworkers,
   SiGithubactions,
   SiJavascript,
   SiLaravel,
@@ -30,6 +31,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Traces, logs, and grouped errors",
     Logo: SiLaravel,
     href: "/docs/integrations/laravel-rust",
+  },
+  {
+    name: "Cloudflare Workers",
+    summary: "Traces and logs with Cloudflare's OTLP export",
+    Logo: SiCloudflareworkers,
+    href: "/docs/integrations/cloudflare-workers",
   },
   {
     name: "Any OpenTelemetry SDK",
