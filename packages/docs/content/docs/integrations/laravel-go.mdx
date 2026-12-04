@@ -35,7 +35,7 @@ go get github.com/everr-labs/everr/sdk/go/everrlaravel
 
 Run the app through it in `main.go`, in place of `laravel.Run`:
 
-```go
+```go title="main.go"
 import "github.com/everr-labs/everr/sdk/go/everrlaravel"
 
 func main() {
@@ -47,7 +47,7 @@ func main() {
 
 If your `main.go` calls `laravel.New` itself, add an `everrlaravel.New()` value to `Packages` and set the same value as `TracerProvider`:
 
-```go
+```go title="main.go"
 everr := everrlaravel.New()
 options.Packages = append(options.Packages, everr)
 options.TracerProvider = everr
@@ -57,7 +57,7 @@ options.TracerProvider = everr
 
 If your app also sends browser telemetry with [`@everr/otel-web`](/docs/integrations/browser-telemetry), add the route header middleware to the web and API stacks in `bootstrap/app.go`:
 
-```go
+```go title="bootstrap/app.go"
 Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 	// ...
 	m.Web.Append(everrlaravel.RouteHeader{})
@@ -69,7 +69,7 @@ Each response then carries an `x-everr-route` header with the route that handled
 
 Pages need one more step, because your page routes live in Go and the browser can't map `/users/42` to `/users/{user}`. With Inertia, share the route as a prop from the `share` function in `bootstrap/app.go`:
 
-```go
+```go title="bootstrap/app.go"
 func share(r *web.Request) (inertia.Props, error) {
 	return inertia.Props{
 		// ...
@@ -80,7 +80,7 @@ func share(r *web.Request) (inertia.Props, error) {
 
 Then tell the SDK how to read it, in a module imported first in `resources/js/app.tsx`:
 
-```ts
+```ts title="resources/js/app.tsx"
 import { setRouteResolver } from "@everr/otel-web";
 
 type InertiaPage = { url: string; props?: { everrRoute?: unknown } };
@@ -123,14 +123,14 @@ Laravel reads OpenTelemetry settings from `.env`, and variables set in the proce
 
 For local development, use the `otlp:` URL from `everr local status`:
 
-```ini
+```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
 ```
 
 For production, use an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)) and keep it in your secret manager:
 
-```ini
+```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production

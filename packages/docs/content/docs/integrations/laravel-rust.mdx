@@ -29,7 +29,7 @@ The Agent enables Laravel's tracing, adds `everr-laravel-rust`, and verifies the
 
 Enable the `opentelemetry` feature on `laravel-rust` in `Cargo.toml`. The starter app leaves it off. Keep your database feature:
 
-```toml
+```toml title="Cargo.toml"
 laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
 ```
 
@@ -41,7 +41,7 @@ cargo add everr-laravel-rust
 
 Export logs and errors from `src/app.rs`:
 
-```rust
+```rust title="src/app.rs"
 Application::configure()
     .with_logging(everr_laravel_rust::logs)
     // ...
@@ -51,7 +51,7 @@ If you already have a `with_logging` callback, such as for Sentry, call `everr_l
 
 Run the app through the crate in `src/main.rs`. It sends buffered log lines when the process stops, and records panics that Laravel doesn't catch, such as one in a task started with `tokio::spawn`:
 
-```rust
+```rust title="src/main.rs"
 fn main() -> ExitCode {
     everr_laravel_rust::run(app::configure())
 }
@@ -61,7 +61,7 @@ fn main() -> ExitCode {
 
 If your app also sends browser telemetry with [`@everr/otel-web`](/docs/integrations/browser-telemetry), add the crate's route header to both middleware groups in `src/app.rs`:
 
-```rust
+```rust title="src/app.rs"
 Application::configure().with_middleware(|middleware, _| {
     middleware.web(|web| {
         web.append(everr_laravel_rust::route_header);
@@ -76,13 +76,13 @@ Each response then carries an `x-everr-route` header with the route that handled
 
 Pages need one more step, because your page routes live in Rust and the browser can't map `/users/42` to `/users/{user}`. With Inertia, share the route as a prop in `src/http/middleware/handle_inertia_requests.rs`:
 
-```rust
+```rust title="src/http/middleware/handle_inertia_requests.rs"
 everrRoute => request.current_route().map(|route| route.uri().to_owned()),
 ```
 
 Then tell the SDK how to read it, in a module imported first in `resources/js/app.tsx`:
 
-```ts
+```ts title="resources/js/app.tsx"
 import { setRouteResolver } from "@everr/otel-web";
 
 type InertiaPage = { url: string; props?: { everrRoute?: unknown } };
@@ -125,14 +125,14 @@ Laravel reads OpenTelemetry settings from `.env`, and variables set in the proce
 
 For local development, use the `otlp:` URL from `everr local status`:
 
-```ini
+```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
 ```
 
 For production, use an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)) and keep it in your secret manager:
 
-```ini
+```ini title=".env"
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
