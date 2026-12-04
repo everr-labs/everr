@@ -80,18 +80,16 @@ Then wrap the code you want to time in a span:
 ```ts
 import { trace } from "@opentelemetry/api";
 
-const tracer = trace.getTracer("orders");
+const tracer = trace.getTracer("app");
 
-export async function loadOrder(id: string) {
-  return tracer.startActiveSpan("load order", async (span) => {
-    try {
-      span.setAttribute("order.id", id);
-      return await db.orders.find(id);
-    } finally {
-      span.end();
-    }
-  });
-}
+const result = await tracer.startActiveSpan("operation name", async (span) => {
+  try {
+    span.setAttribute("app.attribute", "value");
+    return await yourCode();
+  } finally {
+    span.end();
+  }
+});
 ```
 
 Create custom spans with `@vercel/otel`. If you register your own OpenTelemetry SDK instead, Vercel turns off the Trace Drain for that project. To use your own SDK, skip the drain and export straight to Everr as in [Any OpenTelemetry SDK](/docs/integrations/production-telemetry). See Vercel's [instrumentation](https://vercel.com/docs/tracing/instrumentation) guide for the full set of options.
