@@ -5,6 +5,7 @@ import {
   SiJavascript,
   SiLaravel,
   SiTanstack,
+  SiVercel,
 } from "@icons-pack/react-simple-icons";
 import { type LoaderPlugin, loader } from "fumadocs-core/source";
 import type * as PageTree from "fumadocs-core/page-tree";
@@ -52,6 +53,7 @@ const BRAND_ICONS: Partial<
   SiJavascript,
   SiLaravel,
   SiTanstack,
+  SiVercel,
 };
 const LUCIDE_ICONS: Partial<Record<string, ComponentType>> = icons;
 

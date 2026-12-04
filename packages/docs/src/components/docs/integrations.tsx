@@ -6,6 +6,7 @@ import {
   SiNodedotjs,
   SiOpentelemetry,
   SiTanstack,
+  SiVercel,
 } from "@icons-pack/react-simple-icons";
 import { cn } from "@everr/ui/lib/utils";
 import Link from "fumadocs-core/link";
@@ -43,6 +44,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Traces and logs with Cloudflare's OTLP export",
     Logo: SiCloudflareworkers,
     href: "/docs/integrations/cloudflare-workers",
+  },
+  {
+    name: "Vercel",
+    summary: "Traces with a Vercel Trace Drain",
+    Logo: SiVercel,
+    href: "/docs/integrations/vercel",
   },
   {
     name: "Any OpenTelemetry SDK",
