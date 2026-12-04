@@ -23,7 +23,6 @@ import (
 	"github.com/everr-labs/everr/packages/cli/internal/updatenotice"
 	"github.com/everr-labs/everr/packages/cli/internal/upgrade"
 	"github.com/everr-labs/everr/packages/cli/internal/wrap"
-	"golang.org/x/term"
 )
 
 func init() {
@@ -182,6 +181,7 @@ func Main(argv []string) int {
 	root.SetArgs(argv)
 
 	finish := func(error) {}
+	finishUpdateNotice := func() {}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		if isHelp(cmd) {
 			return nil
@@ -189,14 +189,15 @@ func Main(argv []string) int {
 		ctx, done := commandtelemetry.Start(cmd.Context(), cmd, append([]string{cmdutil.RootName}, argv...))
 		finish = done
 		cmd.SetContext(ctx)
-		if !isUpgrade(cmd) && cmdutil.PrintsHumanStdout(cmd, term.IsTerminal(int(os.Stdout.Fd()))) {
-			updatenotice.MaybePrint(ctx, cmd)
+		if showsUpdateNotice(cmd) {
+			finishUpdateNotice = updatenotice.Start(ctx, cmd.ErrOrStderr())
 		}
 		return nil
 	}
 
 	_, err = root.ExecuteContextC(context.Background())
 	finish(err)
+	finishUpdateNotice()
 	shutdownTelemetry()
 
 	if captured && err != nil {
@@ -209,8 +210,25 @@ func Main(argv []string) int {
 	return local.ExitCode(err, cmdutil.ExitCode(err))
 }
 
-func isUpgrade(cmd *cobra.Command) bool {
-	return cmd.Name() == "upgrade" && cmd.Parent() == cmd.Root()
+// showsUpdateNotice reports whether cmd prints the update notice. It goes to
+// stderr, so it never corrupts machine output on stdout. `upgrade` already
+// acts on it, `wrap` would mix it into the wrapped command's stderr, and
+// suggesting an upgrade after `uninstall` contradicts it.
+func showsUpdateNotice(cmd *cobra.Command) bool {
+	// The detached `local start` supervisor's stderr goes to its log, and
+	// the parent that started it already showed the notice.
+	if !updatenotice.Enabled() || local.IsBackgroundInstance() {
+		return false
+	}
+	top := cmd
+	for top.HasParent() && top.Parent() != cmd.Root() {
+		top = top.Parent()
+	}
+	switch top.Name() {
+	case "upgrade", "wrap", "uninstall":
+		return false
+	}
+	return true
 }
 
 func printError(w io.Writer, err error) {
@@ -225,7 +243,10 @@ func printError(w io.Writer, err error) {
 		fmt.Fprintf(w, "error: %s\n\nUsage: %s\n\nFor more information, try '--help'.\n", usage.Msg, cmdutil.UsageLine(usage.Cmd))
 		return
 	}
-	if _, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+	if exit, ok := errors.AsType[*cmdutil.ExitError](err); ok {
+		if exit.Message != "" {
+			fmt.Fprintln(w, exit.Message)
+		}
 		return
 	}
 	fmt.Fprintf(w, "Error: %v\n", err)

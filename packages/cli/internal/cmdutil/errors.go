@@ -9,10 +9,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ExitError ends the command with Code without printing anything, because
-// the command already reported the outcome.
+// ExitError ends the command with Code. Main prints Message, when set, as is;
+// otherwise nothing, because the command already reported the outcome.
 type ExitError struct {
-	Code int
+	Code    int
+	Message string
 	// Wrapped marks the exit code of a command run by `everr wrap`, which
 	// says nothing about whether the CLI itself failed.
 	Wrapped bool
@@ -22,6 +23,10 @@ func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code
 
 // Exit ends the command with code without printing anything further.
 func Exit(code int) error { return &ExitError{Code: code} }
+
+// ExitWithMessage ends the command with code after Main prints msg to stderr
+// exactly as given, without an "Error:" prefix.
+func ExitWithMessage(code int, msg string) error { return &ExitError{Code: code, Message: msg} }
 
 // UsageError is a command-line parsing error. It exits with status 2 and
 // prints the command's usage, like clap. clap left the usage out of
