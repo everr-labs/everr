@@ -43,9 +43,7 @@ describe("MetricCatalog", () => {
 
     rerender(catalog({ ...failed, rows: [cpu] }));
     expect(screen.getByRole("link", { name: "cpu" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Couldn't refresh metrics: ClickHouse is down",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't refresh metrics.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { stubNarrowViewport } from "../../test-utils/viewport";
 import type { LogsRepositoryLike } from "../data/repository";
@@ -10,19 +10,25 @@ vi.mock("react-virtuoso", () => ({
   Virtuoso: <T,>({
     data,
     itemContent,
+    components,
+    context,
   }: {
     data: T[];
     itemContent: (index: number, item: T) => ReactNode;
+    components?: { Footer?: ComponentType<{ context: unknown }> };
+    context?: unknown;
   }) => (
     <div data-testid="virtuoso-mock">
       {data.map((item, i) => (
         // oxlint-disable-next-line react/no-array-index-key -- The test virtualizer renders a fixed fixture in source order.
         <div key={i}>{itemContent(i, item)}</div>
       ))}
+      {components?.Footer ? <components.Footer context={context} /> : null}
     </div>
   ),
 }));
 
+import { PAGE_SIZE } from "./log-level-meta";
 import { LogsExplorer, type LogsExplorerSearch } from "./logs-explorer";
 
 // decodeTotalsRows starts from emptyLevelCounts(), so the real repository always
@@ -265,5 +271,66 @@ describe("Logs page inspector", () => {
 
     expect(await screen.findByRole("button", { name: "Expand log details" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Log event" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Logs page paging", () => {
+  it("keeps the loaded logs when the next page fails, and does not retry on its own", async () => {
+    // jsdom has no layout: the end of the list counts as always in view.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          if (!target.isConnected) return;
+          this.callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+        }
+        disconnect() {}
+      },
+    );
+    const repo = makeRepo();
+    const firstPage = Array.from({ length: PAGE_SIZE }, (_, i) => ({
+      id: `log-${i}`,
+      identity: {
+        timestampRaw: "2026-11-14 23:04:58.653",
+        traceId: "",
+        spanId: "",
+        serviceName: "checkout-api",
+        bodyHash: String(i),
+      },
+      timestamp: "2026-11-14T23:04:58.653Z",
+      level: "info",
+      body: `line ${i}`,
+    }));
+    vi.mocked(repo.explorer)
+      .mockResolvedValueOnce({ logs: firstPage } as never)
+      // Slow enough that the loading state renders on its own.
+      .mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            setTimeout(() => reject(new Error("ClickHouse is down")), 10);
+          }),
+      );
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LogsExplorer
+          repo={repo}
+          timeRange={{ from: "now-1h", to: "now" }}
+          search={emptySearch}
+          onSearchChange={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't refresh logs.");
+    expect(screen.getByText("line 0")).toBeInTheDocument();
+    // Give an unguarded retry the time to start before counting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(repo.explorer).toHaveBeenCalledTimes(2);
   });
 });

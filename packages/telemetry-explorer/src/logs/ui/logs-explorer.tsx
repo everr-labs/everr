@@ -1,12 +1,8 @@
 import { staleProps } from "@everr/ui/lib/stale";
 import { useRetained } from "@everr/ui/hooks/use-retained";
-import { Spinner } from "@everr/ui/components/spinner";
 import { Dialog, DialogContent, DialogTitle } from "@everr/ui/components/dialog";
 import { RetryError } from "@everr/ui/components/retry-error";
-import {
-  virtuosoInitialItemCount,
-  virtuosoScrollAreaComponents,
-} from "@everr/ui/components/scroll-area";
+import { virtuosoInitialItemCount } from "@everr/ui/components/scroll-area";
 import { Drawer, DrawerContent, DrawerTitle } from "@everr/ui/components/drawer";
 import { Sheet, SheetContent, SheetTitle } from "@everr/ui/components/sheet";
 import { raggedWidth, Skeleton } from "@everr/ui/components/skeleton";
@@ -26,7 +22,9 @@ import {
 } from "../data/options";
 import type { LogsRepositoryLike } from "../data/repository";
 import type { AttributeFilter, LogExplorerRow, LogLevel } from "../schemas";
-import { NoResults, showingAll } from "../../filters/ui/no-results";
+import { NoResults } from "../../filters/ui/no-results";
+import { RefreshError } from "../../filters/ui/refresh-error";
+import { pagedListComponents, type PagedListContext } from "../../shell/paged-list-footer";
 import { countLogPageFilters, LogFiltersBar } from "./log-filters";
 import { LogHistogram } from "./log-histogram";
 import { LogInspectorPanel } from "./log-inspector";
@@ -70,6 +68,7 @@ function LogStream({
   totalCount,
   hasNextPage,
   isFetchingNextPage,
+  isError,
   onLoadMore,
   onSelect,
   withDay,
@@ -79,6 +78,8 @@ function LogStream({
   totalCount?: number;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /** A failed load: no page loads on its own until a retry succeeds. */
+  isError: boolean;
   onLoadMore: () => void;
   onSelect: (log: LogExplorerRow, key: string) => void;
   withDay: boolean;
@@ -93,10 +94,6 @@ function LogStream({
     document.addEventListener("selectionchange", onSelectionChange);
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, []);
-
-  const endReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) onLoadMore();
-  }, [hasNextPage, isFetchingNextPage, onLoadMore]);
 
   const itemContent = useCallback(
     (index: number, log: LogExplorerRow) => {
@@ -114,41 +111,24 @@ function LogStream({
     [selectedLogKey, onSelect, withDay],
   );
 
-  const components = useMemo(
-    () => ({
-      ...virtuosoScrollAreaComponents,
-      // oxlint-disable-next-line react/no-unstable-nested-components -- Preserve the existing footer component lifetime when pagination values change.
-      Footer: () => (
-        <div className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs">
-          {isFetchingNextPage ? (
-            <span className="flex items-center gap-2">
-              <Spinner className="size-3" />
-              Loading more events
-            </span>
-          ) : hasNextPage ? (
-            <span>
-              Showing {logs.length.toLocaleString()}
-              {totalCount !== undefined ? ` of ${totalCount.toLocaleString()}` : ""} events
-            </span>
-          ) : (
-            <span>{showingAll(logs.length, "event")}</span>
-          )}
-        </div>
-      ),
-    }),
-    [isFetchingNextPage, hasNextPage, totalCount, logs.length],
-  );
-
   return (
-    <Virtuoso
+    <Virtuoso<LogExplorerRow, PagedListContext>
       data={logs}
       initialItemCount={virtuosoInitialItemCount(logs.length)}
-      className="h-full min-h-0 bg-background"
+      className="min-h-0 flex-1 bg-background"
       increaseViewportBy={isSelecting ? VIRTUOSO_OVERSCAN_SELECTING : VIRTUOSO_OVERSCAN_IDLE}
-      endReached={endReached}
       computeItemKey={computeRowKey}
       itemContent={itemContent}
-      components={components}
+      components={pagedListComponents}
+      context={{
+        noun: "event",
+        count: logs.length,
+        totalCount,
+        hasMore: hasNextPage,
+        isLoadingMore: isFetchingNextPage,
+        isError,
+        onLoadMore,
+      }}
     />
   );
 }
@@ -357,7 +337,7 @@ export function LogsExplorer({
               <div {...staleProps(isPlaceholderData, "min-h-0 flex-1")}>
                 {isPending ? (
                   <LogRowsSkeleton withDay={rangeSpansDays(timeRange)} />
-                ) : isError ? (
+                ) : isError && logs.length === 0 ? (
                   <RetryError
                     title="Failed to load logs"
                     message={error.message}
@@ -366,16 +346,29 @@ export function LogsExplorer({
                     }}
                   />
                 ) : logs.length ? (
-                  <LogStream
-                    withDay={rangeSpansDays(timeRange)}
-                    logs={logs}
-                    selectedLogKey={selectedLogState?.key}
-                    totalCount={totalCount}
-                    hasNextPage={hasNextPage}
-                    isFetchingNextPage={isFetchingNextPage}
-                    onLoadMore={handleLoadMore}
-                    onSelect={handleSelectLog}
-                  />
+                  // With rows loaded, a failed load shows above them instead
+                  // of replacing them, so the reader keeps their place.
+                  <div className="flex h-full min-h-0 flex-col">
+                    {isError && (
+                      <RefreshError
+                        noun="logs"
+                        onRetry={() => {
+                          void refetch();
+                        }}
+                      />
+                    )}
+                    <LogStream
+                      withDay={rangeSpansDays(timeRange)}
+                      logs={logs}
+                      selectedLogKey={selectedLogState?.key}
+                      totalCount={totalCount}
+                      hasNextPage={hasNextPage}
+                      isFetchingNextPage={isFetchingNextPage}
+                      isError={isError}
+                      onLoadMore={handleLoadMore}
+                      onSelect={handleSelectLog}
+                    />
+                  </div>
                 ) : (
                   <NoResults
                     // Its box is not a flex column, unlike the other
