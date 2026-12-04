@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { GO_MODULE_DIRS, goModuleVersion } from "./go-modules.mjs";
 
 // The public npm packages of this monorepo, in the sequence of the
 // dependencies. The @everr/otel-web and @everr/tanstack-start-otel packages
@@ -79,8 +80,30 @@ for (const packageDir of PACKAGE_DIRS) {
   run("pnpm", ["--filter", manifest.name, "publish", "--access", "public", "--no-git-checks"]);
 }
 
+function tagExists(tag) {
+  const result = spawnSync("git", ["rev-parse", "--quiet", "--verify", `refs/tags/${tag}`], {
+    cwd: repoRoot,
+    stdio: "ignore",
+  });
+  return result.status === 0;
+}
+
+// changesets/action pushes only the package@version tags that `changeset tag`
+// prints, so the Go module tags are pushed here. The checkout's credentials
+// are the release app token.
+const goTags = GO_MODULE_DIRS.map((moduleDir) => `${moduleDir}/v${goModuleVersion(moduleDir)}`);
+
 if (dryRun) {
   console.log("Dry run: skipping tagging.");
+  for (const tag of goTags) console.log(`Would tag ${tag}`);
 } else {
   run("pnpm", ["run", "changeset:tag"]);
+  for (const tag of goTags) {
+    if (tagExists(tag)) {
+      console.log(`${tag} already exists.`);
+      continue;
+    }
+    run("git", ["tag", tag]);
+    run("git", ["push", "origin", `refs/tags/${tag}`]);
+  }
 }
