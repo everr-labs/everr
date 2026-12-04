@@ -197,7 +197,7 @@ jobs:
         if: github.event_name == 'push'
         id: app-token
         with:
-          app-id: ${{ secrets.EVERR_DEPLOY_BOT_APP_ID }}
+          client-id: ${{ secrets.EVERR_DEPLOY_BOT_CLIENT_ID }}
           private-key: ${{ secrets.EVERR_DEPLOY_BOT_PRIVATE_KEY }}
           owner: everr-labs
           repositories: everr-deploy
