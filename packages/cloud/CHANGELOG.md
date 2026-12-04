@@ -1,5 +1,28 @@
 # @everr/app-cloud
 
+## 0.14.0
+
+### Minor Changes
+
+- b44e5d6: Account's and Organization's settings now have their dedicated sidebar, improving the navigation.
+- e01e9fe: The GitHub integration page no longer offers importing past workflow history. Connected repositories keep sending new GitHub Actions runs as before.
+
+### Patch Changes
+
+- da92411: Active sessions in Security settings no longer fail to load when you signed in more than a day ago. Everr asks for your password in place (or Google, for accounts without one), then shows the list. The analytics switch in Profile settings applies as soon as you change it, with no Save button.
+- 08e519d: Records captured before you call `setRouteResolver` now get their route in `everr.route.pattern` when they are sent, as long as the resolver is registered by then. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. Before, it had none. A `beforeSend` hook doesn't see the route on these early records, because it is added after the hook runs.
+- 47685cc: The traces and errors lists load the next page again when you scroll to the end. Before, they stopped at the first 50 rows until you changed the time range or refreshed. On a screen taller than the loaded rows, the traces, errors and logs lists now keep loading pages until the list fills it.
+
+  When loading more logs fails, the logs you already loaded stay on screen with a Retry banner above them, as on the traces and errors pages. Before, the error replaced the whole list. The Retry banner on the logs, traces, errors and metrics pages no longer shows the raw error text.
+
+- Updated dependencies [da92411]
+- Updated dependencies [d297365]
+- Updated dependencies [08e519d]
+- Updated dependencies [b44e5d6]
+- Updated dependencies [e01e9fe]
+- Updated dependencies [47685cc]
+  - @everr/app@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

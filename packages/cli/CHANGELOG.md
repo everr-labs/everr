@@ -1,5 +1,15 @@
 # @everr/cli
 
+## 0.14.0
+
+### Patch Changes
+
+- d297365: The `--at` flag's help and its error for an unreadable time now call relative times such as `now-6h` "datemath", the name the docs use for them.
+- 05c00e0: The `everr-setup-telemetry` skill now limits the CSRF middleware it adds to TanStack Start apps to server functions. Before, it checked every request, so opening a page from a bookmark or the address bar could return 403. Before adding the middleware to an app that has none, the skill also checks whether any server function is called from another origin, since those calls would start failing.
+- 47685cc: The traces and errors lists load the next page again when you scroll to the end. Before, they stopped at the first 50 rows until you changed the time range or refreshed. On a screen taller than the loaded rows, the traces, errors and logs lists now keep loading pages until the list fills it.
+
+  When loading more logs fails, the logs you already loaded stay on screen with a Retry banner above them, as on the traces and errors pages. Before, the error replaced the whole list. The Retry banner on the logs, traces, errors and metrics pages no longer shows the raw error text.
+
 ## 0.13.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @everr/otel-web
 
+## 0.14.0
+
+### Patch Changes
+
+- 08e519d: Records captured before you call `setRouteResolver` now get their route in `everr.route.pattern` when they are sent, as long as the resolver is registered by then. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. Before, it had none. A `beforeSend` hook doesn't see the route on these early records, because it is added after the hook runs.
+  - @everr/otel-errors@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
