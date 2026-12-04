@@ -78,9 +78,9 @@ func share(r *web.Request) (inertia.Props, error) {
 }
 ```
 
-Then tell the SDK how to read it, in a new module:
+Then tell the SDK how to read it, in the module that sets up `@everr/otel-web`:
 
-```ts title="resources/js/everr-route.ts"
+```ts title="resources/js/telemetry.ts"
 import { setRouteResolver } from "@everr/otel-web";
 
 type InertiaPage = { url: string; props?: { everrRoute?: unknown } };
@@ -118,7 +118,7 @@ setRouteResolver({
 Import it first in `resources/js/app.tsx`, so the resolver is set before the app's other imports run:
 
 ```tsx title="resources/js/app.tsx"
-import "./everr-route";
+import "./telemetry";
 ```
 
 Page views, page leaves, errors, and web vitals then carry the page's route as `everr.route.pattern`. With Inertia's `encryptHistory` option on, page views after the first miss it, because the SDK records them before Inertia's `navigate` event, but each page's other records still carry it.
