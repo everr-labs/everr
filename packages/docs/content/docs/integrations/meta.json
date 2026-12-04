@@ -12,6 +12,7 @@
     "tanstack-start",
     "---Platforms---",
     "cloudflare-workers",
+    "supabase",
     "vercel",
     "---Any language---",
     "production-telemetry",

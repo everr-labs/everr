@@ -4,6 +4,7 @@ import {
   SiGithubactions,
   SiJavascript,
   SiLaravel,
+  SiSupabase,
   SiTanstack,
   SiVercel,
 } from "@icons-pack/react-simple-icons";
@@ -52,6 +53,7 @@ const BRAND_ICONS: Partial<
   SiGithubactions,
   SiJavascript,
   SiLaravel,
+  SiSupabase,
   SiTanstack,
   SiVercel,
 };
