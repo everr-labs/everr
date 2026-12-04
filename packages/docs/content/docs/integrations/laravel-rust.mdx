@@ -22,7 +22,7 @@ The Agent enables Laravel's tracing, adds `everr-laravel-rust`, and verifies the
 Enable the `opentelemetry` feature on `laravel-rust` in `Cargo.toml`. The starter app leaves it off. Keep your database feature:
 
 ```toml title="Cargo.toml"
-laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
+laravel-rust = { version = "0.2", features = ["database-postgres", "opentelemetry"] }
 ```
 
 Add the crate:

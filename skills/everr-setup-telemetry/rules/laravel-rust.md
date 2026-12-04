@@ -13,7 +13,7 @@ Laravel keeps log lines local and records failures only on spans. `everr-laravel
 1. Enable the feature, which the starter app leaves off, and add the crate:
 
    ```toml
-   laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
+   laravel-rust = { version = "0.2", features = ["database-postgres", "opentelemetry"] }
    ```
 
    ```bash
