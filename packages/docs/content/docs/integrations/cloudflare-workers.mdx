@@ -105,19 +105,13 @@ Send a few requests to your Worker, then wait: Cloudflare can take several minut
 
 Cloudflare traces handlers, `fetch`, and bindings for you. To time your own code, such as a slow computation or a call that goes through a library, wrap it in a span with the `tracing` API from `cloudflare:workers`:
 
-```ts title="src/index.ts"
+```ts
 import { tracing } from "cloudflare:workers";
 
-export default {
-  async fetch(request, env) {
-    const order = await tracing.enterSpan("load order", async (span) => {
-      const id = new URL(request.url).searchParams.get("id");
-      span.setAttribute("order.id", id);
-      return env.ORDERS.get(id, "json");
-    });
-    return Response.json(order);
-  },
-} satisfies ExportedHandler<Env>;
+const result = await tracing.enterSpan("operation name", async (span) => {
+  span.setAttribute("app.attribute", "value");
+  return yourCode();
+});
 ```
 
 `enterSpan` ends the span when the callback returns. Spans you create this way are exported to Everr with the rest of the trace. See Cloudflare's [custom spans](https://developers.cloudflare.com/workers/observability/traces/custom-spans/) guide for the full API.
