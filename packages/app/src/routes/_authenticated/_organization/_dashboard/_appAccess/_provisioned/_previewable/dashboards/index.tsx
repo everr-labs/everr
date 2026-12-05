@@ -1,4 +1,4 @@
-import { fetchCurrentQuery } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { DEFAULT_TIME_RANGE } from "@everr/ui/lib/time-range";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { getBuiltinDashboard } from "#app/data/dashboards/built-in/catalog/index.ts";
@@ -52,7 +52,7 @@ export const Route = createFileRoute(
     );
     // Where to go is decided on the current list, never on one stored in the
     // browser: a stored list can name a dashboard deleted since.
-    const list = await fetchCurrentQuery(queryClient, dashboardListOptions(preview));
+    const list = await localCache.fetchCurrent(queryClient, dashboardListOptions(preview));
     const live = list.filter((d) => d.previewStatus !== "removed");
 
     if (

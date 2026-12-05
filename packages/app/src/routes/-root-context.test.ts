@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
@@ -57,7 +57,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await clearPersistentLocalCache();
+  await localCache.clear();
   vi.unstubAllGlobals();
 });
 

@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { deleteCurrentUserAccount } from "#app/data/account-settings.ts";
@@ -12,7 +12,7 @@ export function DeleteAccount() {
       onDelete={async () => {
         await deleteCurrentUserAccount({ data: { confirmation: "DELETE" } });
         queryClient.clear();
-        await clearPersistentLocalCache();
+        await localCache.clear();
         await navigate({ to: "/" });
       }}
     />

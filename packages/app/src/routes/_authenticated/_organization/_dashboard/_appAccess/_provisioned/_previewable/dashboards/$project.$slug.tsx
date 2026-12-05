@@ -1,4 +1,3 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
 import gridLayoutCSS from "react-grid-layout/css/styles.css?url";
 import gridLayoutOverridesCSS from "#app/components/dashboards/dashboard-grid.css?url";
@@ -6,7 +5,10 @@ import { DashboardNotFound } from "#app/components/dashboards/dashboard-not-foun
 import { DashboardProvider } from "#app/components/dashboards/use-dashboard.tsx";
 import { lastViewedDashboard } from "#app/data/dashboards/last-viewed.ts";
 import { cachedDashboardName, dashboardOptions } from "#app/data/dashboards/options.ts";
+import type { getDashboard } from "#app/data/dashboards/server.ts";
 import { dashboardTimeDefaults } from "#app/data/dashboards/time-defaults.ts";
+import { useCurrentLoaderData } from "#app/lib/use-current-loader-data.ts";
+import { useSuspenseQueryOrNotFound } from "#app/lib/use-suspense-query-or-not-found.ts";
 
 export const Route = createFileRoute(
   "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug",
@@ -46,9 +48,7 @@ export const Route = createFileRoute(
     // A missing dashboard throws notFound() from the server fn (→ notFound UI);
     // any other failure propagates to the error boundary instead of being
     // masked as not-found.
-    const { document, previewStatus } = await queryClient.ensureQueryData(
-      dashboardOptions(project, slug, preview),
-    );
+    const dashboard = await queryClient.ensureQueryData(dashboardOptions(project, slug, preview));
     // Preloads (link hover) run this loader too; only a committed navigation
     // counts as "viewed".
     if (!preload)
@@ -62,11 +62,7 @@ export const Route = createFileRoute(
     // no post-mount URL write, so panels never query the wrong window first.
     // `previewStatus` rides the loaderData up to the `_previewable` layout, which
     // reads the deepest match carrying it to tone the shared preview pill.
-    return {
-      name: document.spec.display?.name ?? slug,
-      previewStatus,
-      timeDefaults: dashboardTimeDefaults(document.spec),
-    };
+    return dashboardRouteData(dashboard, slug);
   },
   head: () => ({
     meta: [{ title: "Everr - Dashboard" }],
@@ -83,6 +79,17 @@ export const Route = createFileRoute(
   }),
 });
 
+function dashboardRouteData(
+  { document, previewStatus }: Awaited<ReturnType<typeof getDashboard>>,
+  slug: string,
+) {
+  return {
+    name: document.spec.display?.name ?? slug,
+    previewStatus,
+    timeDefaults: dashboardTimeDefaults(document.spec),
+  };
+}
+
 /**
  * Layout for the grid (index) and the maximized-panel page below it: both draw
  * the same document, so the loader, the time defaults and the provider live
@@ -93,11 +100,11 @@ function DashboardLayout() {
   const { preview } = Route.useSearch();
   // The dashboard is immutable (gitops, read-only), so the query cache is the
   // single source of truth; the loader has already ensured the data.
-  const {
-    data: { document },
-  } = useSuspenseQuery(dashboardOptions(project, slug, preview));
+  const { data } = useSuspenseQueryOrNotFound(dashboardOptions(project, slug, preview));
+  // The loader can read the stored document, and the live one can differ.
+  useCurrentLoaderData(dashboardRouteData(data, slug));
   return (
-    <DashboardProvider document={document}>
+    <DashboardProvider document={data.document}>
       <Outlet />
     </DashboardProvider>
   );

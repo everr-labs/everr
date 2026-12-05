@@ -1,13 +1,12 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import type { QueryClient } from "@tanstack/react-query";
+import * as z from "zod";
 import type { PanelQuerySource } from "#app/components/dashboards/query-array.ts";
-import type {
-  QueryResultRow,
-  ResolvedTimeRange,
-} from "#app/components/dashboards/visualizations/index.tsx";
+import type { QueryResultRow } from "#app/components/dashboards/visualizations/index.tsx";
+import { PreviewStatusFieldSchema } from "#app/data/previews/overlay.ts";
 import { createLimiter } from "#app/lib/limiter.ts";
 import { readPanelResponse } from "./columns";
 import type { VariableMeta, VariableValues } from "./interpolate";
@@ -18,8 +17,37 @@ import {
   runPanelQuery,
   runVariableOptionsQuery,
 } from "./server";
+import { dashboardSpecSchema } from "./schema";
 
 const dashboardsQueryKey = ["dashboards"] as const;
+
+const dashboardDocumentSchema = z.object({
+  document: z.object({
+    kind: z.literal("Dashboard"),
+    metadata: z.object({ name: z.string(), project: z.string().optional() }),
+    spec: dashboardSpecSchema,
+  }),
+  previewStatus: PreviewStatusFieldSchema,
+});
+
+const dashboardListSchema = z.array(
+  z.object({
+    slug: z.string(),
+    project: z.string(),
+    name: z.string(),
+    folderPath: z.string(),
+    previewStatus: PreviewStatusFieldSchema,
+  }),
+);
+
+const telemetryCapabilitiesSchema = z.array(z.string());
+
+const panelResultSchema = z.object({
+  rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))),
+  timeRange: z.object({ from: z.string(), to: z.string() }).optional(),
+});
+
+const variableOptionsSchema = z.object({ options: z.array(z.string()), truncated: z.boolean() });
 
 // Cap how many panel queries run at once so a dashboard (or a grid of card
 // previews) doesn't fire every panel's query simultaneously. Shared across all
@@ -35,13 +63,14 @@ export const dashboardOptions = (project: string, slug: string, preview?: string
     // when a card preview re-enters the viewport). Refresh leaves it alone too,
     // as it reloads only data; a reload picks up an applied change.
     staleTime: Number.POSITIVE_INFINITY,
+    persister: localCache.persister(dashboardDocumentSchema),
   });
 
 export const dashboardListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...dashboardsQueryKey, "list", preview ?? ""],
     queryFn: () => listDashboards({ data: { preview } }),
-    persister: persistLocally,
+    persister: localCache.persister(dashboardListSchema),
   });
 
 /**
@@ -57,12 +86,14 @@ export const telemetryCapabilitiesOptions = (from: string, to: string) =>
     queryKey: [...dashboardsQueryKey, "capabilities", from, to],
     queryFn: () => getTelemetryCapabilities({ data: toViewerTimeRange({ from, to }) }),
     staleTime: 5 * 60_000,
-    persister: persistLocally,
+    persister: localCache.persister(telemetryCapabilitiesSchema),
   });
 
 export const panelQueryOptions = (
   source: PanelQuerySource,
-  /** The page's range, resolved at the instant every panel shares. */
+  /** The range the page shows, such as `now-1h` to `now`. */
+  pageRange: TimeRange,
+  /** `pageRange`, resolved at the instant every panel shares. */
   range: TimeRange,
   /** The page's refresh count, so a refresh refetches a range that resolves the same. */
   epoch: number,
@@ -82,7 +113,7 @@ export const panelQueryOptions = (
     ],
     queryFn: async ({
       signal,
-    }): Promise<{ rows: QueryResultRow[]; timeRange?: ResolvedTimeRange }> => {
+    }): Promise<{ rows: QueryResultRow[]; timeRange?: { from: string; to: string } }> => {
       // `none` is never enabled, but the queryFn must still type-check.
       if (source.kind === "none") return { rows: [] };
       // The server returns the window rounded to whole seconds, and aligned
@@ -98,14 +129,19 @@ export const panelQueryOptions = (
           },
         }),
       );
-      const { rows, timeRange } = await readPanelResponse(response);
-      return { rows, timeRange: { from: new Date(timeRange.from), to: new Date(timeRange.to) } };
+      return readPanelResponse(response);
     },
     enabled:
       source.kind === "ClickHouseSQL" ? source.sql.trim().length > 0 : source.kind === "TestData",
     // A panel that scrolls out of view and back must not refetch. A refresh
     // moves the instant the range is read at, which gives it a new key.
     ...REFRESH_KEYED,
+    // The next visit reads the range at a new instant, so the result is kept
+    // under the range the page shows: the visit starts from the last one.
+    persister: localCache.persisterAs(
+      ["panel-query", source, pageRange, alignToStep, variables ?? null, variableMeta ?? null],
+      panelResultSchema,
+    ),
   });
 
 export const variableOptionsQueryOptions = (query: string, from?: string, to?: string) =>
@@ -116,6 +152,7 @@ export const variableOptionsQueryOptions = (query: string, from?: string, to?: s
         data: { query, ...toViewerTimeRange({ from, to }) },
       }),
     enabled: query.trim().length > 0,
+    persister: localCache.persister(variableOptionsSchema),
   });
 
 export const cachedDashboard = (

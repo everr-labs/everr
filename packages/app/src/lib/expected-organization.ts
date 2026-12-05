@@ -1,14 +1,9 @@
-import { scopePersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { scopeLocalCache } from "@everr/ui/lib/persistent-local-cache";
 
 // Private to this module, and its literal is banned elsewhere by lint: the
 // header is client input and must never select an organization.
 const EXPECTED_ORGANIZATION_HEADER = "x-everr-expected-organization";
 export const ORGANIZATION_CHANGED = "Active organization changed";
-
-// A deploy can change the shape of a stored result, so the persistent local
-// cache never gives one build what another stored. Image builds set the
-// version. Development and a build without one share "dev".
-const BUILD = import.meta.env.VITE_SERVICE_VERSION || "dev";
 
 // Every tab shares one session, active organization included, so it can change
 // under a page that still shows the previous organization. Server functions
@@ -26,7 +21,7 @@ let expectedOrganizationId: string | undefined;
 export function expectOrganization(page: { organizationId: string; userId: string } | undefined) {
   if (typeof window === "undefined") return;
   expectedOrganizationId = page?.organizationId;
-  scopePersistentLocalCache(page && { ...page, build: BUILD });
+  scopeLocalCache(page);
 }
 
 export function expectedOrganizationHeaders(): Record<string, string> | undefined {

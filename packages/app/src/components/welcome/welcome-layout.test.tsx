@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
@@ -17,7 +17,7 @@ vi.mock("#app/lib/auth-client.ts", () => ({
 import { WelcomeLayout } from "./welcome-layout";
 
 afterEach(async () => {
-  await clearPersistentLocalCache();
+  await localCache.clear();
 });
 
 it("removes what the browser stored for the organization on log out", async () => {

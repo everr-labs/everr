@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -106,7 +106,7 @@ describe("AttributeFilterPill", () => {
 
   describe("with a last known list", () => {
     afterEach(async () => {
-      await clearPersistentLocalCache();
+      await localCache.clear();
     });
 
     async function renderWithStoredValues(

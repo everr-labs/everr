@@ -139,6 +139,22 @@ describe("combineQueryStates", () => {
     expect(result.status).toBe("pending");
   });
 
+  it("waits while a multi-query panel holds results for different windows", () => {
+    const earlier = { from: "2026-12-01T10:00:00.000Z", to: "2026-12-01T11:00:00.000Z" };
+    const later = { from: "2026-12-02T10:00:00.000Z", to: "2026-12-02T11:00:00.000Z" };
+    const mixed = combineQueryStates([
+      state({ rows: [{ x: 1 }], window: earlier }),
+      state({ rows: [{ x: 2 }], window: later }),
+    ]);
+    const matching = combineQueryStates([
+      state({ rows: [{ x: 1 }], window: later }),
+      state({ rows: [{ x: 2 }], window: later }),
+    ]);
+
+    expect(mixed.status).toBe("pending");
+    expect(matching).toEqual({ status: "success", data: [[{ x: 1 }], [{ x: 2 }]] });
+  });
+
   it("is success with undefined data when no queries are active", () => {
     const result = combineQueryStates([state({ active: false, rows: undefined })]);
     expect(result.status).toBe("success");

@@ -1,6 +1,6 @@
 import { DropdownMenuItem } from "@everr/ui/components/dropdown-menu";
 import { SidebarProvider } from "@everr/ui/components/sidebar";
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
@@ -28,7 +28,7 @@ vi.mock("#app/lib/auth-client.ts", () => ({
 import { UserMenu } from "./nav-user";
 
 afterEach(async () => {
-  await clearPersistentLocalCache();
+  await localCache.clear();
 });
 
 it("keeps switching and personal actions in the profile menu", async () => {

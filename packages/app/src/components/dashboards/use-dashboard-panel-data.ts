@@ -97,6 +97,8 @@ export interface SingleQueryState {
   isError: boolean;
   error?: unknown;
   rows?: QueryResultRow[];
+  /** The window the rows were queried for. */
+  window?: { from: string; to: string };
 }
 
 export function combineQueryStates(states: SingleQueryState[]): CombinedPanelResult {
@@ -124,6 +126,12 @@ export function combineQueryStates(states: SingleQueryState[]): CombinedPanelRes
   if (active.some((s) => s.isPending || s.isPlaceholderData || s.rows === undefined)) {
     return { status: "pending" };
   }
+  // Live results of one panel share a window. Stored ones can come from
+  // different visits, and stay apart until the live ones replace them.
+  const windows = new Set(
+    active.flatMap((s) => (s.window ? [`${s.window.from} ${s.window.to}`] : [])),
+  );
+  if (windows.size > 1) return { status: "pending" };
   return { status: "success", data: active.map((s) => s.rows ?? []) };
 }
 
@@ -174,7 +182,15 @@ export function useDashboardPanelData(
   const overTime = drawsOverTime(panel.spec.plugin.kind);
   const results = useQueries({
     queries: requests.map((r) => ({
-      ...panelQueryOptions(r.source, range, epoch, overTime, r.variables, r.variableMeta),
+      ...panelQueryOptions(
+        r.source,
+        { from, to },
+        range,
+        epoch,
+        overTime,
+        r.variables,
+        r.variableMeta,
+      ),
       placeholderData: keepPreviousData,
       enabled:
         active &&
@@ -197,6 +213,7 @@ export function useDashboardPanelData(
           isError: results[i]?.isError ?? false,
           error: results[i]?.error,
           rows: results[i]?.data?.rows,
+          window: results[i]?.data?.timeRange,
         })),
       ),
     [requests, results],
@@ -210,5 +227,9 @@ export function useDashboardPanelData(
   // The panel's queries all read one range. Placeholder data belongs to the
   // previous key, so its window is ignored.
   const queried = results.find((r) => !r.isPlaceholderData && r.data?.timeRange)?.data?.timeRange;
-  return useRetainedPanelData(panel, { ...combined, timeRange: queried ?? fallback });
+  const timeRange = useMemo(
+    () => (queried ? { from: new Date(queried.from), to: new Date(queried.to) } : fallback),
+    [queried, fallback],
+  );
+  return useRetainedPanelData(panel, { ...combined, timeRange });
 }
