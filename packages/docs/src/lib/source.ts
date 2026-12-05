@@ -1,5 +1,13 @@
 import { blog, devlog, docs, pages } from "fumadocs-mdx:collections/server";
-import { SiGithubactions, SiLaravel, SiTanstack } from "@icons-pack/react-simple-icons";
+import {
+  SiCloudflareworkers,
+  SiGithubactions,
+  SiJavascript,
+  SiLaravel,
+  SiSupabase,
+  SiTanstack,
+  SiVercel,
+} from "@icons-pack/react-simple-icons";
 import { type LoaderPlugin, loader } from "fumadocs-core/source";
 import type * as PageTree from "fumadocs-core/page-tree";
 import { House, icons } from "lucide-react";
@@ -41,9 +49,13 @@ function docsSectionPlugin(): LoaderPlugin {
 const BRAND_ICONS: Partial<
   Record<string, ComponentType<{ title?: string; "aria-hidden"?: boolean }>>
 > = {
+  SiCloudflareworkers,
   SiGithubactions,
+  SiJavascript,
   SiLaravel,
+  SiSupabase,
   SiTanstack,
+  SiVercel,
 };
 const LUCIDE_ICONS: Partial<Record<string, ComponentType>> = icons;
 

@@ -45,7 +45,7 @@ export function MetricCatalog({
 
   return (
     <>
-      {error && <RefreshError noun="metrics" error={error} onRetry={onRetry} />}
+      {error && <RefreshError noun="metrics" onRetry={onRetry} />}
       <div ref={ownScroll} className="min-h-0 flex-1 overflow-y-auto">
         {/* Borders on the cells: Safari paints a collapsed row border once per row
           it separates, so translucent lines came out twice as bright. */}

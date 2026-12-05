@@ -6,7 +6,7 @@ import { m } from "@/paraglide/messages";
 const CAPABILITIES = [
   { label: "APM", planned: false },
   { label: "Frontend observability", planned: false },
-  { label: "Session replay", planned: true },
+  { label: "Session replay", planned: false },
   { label: "Database observability", planned: false },
   { label: "Kubernetes observability", planned: false },
   { label: "Error tracking", planned: false },
