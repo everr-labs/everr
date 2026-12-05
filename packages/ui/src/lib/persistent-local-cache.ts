@@ -8,18 +8,22 @@ import { createQueryPersister } from "@opfs-lsm/tanstack-query";
 
 export const localCache = createQueryPersister({ name: "everr-query-cache" });
 
+// Stored results outlive deploys: each query's schema decides whether one
+// still fits. Bump this only for a change no schema can see, such as a field
+// that keeps its type but changes its meaning.
+const CACHE_VERSION = "1";
+
 // Where releases before this one kept their results, with idb-keyval.
 const LEGACY_DB = "everr-persistent-local-cache";
 
 /**
  * Sets who the stored data belongs to. The app calls it from the one place
- * that decides which organization the page shows. A new `build` discards what
- * another build stored. Undefined turns the cache off: queries fetch as if
- * nothing were stored. A no-op on the server.
+ * that decides which organization the page shows. Undefined turns the cache
+ * off: queries fetch as if nothing were stored. A no-op on the server.
  */
 export function scopeLocalCache(
-  page: { build: string; userId: string; organizationId: string } | undefined,
+  page: { userId: string; organizationId: string } | undefined,
 ): void {
-  localCache.scope(page && { version: page.build, owner: [page.userId, page.organizationId] });
+  localCache.scope(page && { version: CACHE_VERSION, owner: [page.userId, page.organizationId] });
   if (page && typeof indexedDB !== "undefined") indexedDB.deleteDatabase(LEGACY_DB);
 }

@@ -3,7 +3,7 @@ import type { QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
 import { localCache, scopeLocalCache } from "../lib/persistent-local-cache";
 
-const TEST_PAGE = { build: "test", userId: "test-user", organizationId: "test-organization" };
+const TEST_PAGE = { userId: "test-user", organizationId: "test-organization" };
 const anything = z.unknown();
 
 /**

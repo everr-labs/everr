@@ -6,7 +6,7 @@ import "../testing/persistent-local-cache";
 import { localCache, scopeLocalCache } from "./persistent-local-cache";
 import { appQueryOptions } from "./query-options";
 
-const page = { build: "build-1", userId: "user-1", organizationId: "org-a" };
+const page = { userId: "user-1", organizationId: "org-a" };
 const listKey = ["dashboards", "list"];
 const List = z.array(z.string());
 
@@ -36,7 +36,7 @@ function Dashboards({ fetched }: { fetched: Promise<string[]> }) {
   return <p>{data ? data.join(", ") : "loading"}</p>;
 }
 
-describe("a page scoped to a build, a user and an organization", () => {
+describe("a page scoped to a user and an organization", () => {
   it("starts a persisted query from its stored result, then shows the fetched one", async () => {
     scopeLocalCache(page);
     await localCache.set(listKey, ["stored"]);
@@ -73,12 +73,21 @@ describe("a page scoped to a build, a user and an organization", () => {
     expect(await stored()).toBeUndefined();
   });
 
-  it("does not give a new build what another build stored", async () => {
+  it("never shows a stored result that no longer fits its query's schema", async () => {
     scopeLocalCache(page);
-    await localCache.set(listKey, ["build-1"]);
+    await localCache.set(listKey, [{ name: "stored by an older release" }]);
+    const answer = deferred<string[]>();
 
-    scopeLocalCache({ ...page, build: "build-2" });
-    expect(await stored()).toBeUndefined();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Dashboards fetched={answer.promise} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(async () => expect(await localCache.get(listKey, z.unknown())).toBeUndefined());
+    expect(screen.getByText("loading")).toBeInTheDocument();
+    answer.resolve(["fetched"]);
+    await screen.findByText("fetched");
   });
 
   it("reads nothing without a scope", async () => {

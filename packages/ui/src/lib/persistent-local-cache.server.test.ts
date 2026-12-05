@@ -6,7 +6,7 @@ import { appQueryOptions } from "./query-options";
 
 it("ignores a scope set on the server, where every request shares the module", async () => {
   expect(typeof window).toBe("undefined");
-  scopeLocalCache({ build: "build-1", userId: "user-1", organizationId: "org-a" });
+  scopeLocalCache({ userId: "user-1", organizationId: "org-a" });
   const queryFn = vi.fn(() => ["api"]);
 
   const list = await new QueryClient().fetchQuery(
