@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { seedPersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
@@ -60,7 +60,7 @@ function renderFilters(queryClient: QueryClient, props: Parameters<typeof Filter
 }
 
 afterEach(async () => {
-  await clearPersistentLocalCache();
+  await localCache.clear();
 });
 
 describe("ExploreGlobalFilters last known options", () => {

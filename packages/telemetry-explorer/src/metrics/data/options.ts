@@ -1,11 +1,12 @@
-import { persistLocally, persistLocallyAs } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { inViewerTimeRange, type TimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
+import { z } from "zod";
 import type { MetricsRepositoryLike } from "./repository";
 import type { MetricSeriesResult } from "./types";
-import { MetricKindSchema } from "./schemas";
+import { MetricKindSchema, MetricTypeSchema } from "./schemas";
 import { type ChartClock, clockNow } from "./step";
 import type {
   MetricCatalogInput,
@@ -17,6 +18,50 @@ import type {
   MetricSummaryQuantilesInput,
 } from "./schemas";
 
+const MetricMetadataSchema = z.object({
+  type: MetricTypeSchema,
+  unit: z.string(),
+  description: z.string(),
+  isMonotonic: z.boolean(),
+  temporality: z.number(),
+});
+
+const MetricCatalogSchema = z.array(
+  MetricMetadataSchema.extend({
+    name: z.string(),
+    points: z.number(),
+    lastSeen: z.string(),
+  }),
+);
+
+const MetricNamesSchema = z.array(
+  z.object({ name: z.string(), type: MetricTypeSchema, isMonotonic: z.boolean() }),
+);
+
+const BucketMergeNoteSchema = z.object({
+  merge: z.enum(["shared", "interpolated"]),
+  layouts: z.number(),
+});
+
+const MetricSeriesResultSchema = z.object({
+  stepSeconds: z.number(),
+  buckets: z.array(z.string()),
+  series: z.array(
+    z.object({ labels: z.array(z.string()), values: z.array(z.number().nullable()) }),
+  ),
+  totalSeries: z.number(),
+  heatmap: z
+    .object({
+      bounds: z.array(z.number()),
+      counts: z.array(z.array(z.number())),
+      merged: BucketMergeNoteSchema.optional(),
+    })
+    .optional(),
+  stepFromExport: z.boolean().optional(),
+  highestOf: z.number().optional(),
+  merged: BucketMergeNoteSchema.optional(),
+});
+
 const NO_SERIES: MetricSeriesResult = { stepSeconds: 60, buckets: [], series: [], totalSeries: 0 };
 
 export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricCatalogInput) {
@@ -25,7 +70,7 @@ export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricC
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.catalog({ ...input, timeRange })),
     placeholderData: keepPreviousData,
-    persister: persistLocally,
+    persister: localCache.persister(MetricCatalogSchema),
   });
 }
 
@@ -36,7 +81,7 @@ export function metricMetadataOptions(repo: MetricsRepositoryLike, input: Metric
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.metadata({ ...input, timeRange }),
       ),
-    persister: persistLocally,
+    persister: localCache.persister(MetricMetadataSchema.nullable()),
   });
 }
 
@@ -46,7 +91,7 @@ export function metricNamesOptions(repo: MetricsRepositoryLike, input: MetricNam
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.names({ ...input, timeRange })),
     placeholderData: keepPreviousData,
-    persister: persistLocally,
+    persister: localCache.persister(MetricNamesSchema),
   });
 }
 
@@ -64,7 +109,7 @@ export function metricKindOptions(
     queryKey: ["metrics", "kinds", input] as const,
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.kinds({ ...input, timeRange })),
-    persister: persistLocally,
+    persister: localCache.persister(z.array(MetricKindSchema)),
     select: (kinds: string[]): string[] => {
       const present = new Set([...kinds, ...selected]);
       return MetricKindSchema.options.filter((kind) => present.has(kind));
@@ -107,7 +152,10 @@ export function metricSeriesOptions(
     ...REFRESH_KEYED,
     // The clock's bucket and epoch move on every visit; the chart is its
     // query and step.
-    persister: persistLocallyAs(["metrics", "series", input, clock.step, clock.fromExport]),
+    persister: localCache.persisterAs(
+      ["metrics", "series", input, clock.step, clock.fromExport],
+      MetricSeriesResultSchema,
+    ),
   });
 }
 
@@ -134,7 +182,7 @@ export function metricSummaryQuantilesOptions(
       inViewerTimeRange(input.timeRange, [], (timeRange) =>
         repo.summaryQuantiles({ ...input, timeRange }),
       ),
-    persister: persistLocally,
+    persister: localCache.persister(z.array(z.number())),
   });
 }
 
@@ -148,6 +196,6 @@ export function metricExportIntervalOptions(
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.exportInterval({ ...input, timeRange }),
       ),
-    persister: persistLocally,
+    persister: localCache.persister(z.number().nullable()),
   });
 }

@@ -1,12 +1,14 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { dataInfiniteQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { inViewerTimeRange, viewerBucketWindow } from "@everr/ui/lib/time-range";
-import type {
-  LogHistogramInput,
-  LogIdentity,
-  LogsExplorerInput,
-  LogsTotalsInput,
-  LogsTotalsResult,
+import { z } from "zod";
+import {
+  LogLevelSchema,
+  type LogHistogramInput,
+  type LogIdentity,
+  type LogsExplorerInput,
+  type LogsTotalsInput,
+  type LogsTotalsResult,
 } from "../schemas";
 import type { LogsRepositoryLike } from "./repository";
 
@@ -14,6 +16,25 @@ const NO_LOGS_TOTALS: LogsTotalsResult = {
   totalCount: 0,
   levelCounts: { error: 0, warning: 0, info: 0, debug: 0, trace: 0, unknown: 0 },
 };
+
+const LogsTotalsSchema = z.object({
+  totalCount: z.number(),
+  levelCounts: z.record(LogLevelSchema, z.number()),
+});
+
+const LogHistogramSchema = z.array(
+  z.object({
+    timestamp: z.string(),
+    endTimestamp: z.string(),
+    total: z.number(),
+    error: z.number(),
+    warning: z.number(),
+    info: z.number(),
+    debug: z.number(),
+    trace: z.number(),
+    unknown: z.number(),
+  }),
+);
 
 export type LogsExplorerInfiniteInput = Omit<LogsExplorerInput, "offset">;
 
@@ -43,7 +64,7 @@ export function logsTotalsOptions(repo: LogsRepositoryLike, input: LogsTotalsInp
       inViewerTimeRange(input.timeRange, NO_LOGS_TOTALS, (timeRange) =>
         repo.totals({ ...input, timeRange }),
       ),
-    persister: persistLocally,
+    persister: localCache.persister(LogsTotalsSchema),
   });
 }
 
@@ -64,6 +85,6 @@ export function logsHistogramOptions(
       inViewerTimeRange(input.timeRange, [], () =>
         repo.histogram({ ...input, ...viewerBucketWindow(input.timeRange) }),
       ),
-    persister: persistLocally,
+    persister: localCache.persister(LogHistogramSchema),
   });
 }

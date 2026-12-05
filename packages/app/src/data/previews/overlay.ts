@@ -5,6 +5,14 @@ export const PreviewStatusSchema = z.enum(["added", "changed", "conflict", "remo
 
 export type PreviewStatus = z.infer<typeof PreviewStatusSchema>;
 
+/**
+ * A row's status as the server functions type it: the key is always there, its
+ * value possibly undefined. JSON drops an undefined value, so a stored row may
+ * lack the key; the transform keeps that readable while the output type stays
+ * the one the server returns.
+ */
+export const PreviewStatusFieldSchema = PreviewStatusSchema.optional().transform((s) => s);
+
 export interface OverlayResource {
   repoid: string;
   // null marks a live row; a registry id marks a preview row (see `overlayPreview`).

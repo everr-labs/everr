@@ -1,4 +1,4 @@
-import { fetchCurrentQuery } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { lastViewedRunbook } from "#app/data/runbooks/last-viewed.ts";
 import { runbookListOptions, runbookOptions } from "#app/data/runbooks/options.ts";
@@ -20,7 +20,7 @@ export const Route = createFileRoute(
     const org = session.session.activeOrganizationId;
     // Where to go is decided on the current list, never on one stored in the
     // browser: a stored list can name a runbook deleted since.
-    const list = await fetchCurrentQuery(queryClient, runbookListOptions(preview));
+    const list = await localCache.fetchCurrent(queryClient, runbookListOptions(preview));
     const live = list.filter((r) => r.previewStatus !== "removed");
 
     // Every redirect below keeps the search (the frame's `full` flag lives
@@ -35,10 +35,8 @@ export const Route = createFileRoute(
       // as it was when the reader left: a runbook is edited as code, and a
       // remembered page can be gone. A runbook that vanished between the list
       // and here resolves to null and falls through to the defaults below.
-      const runbook = await fetchCurrentQuery(
-        queryClient,
-        runbookOptions(remembered.project, remembered.slug, preview),
-      )
+      const runbook = await localCache
+        .fetchCurrent(queryClient, runbookOptions(remembered.project, remembered.slug, preview))
         // The list already vouched for this runbook, so a failure here is the
         // fetch failing, not the runbook being gone. Fall through to the
         // defaults for this visit rather than forgetting where the reader was.

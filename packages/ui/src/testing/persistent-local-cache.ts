@@ -1,45 +1,25 @@
-/// <reference types="node" />
 import "fake-indexeddb/auto";
-import { locks } from "node:worker_threads";
-import { openHarnessDb } from "@opfs-lsm/kv/testing";
 import type { QueryKey } from "@tanstack/react-query";
-import {
-  persistentLocalCacheForTests,
-  scopePersistentLocalCache,
-} from "../lib/persistent-local-cache";
-
-// kv takes a Web Lock to open a database. jsdom's navigator has none, and
-// Node's lock manager is the same API.
-Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+import { z } from "zod";
+import { localCache, scopeLocalCache } from "../lib/persistent-local-cache";
 
 const TEST_PAGE = { build: "test", userId: "test-user", organizationId: "test-organization" };
-
-let databases = 0;
-/**
- * Gives the persistent local cache a new empty in-memory store, as the
- * browser's would be. Each call is a fresh database, so tests share nothing.
- */
-export function resetPersistentLocalCacheToMemory(): void {
-  const name = `test-${++databases}`;
-  persistentLocalCacheForTests.useDb(() => openHarnessDb({ name, forceMemory: true }));
-}
-
-resetPersistentLocalCacheToMemory();
+const anything = z.unknown();
 
 /**
  * Scopes the persistent local cache to a test page and stores the given
  * results under it, as a query with that key that fetched them would. Await
- * `clearPersistentLocalCache` after each test.
+ * `localCache.clear()` after each test.
  */
 export async function seedPersistentLocalCache(entries: [QueryKey, unknown][] = []): Promise<void> {
-  scopePersistentLocalCache(TEST_PAGE);
-  for (const [queryKey, data] of entries) await persistentLocalCacheForTests.write(queryKey, data);
+  scopeLocalCache(TEST_PAGE);
+  for (const [queryKey, data] of entries) await localCache.set(queryKey, data);
 }
 
 /** What a query of the test page with this key would start with: the stored result, or undefined. */
 export function readPersistentLocalCache(queryKey: QueryKey): Promise<unknown> {
-  scopePersistentLocalCache(TEST_PAGE);
-  return persistentLocalCacheForTests.read(queryKey);
+  scopeLocalCache(TEST_PAGE);
+  return localCache.get(queryKey, anything);
 }
 
 /**
@@ -47,5 +27,5 @@ export function readPersistentLocalCache(queryKey: QueryKey): Promise<unknown> {
  * the app's own guards: the stored result, or undefined without a scope.
  */
 export function readActivePersistentLocalCache(queryKey: QueryKey): Promise<unknown> {
-  return persistentLocalCacheForTests.read(queryKey);
+  return localCache.get(queryKey, anything);
 }

@@ -1,22 +1,19 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+import { localCache, scopeLocalCache } from "./persistent-local-cache";
 import { appQueryOptions } from "./query-options";
-import {
-  clearPersistentLocalCache,
-  persistLocally,
-  scopePersistentLocalCache,
-} from "./persistent-local-cache";
 
 it("ignores a scope set on the server, where every request shares the module", async () => {
   expect(typeof window).toBe("undefined");
-  scopePersistentLocalCache({ build: "build-1", userId: "user-1", organizationId: "org-a" });
+  scopeLocalCache({ build: "build-1", userId: "user-1", organizationId: "org-a" });
   const queryFn = vi.fn(() => ["api"]);
 
   const list = await new QueryClient().fetchQuery(
     appQueryOptions({
       queryKey: ["dashboards", "list"],
       queryFn,
-      persister: persistLocally,
+      persister: localCache.persister(z.array(z.string())),
     }),
   );
 
@@ -25,5 +22,5 @@ it("ignores a scope set on the server, where every request shares the module", a
 });
 
 it("clears nothing, and does not throw, without a window", async () => {
-  await expect(clearPersistentLocalCache()).resolves.toBeUndefined();
+  await expect(localCache.clear()).resolves.toBeUndefined();
 });

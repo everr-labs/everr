@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -24,7 +24,7 @@ const browser = () => vi.stubGlobal("window", {});
 
 afterEach(async () => {
   expectOrganization(undefined);
-  await clearPersistentLocalCache();
+  await localCache.clear();
   vi.unstubAllGlobals();
 });
 
@@ -33,29 +33,35 @@ const dashboards: Visit = (queryClient) => queryClient.ensureQueryData(dashboard
 const runbooks: Visit = (queryClient) => queryClient.ensureQueryData(runbookListOptions());
 const alertRules: Visit = (queryClient) => queryClient.ensureQueryData(alertRuleOptionsOptions());
 
+const listRow = { project: "default", slug: "checkout", name: "Checkout", folderPath: "" };
+const ruleRow = { id: "rule-1", path: "default/checkout", project: "default", name: "Checkout" };
+
 it.each([
   {
     list: "dashboards list",
     read: server.listDashboards,
     visit: dashboards,
+    rows: [listRow],
     key: dashboardListOptions().queryKey,
   },
   {
     list: "runbooks list",
     read: server.listRunbooks,
     visit: runbooks,
+    rows: [listRow],
     key: runbookListOptions().queryKey,
   },
   {
     list: "alert rules",
     read: server.getAlertRuleOptions,
     visit: alertRules,
+    rows: [ruleRow],
     key: alertRuleOptionsOptions().queryKey,
   },
 ])("gives the next visit the $list of the last one before the server answers", async (adopter) => {
   browser();
   expectOrganization({ organizationId: "org-a", userId: "user-1" });
-  const rows = [{ project: "default", slug: "checkout" }];
+  const { rows } = adopter;
   adopter.read.mockResolvedValueOnce(rows);
   await adopter.visit(new QueryClient());
   await vi.waitFor(async () =>

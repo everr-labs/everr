@@ -1,11 +1,13 @@
-import { clearPersistentLocalCache, persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { appQueryOptions } from "@everr/ui/lib/query-options";
 import { QueryClient } from "@tanstack/react-query";
+import * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { expectedOrganizationHeaders, expectOrganization } from "./expected-organization";
 
 const listKey = ["dashboards", "list"];
+const listSchema = z.array(z.string());
 const userInOrgA = { organizationId: "org-a", userId: "user-1" };
 
 /** A browser: the module checks for a window, and IndexedDB comes from fake-indexeddb. */
@@ -15,7 +17,11 @@ const browser = () => vi.stubGlobal("window", {});
 function visit(list: string[]) {
   return new QueryClient().fetchQuery(
     // oxlint-disable-next-line query/exhaustive-deps -- `list` stands for what the server returns, not an input of the query
-    appQueryOptions({ queryKey: listKey, queryFn: () => list, persister: persistLocally }),
+    appQueryOptions({
+      queryKey: listKey,
+      queryFn: () => list,
+      persister: localCache.persister(listSchema),
+    }),
   );
 }
 
@@ -24,7 +30,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 afterEach(async () => {
   expectOrganization(undefined);
-  await clearPersistentLocalCache();
+  await localCache.clear();
   vi.unstubAllGlobals();
 });
 

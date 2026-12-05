@@ -1,7 +1,8 @@
 import { appQueryOptions } from "@everr/ui/lib/query-options";
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { type TimeRange, toClickHouseDateTime, inViewerTimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
+import { z } from "zod";
 import type { LogsRepositoryLike } from "../../logs/data/repository";
 import type { MetricsRepositoryLike } from "../../metrics/data/repository";
 import type { ProfilesRepositoryLike } from "../../profiles/data/repository";
@@ -44,7 +45,7 @@ function unionOptions(
     select: (data: string[]) => mergeOptions(data, input.selected),
     // A time range change shows the previous range's list until its own arrives.
     placeholderData: keepPreviousData,
-    persister: persistLocally,
+    persister: localCache.persister(z.array(z.string())),
   });
 }
 

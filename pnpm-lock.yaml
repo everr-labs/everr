@@ -1207,9 +1207,9 @@ importers:
       '@fontsource-variable/instrument-sans':
         specifier: ^5.2.8
         version: 5.2.8
-      '@opfs-lsm/kv':
-        specifier: 0.5.0
-        version: 0.5.0
+      '@opfs-lsm/tanstack-query':
+        specifier: 0.6.0
+        version: 0.6.0(@tanstack/query-core@5.104.5)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.104.5(@types/react@19.2.14)(react@19.2.6)
@@ -1274,9 +1274,6 @@ importers:
       '@testing-library/user-event':
         specifier: ^14.6.1
         version: 14.6.1(@testing-library/dom@10.4.2)
-      '@types/node':
-        specifier: ^25.6.2
-        version: 25.6.2
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.14
@@ -4032,8 +4029,10 @@ packages:
     peerDependencies:
       '@opentelemetry/api': ^1.1.0
 
-  '@opfs-lsm/kv@0.5.0':
-    resolution: {integrity: sha512-Peqk3GtmmO7lM8AwIvoZeqUCpHrwzA1jDrmCeJgwl50smp8yHg9Je5LU0vnDF5vOswYATa8DiCpVWGUpyfvU2g==}
+  '@opfs-lsm/tanstack-query@0.6.0':
+    resolution: {integrity: sha512-e39EIkyuAZbveiCu4F6/rFj/hYqBXNbQEUH50zRpdqtQvr6APEHxv8XHGe6Hlk+uFqC/GOzX0/LbVxJdvq/zuQ==}
+    peerDependencies:
+      '@tanstack/query-core': ^5.80.0
 
   '@oxc-minify/binding-android-arm-eabi@0.136.0':
     resolution: {integrity: sha512-gk1jzky1vLeOcK7w9Ib2RT/UooZ7O21s8YSeXCsy4tzsmguKb3Cbsv/Ra2fKhMp4mKeKCzvC1Xa41OfSBWfWdQ==}
@@ -14505,7 +14504,10 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.7.1(@opentelemetry/api@1.9.1)
 
-  '@opfs-lsm/kv@0.5.0': {}
+  '@opfs-lsm/tanstack-query@0.6.0(@tanstack/query-core@5.104.5)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@tanstack/query-core': 5.104.5
 
   '@oxc-minify/binding-android-arm-eabi@0.136.0':
     optional: true

@@ -1,9 +1,13 @@
 import { appQueryOptions } from "@everr/ui/lib/query-options";
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { inViewerTimeRange, type TimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
 import type { AttributeRepositoryLike } from "./repository";
-import type { AttributeSource } from "./schemas";
+import { z } from "zod";
+import { AttributeSourceSchema, type AttributeSource } from "./schemas";
+
+const AttributeKeysSchema = z.array(z.object({ source: AttributeSourceSchema, key: z.string() }));
+const AttributeValuesSchema = z.array(z.string());
 
 export function attributeKeysOptions(
   repo: AttributeRepositoryLike,
@@ -19,7 +23,7 @@ export function attributeKeysOptions(
       ),
     // A time range change shows the previous range's keys until its own arrive.
     placeholderData: keepPreviousData,
-    persister: persistLocally,
+    persister: localCache.persister(AttributeKeysSchema),
   });
 }
 
@@ -48,6 +52,6 @@ export function attributeValuesOptions(
         repo.attributeValues({ ...input, timeRange }),
       ),
     // A searched list is a slice of the full one, so it is not kept.
-    persister: input.search ? undefined : persistLocally,
+    persister: input.search ? undefined : localCache.persister(AttributeValuesSchema),
   });
 }
