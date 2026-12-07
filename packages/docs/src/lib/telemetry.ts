@@ -13,7 +13,7 @@ import { env } from "@/env";
 // pattern with setRouteResolver, and `getRouter()` registers the router with
 // that adapter.
 new WebSDK({
-  serviceName: "everr-docs",
+  serviceName: "everr-docs-web",
   // Without the commit, the SDK falls back to its own package version.
   serviceVersion: env.VITE_COMMIT_SHA,
   deploymentEnvironment: import.meta.env.MODE,
