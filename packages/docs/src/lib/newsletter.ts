@@ -26,6 +26,8 @@ const subscribeRequest = z.object({
   website: z.string().max(0).optional(),
 });
 
+const brevoError = z.object({ code: z.string().optional(), message: z.string().optional() });
+
 export async function handleNewsletterSubscribe(
   request: Request,
   config: NewsletterConfig | undefined,
@@ -54,7 +56,13 @@ export async function handleNewsletterSubscribe(
   });
 
   if (!response.ok) {
-    console.error("newsletter.subscribe failed", { status: response.status });
+    // Brevo's code and message name the misconfiguration (inactive template, unknown IP).
+    const body = brevoError.safeParse(await response.json().catch(() => undefined));
+    console.error("newsletter.subscribe failed", {
+      status: response.status,
+      code: body.data?.code,
+      message: body.data?.message,
+    });
     return Response.json({ error: "upstream" }, { status: 502 });
   }
   return new Response(null, { status: 204 });
