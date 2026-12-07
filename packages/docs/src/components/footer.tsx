@@ -149,7 +149,7 @@ function FooterDirectory() {
             <li>
               <Link
                 to="/docs/$"
-                params={{ _splat: "cli" }}
+                params={{ _splat: "reference/cli" }}
                 className="text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
               >
                 {m.footer_cli_docs()}
