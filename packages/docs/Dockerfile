@@ -8,6 +8,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/docs/package.json ./packages/docs/
 COPY packages/otel-errors/package.json ./packages/otel-errors/
 COPY packages/otel-web/package.json ./packages/otel-web/
+COPY packages/tanstack-start-otel/package.json ./packages/tanstack-start-otel/
 COPY packages/ui/package.json ./packages/ui/
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
@@ -22,6 +23,7 @@ ARG VITE_EVERR_PUBLIC_INGEST_KEY
 ARG VITE_COMMIT_SHA
 COPY packages/otel-errors ./packages/otel-errors
 COPY packages/otel-web ./packages/otel-web
+COPY packages/tanstack-start-otel ./packages/tanstack-start-otel
 COPY packages/ui ./packages/ui
 COPY packages/docs ./packages/docs
 RUN pnpm --filter docs build

@@ -28,6 +28,7 @@
     "packages/docs/server.ts",
     // Nitro scans these folders as file-based server entry points for docs.
     "packages/docs/middleware/**/*.{ts,tsx}",
+    "packages/docs/plugins/**/*.{ts,tsx}",
     "packages/docs/routes/**/*.{ts,tsx}",
     // Paraglide's CLI and Vite plugin load their options from the inlang project folder.
     "packages/docs/project.inlang/paraglide.config.ts",
