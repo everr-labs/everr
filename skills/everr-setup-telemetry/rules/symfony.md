@@ -1,62 +1,37 @@
 # Symfony Instrumentation
 
-Use this rule for Symfony apps served by PHP-FPM, plus their console commands and Messenger workers. It uses only the official OpenTelemetry PHP projects (the `opentelemetry` extension, the SDK, `opentelemetry-auto-symfony`, `opentelemetry-auto-doctrine` or `opentelemetry-auto-pdo`, and `opentelemetry-logger-monolog`) and fills their gaps with small app-owned classes. Don't add third-party Symfony OpenTelemetry bundles.
+Use this rule for Symfony apps served by PHP-FPM, plus their console commands and Messenger workers. Apply the [Extensions and packages](php.md#extensions-and-packages) and [Environment](php.md#environment) sections of `php.md` first; this rule replaces the rest of `php.md` (its `Logs` class, `ErrorHandler`, and `RequestSpan`), because Symfony logs failures itself and `opentelemetry-auto-symfony` creates the request spans. It uses only the official OpenTelemetry PHP projects (adding `opentelemetry-auto-symfony` and `opentelemetry-auto-doctrine` or `opentelemetry-auto-pdo`) and fills their gaps with small app-owned classes. Don't add third-party Symfony OpenTelemetry bundles.
 
 ## Contents
 
-- Setup: [Extensions and packages](#extensions-and-packages), [Environment](#environment)
+- Setup: [Packages](#packages), [Environment](#environment)
 - Signals: [Logs](#logs), [Errors](#errors), [Route templates](#route-templates), [Messenger traces](#messenger-traces), [Messenger metrics](#messenger-metrics), [Queue size](#queue-size)
 - Checks: [Validation](#validation), [Pitfalls](#pitfalls)
 
 Put the app-owned classes under `src/Telemetry/` with attribute-based autoconfiguration (`#[AsEventListener]`, `#[AsMonologProcessor]`, `#[AsCommand]`). Exclude `TraceStamp.php` from service registration if the app's `services.yaml` resource would pick it up and fail to autowire it.
 
-## Extensions And Packages
+## Packages
 
-- `ext-opentelemetry` is required: the auto-instrumentation packages hook through it. Install `ext-protobuf` too; plain-PHP protobuf encoding runs on every request.
-- Docker on the official image: `pecl install opentelemetry protobuf && docker-php-ext-enable opentelemetry protobuf`. On Alpine variants, wrap it in `apk add --no-cache --virtual .build-deps $PHPIZE_DEPS` and `apk del .build-deps`. Follow the image's existing style if it already uses another installer, such as mlocati's `install-php-extensions`. Elsewhere: `pecl install`, then enable both in `php.ini`. PIE installs `open-telemetry/ext-opentelemetry` but not the protobuf extension.
-- Check with `php --ri opentelemetry` in the same image or SAPI that serves the app.
+On top of the packages in `php.md`:
 
 ```sh
-composer config allow-plugins.tbachert/spi true
-composer require open-telemetry/sdk open-telemetry/exporter-otlp \
-  open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine \
-  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
-  guzzlehttp/guzzle
+composer require open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine
 ```
 
 - Doctrine apps: `opentelemetry-auto-doctrine` (adds `db.operation.name`). PDO without Doctrine: `opentelemetry-auto-pdo`. Never both: every query is recorded twice, nested.
-- `opentelemetry-metrics-runtime` emits `php.memory.*`, `php.gc.*`, `php.opcache.*`, and `process.cpu.time` per PHP process, which feed Everr's built-in PHP Runtime dashboard. It registers through the `tbachert/spi` Composer plugin: if the plugin isn't allowed, the SDK never loads it and no `php.*` metric arrives. Don't also call `RuntimeMetrics::register()` by hand when autoload is on, or every observation is recorded twice.
-- The OTLP/HTTP exporter needs PSR-18 and PSR-17 implementations. Without them the SDK logs `No PSR-17 url factory found` and exports nothing. Guzzle provides both; reuse existing implementations if the app has them.
+- Apps without `symfony/monolog-bundle` need it for the log handler below.
 
 ## Environment
 
-The SDK autoloader decides whether to initialize while Composer's autoloader runs, before the kernel boots. Symfony `.env` files, even with `usePutenv()`, load too late. Set variables in the environment that starts the process and pass them through the FPM pool (`env[...]`, which works with `clear_env = yes`). Console commands and workers need the same variables.
+Use the pool variables from `php.md`. Symfony-specific:
 
-```ini
-env[OTEL_PHP_AUTOLOAD_ENABLED] = true
-env[OTEL_SERVICE_NAME] = <service>
-env[OTEL_RESOURCE_ATTRIBUTES] = $OTEL_RESOURCE_ATTRIBUTES
-env[OTEL_EXPORTER_OTLP_ENDPOINT] = $OTEL_EXPORTER_OTLP_ENDPOINT
-env[OTEL_EXPORTER_OTLP_HEADERS] = $OTEL_EXPORTER_OTLP_HEADERS
-env[OTEL_EXPORTER_OTLP_PROTOCOL] = http/protobuf
-env[OTEL_TRACES_EXPORTER] = otlp
-env[OTEL_LOGS_EXPORTER] = otlp
-env[OTEL_METRICS_EXPORTER] = otlp
-env[OTEL_PROPAGATORS] = tracecontext,baggage
-env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
-env[OTEL_PHP_MONOLOG_ATTRIB_MODE] = otel
-```
-
-- Base endpoint only; the exporters append `/v1/<signal>`. From a container to the local collector, use `host.docker.internal` with the port from `everr local status`.
-- Use `lowmemory` temporality: delta for synchronous counters and histograms, cumulative for observable instruments. Every FPM request starts a fresh meter provider, and a worker that flushes repeatedly would otherwise send overlapping cumulative points, so app counters must be delta. The runtime metrics are observable counters over the whole process: with `delta` each request resends the process total as a delta, and sums overcount (measured: 3.3 s of reported CPU for about 0.56 s used). With `lowmemory` they stay cumulative per `process.pid`, which the PHP Runtime dashboard expects.
-- Give each long-running worker its own `service.instance.id`. FPM doesn't need one.
-- Tests: `OTEL_SDK_DISABLED=true` in the environment the test process starts in. PHPUnit applies `phpunit.xml` `<env>` values after Composer's autoloader has run, which is too late. Per instrumentation: `OTEL_PHP_DISABLED_INSTRUMENTATIONS=symfony|doctrine|pdo`.
-- The default batch processors export at shutdown. Symfony's `Response::send()` calls `fastcgi_finish_request()` under FPM, so the client doesn't wait, but the FPM child does. Don't switch to simple processors: they export before the response.
-- Set `service.version` in `OTEL_RESOURCE_ATTRIBUTES`; it is not detected.
+- Symfony `.env` files, even with `usePutenv()`, load after Composer's autoloader, so the SDK never sees them. Console commands and Messenger workers need the variables in their own process environment.
+- Symfony's `Response::send()` calls `fastcgi_finish_request()` under FPM, so the client doesn't wait for the export, but the FPM child does.
+- `OTEL_PHP_DISABLED_INSTRUMENTATIONS` names: `symfony`, `doctrine`, `pdo`.
 
 ## Logs
 
-Register the official handler with the global logger provider. The env var alone doesn't set the attribute mode of a handler built by the container, so bind a `HandlerConfiguration`:
+Register the official handler with the global logger provider. The handler doesn't read `OTEL_PHP_MONOLOG_ATTRIB_MODE` when built by the container, so bind a `HandlerConfiguration`:
 
 ```yaml
 # config/services.yaml
@@ -65,7 +40,7 @@ services:
     factory: ['OpenTelemetry\API\Globals', "loggerProvider"]
   OpenTelemetry\Contrib\Logs\Monolog\HandlerConfiguration:
     arguments:
-      $mode: "%env(OTEL_PHP_MONOLOG_ATTRIB_MODE)%"
+      $mode: otel
   OpenTelemetry\Contrib\Logs\Monolog\Handler:
     arguments:
       $loggerProvider: '@OpenTelemetry\API\Logs\LoggerProviderInterface'
@@ -487,7 +462,7 @@ final class QueueSizeCommand extends Command
 
 ## Validation
 
-Follow `validation.md`. Symfony-specific checks, with `<service>` replaced:
+Follow `validation.md` and the runtime and database checks in `php.md`. Symfony-specific checks, with `<service>` replaced:
 
 - Routes: request spans are named `<METHOD> <path template>` and carry `http.route` as the template; a 500 has status `Error`; a missing route is `GET` with no `http.route`.
 
@@ -525,9 +500,6 @@ LIMIT 20
 
 ## Pitfalls
 
-- Metric **names** must not start with `everr.`: Everr's public ingest drops them as reserved, though the local collector accepts them. Use the app or framework namespace (`symfony.messenger.*`). Custom **attributes** still take the `everr.` prefix.
-- Prepared statements keep placeholders in `db.query.text`, but SQL with values written into it is recorded verbatim. Point out such queries and bind them.
+The pitfalls in `php.md` apply too. Metric names use the `symfony.messenger.*` namespace because Everr's public ingest drops names starting with `everr.`.
+
 - `messenger:consume --sleep` is in seconds.
-- Install the extensions wherever the app's PHP runs: the FPM image, and the images or hosts that run workers and cron.
-- Runtime metrics: `php.memory.peak_usage` and `process.cpu.time` arrive with `AggregationTemporality` 2 (cumulative) and a `process.pid` resource attribute. If they arrive as 1 (delta), the temporality preference is `delta`, not `lowmemory`.
-- Everr can't profile PHP yet. Don't add a profiler.

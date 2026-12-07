@@ -9,6 +9,7 @@
     "browser-telemetry",
     "laravel-go",
     "laravel-rust",
+    "php",
     "symfony",
     "tanstack-start",
     "---Platforms---",

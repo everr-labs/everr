@@ -1,0 +1,339 @@
+---
+title: PHP
+description: Send traces, logs, metrics, and errors from a PHP app on PHP-FPM to Everr with the official OpenTelemetry PHP extension and packages. Hand the setup to your agent, or wire it up yourself.
+signals: [traces, logs, metrics, errors]
+icon: SiPhp
+---
+
+This guide shows you how to send traces, logs, metrics, and errors from a PHP app running on PHP-FPM to Everr. It uses only the official OpenTelemetry PHP projects: the `opentelemetry` extension, the PHP SDK, and the PDO and Monolog instrumentations, plus two short classes of your own.
+
+Once it's set up, you get:
+
+- A span for every request, named after its route, such as `GET /orders/{id}`
+- A span for every database query, with the SQL and its placeholders
+- Your Monolog logs, each linked to the request that wrote it
+- One error per uncaught exception or fatal error, grouped by type and message
+- PHP runtime metrics (memory, garbage collection, OPcache, and CPU) for the built-in **PHP Runtime** dashboard
+
+Steps 1 to 3 apply to every PHP app. Steps 4 to 6 are for apps without a framework guide. If your app uses [Symfony](/docs/integrations/symfony), switch to the Symfony guide after step 3.
+
+<Callout title="Profiles">
+  Everr can't profile PHP apps yet. Traces, logs, metrics, and errors work as described here.
+</Callout>
+
+## Prerequisites
+
+- PHP 8.1 or later, served by PHP-FPM. This guide was tested with PHP 8.4.
+- Composer, and Monolog 3 if your app already logs with Monolog
+- The Everr CLI, with the local collector running (`everr local start`)
+
+## Let your agent wire it up
+
+```text
+/everr-setup-telemetry Instrument this PHP app and send traces, logs, metrics, and errors to Everr
+```
+
+The Agent installs the extension and packages, adds the classes below, and checks in your local collector that each failure lands as exactly one error.
+
+## Wire it up by hand
+
+### Step 1. Install the extensions
+
+The `opentelemetry` extension is required: the instrumentation packages hook into PDO and your framework through it. The `protobuf` extension is optional but recommended, because encoding OTLP in plain PHP is slow and runs on every request.
+
+In a Docker image based on the official PHP image, install them with PECL and enable them with the image's own helper:
+
+```dockerfile title="Dockerfile"
+FROM php:8.4-fpm
+RUN pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf
+```
+
+The Alpine variants have no compiler, so add the build tools first and remove them afterwards:
+
+```dockerfile title="Dockerfile"
+FROM php:8.4-fpm-alpine
+RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
+    && pecl install opentelemetry protobuf \
+    && docker-php-ext-enable opentelemetry protobuf \
+    && apk del .build-deps
+```
+
+To pin a version, add it to the package name, such as `protobuf-5.36.2`. Anywhere else, use PECL, then enable both extensions in your `php.ini`:
+
+```sh
+pecl install opentelemetry protobuf
+```
+
+Check that PHP loads it:
+
+```sh
+php --ri opentelemetry
+```
+
+### Step 2. Install the SDK
+
+```sh
+composer config allow-plugins.tbachert/spi true
+composer require open-telemetry/sdk open-telemetry/exporter-otlp \
+  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
+  guzzlehttp/guzzle
+```
+
+- `opentelemetry-logger-monolog` sends your Monolog logs, and with them your errors.
+- `opentelemetry-metrics-runtime` reports memory, garbage collection, OPcache, and CPU metrics for each PHP process. It registers itself through the `tbachert/spi` Composer plugin, which is why the first command allows it: without the plugin, the SDK never loads it.
+- The OTLP exporter needs a PSR-18 HTTP client and PSR-17 factories. Guzzle provides both. If your app already has other implementations, you can use them instead.
+
+### Step 3. Configure PHP-FPM
+
+The SDK reads its settings from environment variables when Composer's autoloader runs, before your app's code. A `.env` file that your app loads itself comes too late, so the SDK never sees it. Set the variables in the environment that starts PHP-FPM, and pass them to the pool:
+
+```ini title="php-fpm.d/www.conf"
+env[OTEL_PHP_AUTOLOAD_ENABLED] = true
+env[OTEL_SERVICE_NAME] = acme-api
+env[OTEL_RESOURCE_ATTRIBUTES] = $OTEL_RESOURCE_ATTRIBUTES
+env[OTEL_EXPORTER_OTLP_ENDPOINT] = $OTEL_EXPORTER_OTLP_ENDPOINT
+env[OTEL_EXPORTER_OTLP_HEADERS] = $OTEL_EXPORTER_OTLP_HEADERS
+env[OTEL_EXPORTER_OTLP_PROTOCOL] = http/protobuf
+env[OTEL_TRACES_EXPORTER] = otlp
+env[OTEL_LOGS_EXPORTER] = otlp
+env[OTEL_METRICS_EXPORTER] = otlp
+env[OTEL_PROPAGATORS] = tracecontext,baggage
+env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
+```
+
+Replace `acme-api` with a name that identifies your app. Set the same variables for your console scripts and workers, which run outside FPM.
+
+`lowmemory` temporality matters on FPM. Every request starts with fresh counters, so your counters and histograms are sent as deltas, which Everr adds up. The runtime metrics stay cumulative for each PHP process: with `delta`, each request would resend its process's whole CPU time and memory history as if it were new.
+
+At this point the runtime metrics already arrive. The next steps add your requests, queries, logs, and errors.
+
+<Callout title="Using Symfony?">
+  Continue with the [Symfony guide](/docs/integrations/symfony), which replaces steps 4 to 6 with
+  Symfony's own instrumentation.
+</Callout>
+
+### Step 4. Trace database queries
+
+If your app queries the database through PDO, add its instrumentation:
+
+```sh
+composer require open-telemetry/opentelemetry-auto-pdo
+```
+
+Every query becomes a span inside the request's span, with the SQL in `db.query.text`. The [OpenTelemetry PHP contrib repository](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Instrumentation) has packages for other libraries, such as mysqli, Doctrine, Guzzle, and curl. Don't install both PDO and Doctrine: every query would show up twice.
+
+### Step 5. Send logs and errors
+
+Add the OpenTelemetry handler to your Monolog logger, and register Monolog's error handler, so that uncaught exceptions and fatal errors are logged too:
+
+```php title="src/Telemetry/Logs.php"
+<?php
+
+namespace App\Telemetry;
+
+use Monolog\ErrorHandler;
+use Monolog\Level;
+use Monolog\Logger;
+use Monolog\LogRecord;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\Contrib\Logs\Monolog\Handler;
+use OpenTelemetry\Contrib\Logs\Monolog\HandlerConfiguration;
+
+final class Logs
+{
+    private static ?Logger $logger = null;
+
+    public static function logger(): Logger
+    {
+        if (self::$logger === null) {
+            self::$logger = new Logger('app', [
+                new Handler(Globals::loggerProvider(), Level::Info, config: new HandlerConfiguration(Handler::MODE_OTEL)),
+            ], [self::fatalErrorAsException(...)]);
+            ErrorHandler::register(self::$logger);
+        }
+
+        return self::$logger;
+    }
+
+    // Before PHP 8.5, a fatal error such as running out of memory is logged without an exception.
+    private static function fatalErrorAsException(LogRecord $record): LogRecord
+    {
+        $c = $record->context;
+        if (!isset($c['exception']) && isset($c['code'], $c['message'], $c['file'], $c['line']) && $record->level->isHigherThan(Level::Error)) {
+            return $record->with(context: [
+                'exception' => new \ErrorException($c['message'], 0, $c['code'], $c['file'], $c['line']),
+                'code.file.path' => $c['file'],
+                'code.line.number' => $c['line'],
+            ]);
+        }
+
+        return $record;
+    }
+}
+```
+
+If your app already builds a Monolog logger, add the handler and the processor to it instead of creating a second one.
+
+Each log carries the trace and span it was written in. In `MODE_OTEL`, your context keys become log attributes as written, and an `exception` in the context becomes `exception.type`, `exception.message`, and `exception.stacktrace`, which is all Everr needs for an error:
+
+- An uncaught exception, including PHP errors such as calling an undefined function, is logged at `ERROR`, and the response is a 500.
+- A fatal error, such as running out of memory, is logged at `ALERT`. The processor gives it an exception, so it counts as an error too.
+- Warnings and notices are logged at their own level, so they don't count as errors.
+
+Log the failures your code catches the same way:
+
+```php
+Logs::logger()->error('order.charge.failed', ['exception' => $e]);
+```
+
+Keep `display_errors` off in production, as `php.ini-production` sets it. With it on, PHP prints the error and Monolog leaves the response at 200.
+
+### Step 6. Trace each request
+
+Start a span when a request begins, and end it once the response is sent:
+
+```php title="src/Telemetry/RequestSpan.php"
+<?php
+
+namespace App\Telemetry;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanInterface;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+
+final class RequestSpan
+{
+    private static ?SpanInterface $span = null;
+
+    public static function start(): void
+    {
+        $method = $_SERVER['REQUEST_METHOD'];
+        $span = Globals::tracerProvider()->getTracer('app')
+            ->spanBuilder($method)
+            ->setSpanKind(SpanKind::KIND_SERVER)
+            ->setParent(Globals::propagator()->extract(getallheaders()))
+            ->setAttribute('http.request.method', $method)
+            ->setAttribute('url.path', parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH))
+            ->startSpan();
+        $scope = $span->activate();
+        self::$span = $span;
+
+        register_shutdown_function(static function () use ($span, $scope): void {
+            $status = http_response_code();
+            $span->setAttribute('http.response.status_code', $status);
+            if ($status >= 500) {
+                $span->setStatus(StatusCode::STATUS_ERROR);
+            }
+            $scope->detach();
+            $span->end();
+        });
+    }
+
+    // Call it once your router has matched, with the route's template.
+    public static function route(string $template): void
+    {
+        self::$span?->updateName($_SERVER['REQUEST_METHOD'].' '.$template)
+            ->setAttribute('http.route', $template);
+    }
+}
+```
+
+Call both classes at the top of your front controller, the logger first: its fatal error handler has to run while the request's span is still open, so the error is linked to it.
+
+```php title="public/index.php"
+<?php
+
+require __DIR__.'/../vendor/autoload.php';
+
+use App\Telemetry\Logs;
+use App\Telemetry\RequestSpan;
+
+Logs::logger();
+RequestSpan::start();
+
+// Your router, which calls RequestSpan::route('/orders/{id}') when it matches
+
+// Send the response now: the telemetry is exported after it, when PHP shuts down.
+fastcgi_finish_request();
+```
+
+Everr groups requests by route template, like `/orders/{id}`, which is also what the OpenTelemetry conventions ask for. Pass the template, not the URL: requests that match no route keep the span name `GET`. If a request comes from a service that sends a `traceparent` header, its span joins that service's trace.
+
+If your framework has an instrumentation package in the [OpenTelemetry PHP contrib repository](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Instrumentation), it creates the request span for you, so skip this step. Check that it names spans after the route template.
+
+## Configure the endpoint
+
+For local development, use the `otlp:` URL from `everr local status`. From a Docker container, replace `127.0.0.1` with `host.docker.internal`:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url-from-status>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=development
+```
+
+For production, use an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)) and keep it in your secret manager:
+
+```ini
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.everr.dev
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your-api-key>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.version=<your-release>
+```
+
+- Use the base endpoint. The exporters add `/v1/traces`, `/v1/logs`, and `/v1/metrics`.
+- To sample traces, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG`, such as `0.1`. Logs are still sent for requests that aren't sampled.
+- The SDK sends spans and logs in batches when PHP shuts down at the end of a request. Without `fastcgi_finish_request()`, users wait for that export before their response completes.
+- Set `OTEL_SDK_DISABLED=true` in the environment your tests start in to send nothing. To turn off one instrumentation, list it in `OTEL_PHP_DISABLED_INSTRUMENTATIONS`, such as `pdo`.
+
+## What is sent
+
+| Record         | Example name                        | Attributes                                                                   |
+| -------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| Request span   | `GET /orders/{id}`                  | `http.route`, `http.request.method`, `http.response.status_code`, `url.path` |
+| Database span  | `PDO::prepare`                      | `db.system.name`, `db.query.text`, `db.namespace`, `server.address`          |
+| Log            | Your Monolog message                | Your context keys, the trace and span IDs                                    |
+| Error          | Log with severity `ERROR` or higher | `exception.type`, `exception.message`, `exception.stacktrace`                |
+| Runtime metric | `php.memory.usage`                  | Also `php.gc.*`, `php.opcache.*`, and `process.cpu.time`, per `process.pid`  |
+
+Queries with bound parameters are recorded with their placeholders, such as `WHERE id = ?`. A value written into the SQL itself is recorded as written, so bind values rather than concatenating them.
+
+## Verify
+
+1. Open a page that queries the database and a page that throws an exception.
+2. Check that the request spans are named after their routes. Replace `acme-api` with your service name:
+
+```sh
+everr local query "SELECT SpanName, StatusCode, SpanAttributes.http.response.status_code AS status FROM traces WHERE ServiceName = 'acme-api' AND SpanKind = 'Server' AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp DESC LIMIT 20"
+```
+
+3. Check that each failure arrived as one error, linked to its request:
+
+```sh
+everr local query "SELECT Timestamp, SeverityText, Body, LogAttributes.\`exception.type\` AS type, TraceId FROM logs WHERE ServiceName = 'acme-api' AND SeverityNumber >= 17 AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp DESC LIMIT 20"
+```
+
+4. Open the **PHP Runtime** dashboard and pick your service.
+
+## Troubleshooting
+
+### Nothing arrives
+
+Check that FPM passes the `OTEL_*` variables to PHP: a value in a `.env` file your app loads itself doesn't reach the SDK. Set `OTEL_LOG_LEVEL=debug` to print the SDK's own messages to the FPM log. A `No PSR-17 url factory found` message means the exporter has no HTTP client: install `guzzlehttp/guzzle`.
+
+### The PHP Runtime dashboard is empty
+
+Composer didn't run the `tbachert/spi` plugin, so the SDK doesn't know about `opentelemetry-metrics-runtime`. Run `composer config allow-plugins.tbachert/spi true`, then `composer dump-autoload`.
+
+### Uncaught exceptions return 200
+
+`display_errors` is on. Turn it off, as in `php.ini-production`, and Monolog's error handler answers with a 500.
+
+### A fatal error has no trace
+
+The request span was started before the logger. Call `Logs::logger()` first, as in step 6.
+
+## Next steps
+
+- [Symfony](/docs/integrations/symfony): route templates, Messenger jobs, and queue metrics for Symfony apps
+- [Browser telemetry](/docs/integrations/browser-telemetry): send page views, web vitals, and browser errors
+- [Build your first dashboard](/docs/quick-start/build-your-first-dashboard)

@@ -5,6 +5,7 @@ import {
   SiLaravel,
   SiNodedotjs,
   SiOpentelemetry,
+  SiPhp,
   SiSupabase,
   SiSymfony,
   SiTanstack,
@@ -83,6 +84,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Route templates and server functions, server and browser",
     Logo: SiTanstack,
     href: "/docs/integrations/tanstack-start",
+  },
+  {
+    name: "PHP",
+    summary: "Requests, PDO queries, logs, and runtime metrics on PHP-FPM",
+    Logo: SiPhp,
+    href: "/docs/integrations/php",
   },
   {
     name: "Symfony",
