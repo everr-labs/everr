@@ -169,6 +169,7 @@ function Explorer({
     q: "",
     attributes: [],
     showVolume: true,
+    showIdle: false,
     ...initialSearch,
   });
   return (
@@ -177,7 +178,6 @@ function Explorer({
         repo={repo}
         runtimeRepo={runtimeRepo}
         timeRange={{ from: "now-1h", to: "now" }}
-        refresh="off"
         search={search}
         onSearchChange={(patch) => setSearch((prev) => ({ ...prev, ...patch }))}
       />

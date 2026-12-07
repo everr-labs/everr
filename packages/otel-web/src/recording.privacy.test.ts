@@ -156,7 +156,6 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
     const clip = t.rec.recorder.startClip({ last: 5 * 60_000 });
     clip.end();
     const json = JSON.stringify(t.clipEvents(clip.id));
-    console.log("DBG", json);
     expect(json).toContain('"name":"csrf"');
     expect(json).not.toContain("frame-hidden-secret");
     expect(json).not.toContain("frame-check-secret");

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 // Render TanStack's <Link> as a plain anchor that surfaces its props, so we can
 // assert what RunbookAnchor forwards (to, hash, and spread attrs like title).
@@ -90,6 +90,10 @@ describe("RunbookMarkdown anchors", () => {
 });
 
 describe("RunbookMarkdown code blocks", () => {
+  // Every highlight.js grammar is ~190 modules. Loaded cold in a busy suite, it
+  // can outlast waitFor; warmed here, the blocks still suspend until it resolves.
+  beforeAll(() => import("@everr/ui/lib/every-highlight-language"));
+
   it("highlights a fence in a known language and leaves others plain", () => {
     const { container } = renderRunbook(
       "```sql\nSELECT 1\n```\n\n```\nSELECT 1\n```\n\n```cobol\nSELECT 1\n```",
