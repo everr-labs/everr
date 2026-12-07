@@ -4,6 +4,11 @@ import * as z from "zod";
 export const env = createEnv({
   server: {
     NODE_ENV: z.enum(["development", "production", "test"]),
+    // Newsletter sign-up: the form stays disabled until all four are set.
+    BREVO_API_KEY: z.string().trim().min(1).optional(),
+    BREVO_NEWSLETTER_LIST_ID: z.coerce.number().int().positive().optional(),
+    BREVO_NEWSLETTER_DOI_TEMPLATE_ID: z.coerce.number().int().positive().optional(),
+    BREVO_NEWSLETTER_REDIRECT_URL: z.url().optional(),
   },
 
   clientPrefix: "VITE_",
@@ -18,6 +23,10 @@ export const env = createEnv({
 
   runtimeEnv: {
     NODE_ENV: process.env.NODE_ENV,
+    BREVO_API_KEY: process.env.BREVO_API_KEY,
+    BREVO_NEWSLETTER_LIST_ID: process.env.BREVO_NEWSLETTER_LIST_ID,
+    BREVO_NEWSLETTER_DOI_TEMPLATE_ID: process.env.BREVO_NEWSLETTER_DOI_TEMPLATE_ID,
+    BREVO_NEWSLETTER_REDIRECT_URL: process.env.BREVO_NEWSLETTER_REDIRECT_URL,
     VITE_POSTHOG_PROJECT_TOKEN: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN,
     VITE_POSTHOG_HOST: import.meta.env.VITE_POSTHOG_HOST,
     VITE_EVERR_PUBLIC_INGEST_KEY: import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY,
