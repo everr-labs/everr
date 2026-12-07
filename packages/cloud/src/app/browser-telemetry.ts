@@ -1,24 +1,33 @@
-import { errors, interactions, network, pageviews, performance, WebSDK } from "@everr/otel-web";
+import {
+  captureError,
+  errors,
+  interactions,
+  network,
+  pageviews,
+  performance,
+  WebSDK,
+} from "@everr/otel-web";
 import { recorder, recording } from "@everr/otel-web/recording";
-import { readConsent } from "#app/telemetry/consent.ts";
-import { resolveBrowserTelemetryConfig } from "./config";
+import { readConsent } from "@everr/app/telemetry/consent";
+import { resolveBrowserTelemetryConfig } from "./browser-telemetry-config";
 
-// The browser telemetry of the web app, and this app uses our own product. The
-// page views, the clicks, the web vitals, and the errors go to Everr
-// as OTel log records. They use a browser service name, and that name is
-// different from the name of the server in `node.ts`. Thus a query can select
-// one of the two.
+// The browser telemetry of Everr Cloud, which uses our own product. Cloud's
+// `@composition/analytics` adapter imports this module; self-hosted builds never
+// import it, because their analytics adapter is empty. The page views, the
+// clicks, the web vitals, and the errors go to Everr as OTel log records. They
+// use a browser service name, and that name is different from the name of the
+// server in `node.ts`. Thus a query can select one of the two.
 //
 // The errors() instrumentation of the SDK captures the errors. It uses
 // window.onerror and the unhandledrejection event. The error component of the
-// router reports through `captureError`. Each error record carries the same
-// analytics envelope.
+// router reports through the `captureError` this module exports. Each error
+// record carries the same analytics envelope.
 //
 // The consent cookie gives the initial mode. Until the user gives consent, the
 // SDK is anonymized: it uses no localStorage, it sends no visitor id, and its
 // session id ends with the page. A change of the consent changes the current
-// client with setAnonymized(). Refer to telemetry/consent-gate.tsx. This module
-// only selects the initial mode.
+// client with setAnonymized(). Refer to `@everr/app/telemetry/consent-gate`.
+// This module only selects the initial mode.
 //
 // The session recording is analytics, so it records only with consent. Without
 // consent it stays paused, and consent-gate.tsx resumes or pauses it when the
@@ -61,3 +70,5 @@ new WebSDK({
     recording(),
   ],
 });
+
+export { captureError };

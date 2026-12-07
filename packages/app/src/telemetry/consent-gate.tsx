@@ -2,23 +2,12 @@ import { setAnonymized } from "@everr/otel-web";
 import { recorder } from "@everr/otel-web/recording";
 import { ConsentBanner } from "@everr/ui/components/consent-banner";
 import { ConsentSettingsDialog } from "@everr/ui/components/consent-settings-dialog";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { useState } from "react";
+import type { ConsentGateProps } from "#app/composition/analytics.ts";
 import { CONSENT_COOKIE, type ConsentDecision } from "#app/telemetry/consent.ts";
+import { ConsentContext } from "#app/telemetry/consent-context.ts";
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
-
-const ConsentContext = createContext<{
-  consent: ConsentDecision | undefined;
-  decide: (next: ConsentDecision) => void;
-} | null>(null);
-
-export function useConsent() {
-  const consent = useContext(ConsentContext);
-  if (!consent) {
-    throw new Error("useConsent must be used within ConsentGate");
-  }
-  return consent;
-}
 
 function storeConsent(decision: ConsentDecision): void {
   // Safari and Firefox do not have the Cookie Store API, which the lint rule
@@ -28,26 +17,21 @@ function storeConsent(decision: ConsentDecision): void {
 }
 
 /**
- * The app shows this component one time, at its root. The `initialConsent`
- * property comes from the cookie that the SSR code reads. Refer to
- * `__root.tsx`. Thus the markup from the server already has the correct state,
- * and the banner does not change after the hydration.
+ * Cloud supplies this component through `@composition/analytics`, and
+ * `__root.tsx` shows it one time, at the root. The `initialConsent` property
+ * comes from the cookie that the SSR code reads. Thus the markup from the
+ * server already has the correct state, and the banner does not change after
+ * the hydration.
  *
  * A decision changes the current WebSDK, and the page does not reload. When the
  * user gives consent, the code calls `setAnonymized(false)` of the SDK. Then
  * the current client uses permanent ids, the current session continues, and
  * the session recording resumes. When the user removes the consent, the code
  * calls `setAnonymized(true)`, which deletes the stored ids and starts a new
- * session, and pauses the recording. The code in
- * `telemetry/client.ts` only selects the initial mode from the cookie.
+ * session, and pauses the recording. Cloud's browser telemetry module only
+ * selects the initial mode from the cookie.
  */
-export function ConsentGate({
-  initialConsent,
-  children,
-}: {
-  initialConsent: ConsentDecision | undefined;
-  children: ReactNode;
-}) {
+export function ConsentGate({ initialConsent, children }: ConsentGateProps) {
   const [consent, setConsent] = useState(initialConsent);
   const [dismissed, setDismissed] = useState(initialConsent !== undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);

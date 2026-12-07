@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  resolveBrowserTelemetryConfig,
-  resolveTelemetryConfig,
-  signalUrl,
-  telemetryResourceAttributes,
-} from "./config";
+import { resolveTelemetryConfig, signalUrl, telemetryResourceAttributes } from "./config";
 
 vi.mock("@composition/client", () => ({
   productClient: { telemetryEndpoint: undefined },
@@ -83,23 +78,6 @@ describe("telemetry config", () => {
         },
         "instance-1",
       ),
-    });
-  });
-
-  it("uses only the configured browser endpoint when a key is present", () => {
-    const config = resolveBrowserTelemetryConfig({ publicKey: "public-key" });
-    expect(config).toEqual({ endpoint: undefined, ingestKey: undefined });
-  });
-
-  it("preserves an explicit browser endpoint and public key", () => {
-    expect(
-      resolveBrowserTelemetryConfig({
-        endpoint: "https://collector.example/",
-        publicKey: "public-key",
-      }),
-    ).toEqual({
-      endpoint: "https://collector.example/",
-      ingestKey: "public-key",
     });
   });
 

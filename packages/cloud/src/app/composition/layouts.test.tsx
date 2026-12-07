@@ -65,18 +65,14 @@ vi.mock("@everr/app/identity/client", () => ({
   },
 }));
 
-import { ConsentGate } from "@everr/app/telemetry/consent-gate";
-
 import { layouts } from "./layouts";
 
 function renderUserMenu(queryClient = new QueryClient()) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <ConsentGate initialConsent="denied">
-        <SidebarProvider>
-          <layouts.UserMenu />
-        </SidebarProvider>
-      </ConsentGate>
+      <SidebarProvider>
+        <layouts.UserMenu />
+      </SidebarProvider>
     </QueryClientProvider>,
   );
 }

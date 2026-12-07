@@ -602,6 +602,9 @@ importers:
       '@everr/app':
         specifier: workspace:*
         version: link:../app
+      '@everr/otel-web':
+        specifier: workspace:*
+        version: link:../otel-web
       '@everr/ui':
         specifier: workspace:*
         version: link:../ui
