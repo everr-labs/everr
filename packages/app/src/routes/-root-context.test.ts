@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@composition/entry", () => ({ entry: mocks.entry }));
 vi.mock("@composition/client", () => ({ productClient: mocks.productClient }));
-vi.mock("#app/telemetry/client.ts", () => ({}));
 vi.mock("#app/lib/auth-providers.server.ts", () => ({
   socialProviders: { google: {} },
 }));

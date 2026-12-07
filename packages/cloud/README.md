@@ -148,6 +148,8 @@ mappings.
 `src/app/composition/pages.tsx` owns the members entitlement decision.
 `src/app/composition/ui.tsx` registers workspace switching, billing navigation,
 welcome actions, signup links, account-deletion UI, and CLI recovery copy.
+`src/app/composition/analytics.ts` starts the browser SDK and supplies the
+analytics consent banner and error reporting, which self-hosted builds omit.
 Adapter types come from the type-only `@everr/app/composition` entry. Shared
 features use `@everr/app/members`, `@everr/app/account-settings/dialog`, and
 `@everr/app/account-settings/actions`. Page layout parts (`PageHeader`,

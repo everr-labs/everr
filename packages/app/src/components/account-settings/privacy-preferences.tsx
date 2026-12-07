@@ -6,11 +6,9 @@ import {
   CardTitle,
 } from "@everr/ui/components/card";
 import { ConsentCategories } from "@everr/ui/components/consent-categories";
-import { useConsent } from "#app/telemetry/consent-gate.tsx";
+import type { ConsentState } from "#app/telemetry/consent-context.ts";
 
-export function PrivacyPreferences() {
-  const { consent, decide } = useConsent();
-
+export function PrivacyPreferences({ consent, decide }: ConsentState) {
   return (
     <Card>
       <CardHeader>

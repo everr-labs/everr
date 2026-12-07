@@ -1,5 +1,6 @@
-import { resolveBrowserTelemetryConfig, resolveTelemetryConfig } from "@everr/app/telemetry/config";
+import { resolveTelemetryConfig } from "@everr/app/telemetry/config";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { resolveBrowserTelemetryConfig } from "../app/browser-telemetry-config";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -35,4 +36,14 @@ it("uses the hosted receiver when an ingest key is configured", () => {
     endpoint: "https://ingest.everr.dev",
     ingestKey: "public",
   });
+});
+
+it("sends browser telemetry to an explicit endpoint instead of the hosted receiver", () => {
+  expect(
+    resolveBrowserTelemetryConfig({ endpoint: "https://collector.example/", publicKey: "public" }),
+  ).toEqual({ endpoint: "https://collector.example/", ingestKey: "public" });
+});
+
+it("sends no browser telemetry without a key or endpoint", () => {
+  expect(resolveBrowserTelemetryConfig({})).toEqual({ endpoint: undefined, ingestKey: undefined });
 });

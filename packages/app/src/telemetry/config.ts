@@ -32,16 +32,6 @@ export type TelemetryConfig = {
   resourceAttributes: Record<string, string>;
 };
 
-export function resolveBrowserTelemetryConfig(env: { endpoint?: string; publicKey?: string }) {
-  const endpoint =
-    cleanEnvValue(env.endpoint) ??
-    (cleanEnvValue(env.publicKey) ? productClient.telemetryEndpoint : undefined);
-  return {
-    endpoint,
-    ingestKey: endpoint ? cleanEnvValue(env.publicKey) : undefined,
-  };
-}
-
 export function resolveTelemetryConfig(
   env: TelemetryEnv,
   serviceInstanceId: string,

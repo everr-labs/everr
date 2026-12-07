@@ -48,6 +48,7 @@
     "./server/worker/jobs": "./src/server/worker/jobs.ts",
     "./server/worker/managed-worker": "./src/server/worker/managed-worker.ts",
     "./server/worker/runtime": "./src/server/worker/runtime.ts",
+    "./telemetry/consent": "./src/telemetry/consent.ts",
     "./telemetry/consent-gate": "./src/telemetry/consent-gate.tsx",
     "./telemetry/error-boundary": "./src/telemetry/error-boundary.ts",
     "./telemetry/identity": "./src/telemetry/identity.ts",
