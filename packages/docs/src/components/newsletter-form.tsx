@@ -52,7 +52,7 @@ export function NewsletterForm() {
           type="email"
           required
           autoComplete="email"
-          readOnly={done}
+          readOnly={status === "pending" || done}
           placeholder={m.footer_newsletter_placeholder()}
           aria-invalid={status === "invalid" || undefined}
           aria-describedby={message ? "newsletter-message" : undefined}
