@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { subscribeToNewsletter } from "@/lib/newsletter-subscribe";
 import { m } from "@/paraglide/messages";
 
 type Status = "idle" | "pending" | "success" | "invalid" | "error";
@@ -15,12 +16,10 @@ export function NewsletterForm() {
   async function subscribe(form: FormData) {
     setStatus("pending");
     try {
-      const response = await fetch("/api/newsletter", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: form.get("email"), website: form.get("website") }),
+      const result = await subscribeToNewsletter({
+        data: { email: textField(form, "email"), website: textField(form, "website") },
       });
-      setStatus(response.ok ? "success" : response.status === 400 ? "invalid" : "error");
+      setStatus(result === "subscribed" ? "success" : result === "invalid" ? "invalid" : "error");
     } catch {
       setStatus("error");
     }
@@ -86,4 +85,9 @@ export function NewsletterForm() {
       <p className="mt-2 text-xs text-fd-muted-foreground">{m.footer_newsletter_fineprint()}</p>
     </form>
   );
+}
+
+function textField(form: FormData, name: string) {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
 }

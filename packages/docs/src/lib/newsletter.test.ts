@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { handleNewsletterSubscribe, readNewsletterConfig } from "./newsletter";
+import { readNewsletterConfig, subscribe } from "./newsletter";
 
 const config = readNewsletterConfig({
   BREVO_API_KEY: "test-key",
@@ -8,24 +8,13 @@ const config = readNewsletterConfig({
   BREVO_NEWSLETTER_REDIRECT_URL: "https://everr.dev/",
 });
 
-function post(body: unknown) {
-  return new Request("https://everr.dev/api/newsletter", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
-
-describe("handleNewsletterSubscribe", () => {
+describe("subscribe", () => {
   it("asks Brevo to send a double opt-in email for the newsletter list", async () => {
     const transport = vi.fn(async () => new Response(null, { status: 201 }));
 
-    const response = await handleNewsletterSubscribe(
-      post({ email: "ada@example.com" }),
-      config,
-      transport,
-    );
+    const result = await subscribe({ email: "ada@example.com" }, config, transport);
 
-    expect(response.status).toBe(204);
+    expect(result).toBe("subscribed");
     const [url, init] = transport.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.brevo.com/v3/contacts/doubleOptinConfirmation");
     expect(JSON.parse(init.body as string)).toEqual({
@@ -36,34 +25,38 @@ describe("handleNewsletterSubscribe", () => {
     });
   });
 
-  it.each([
-    ["an invalid email", { email: "not-an-email" }],
-    ["a filled honeypot", { email: "bot@example.com", website: "spam" }],
-  ])("rejects %s without calling Brevo", async (_, body) => {
+  it("rejects an invalid email without calling Brevo", async () => {
     const transport = vi.fn<typeof fetch>();
 
-    const response = await handleNewsletterSubscribe(post(body), config, transport);
+    const result = await subscribe({ email: "not-an-email" }, config, transport);
 
-    expect(response.status).toBe(400);
+    expect(result).toBe("invalid");
     expect(transport).not.toHaveBeenCalled();
   });
 
-  it("reports unavailable when Brevo is not configured", async () => {
-    const response = await handleNewsletterSubscribe(post({ email: "ada@example.com" }), undefined);
+  it("answers a filled honeypot like a sign-up without calling Brevo", async () => {
+    const transport = vi.fn<typeof fetch>();
 
-    expect(response.status).toBe(503);
-  });
-
-  it("reports an upstream failure when Brevo rejects the request", async () => {
-    const transport = vi.fn(async () => new Response("{}", { status: 400 }));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const response = await handleNewsletterSubscribe(
-      post({ email: "ada@example.com" }),
+    const result = await subscribe(
+      { email: "bot@example.com", website: "spam" },
       config,
       transport,
     );
 
-    expect(response.status).toBe(502);
+    expect(result).toBe("subscribed");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable when Brevo is not configured", async () => {
+    expect(await subscribe({ email: "ada@example.com" }, undefined)).toBe("unavailable");
+  });
+
+  it("reports a failure when Brevo rejects the request", async () => {
+    const transport = vi.fn(async () =>
+      Response.json({ code: "invalid_parameter" }, { status: 400 }),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await subscribe({ email: "ada@example.com" }, config, transport)).toBe("failed");
   });
 });

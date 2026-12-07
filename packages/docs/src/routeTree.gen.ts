@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PageRouteImport } from './routes/$page'
 import { Route as PricingRouteImport } from './routes/pricing'
-import { Route as ApiNewsletterRouteImport } from './routes/api/newsletter'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as BlogIndexRouteImport } from './routes/blog/index'
 import { Route as BlogSlugRouteImport } from './routes/blog/$slug'
@@ -36,11 +35,6 @@ const PageRoute = PageRouteImport.update({
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiNewsletterRoute = ApiNewsletterRouteImport.update({
-  id: '/api/newsletter',
-  path: '/api/newsletter',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
@@ -93,7 +87,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$page': typeof PageRoute
   '/pricing': typeof PricingRoute
-  '/api/newsletter': typeof ApiNewsletterRoute
   '/api/search': typeof ApiSearchRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/devlog/$slug': typeof DevlogSlugRoute
@@ -108,7 +101,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$page': typeof PageRoute
   '/pricing': typeof PricingRoute
-  '/api/newsletter': typeof ApiNewsletterRoute
   '/api/search': typeof ApiSearchRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/devlog/$slug': typeof DevlogSlugRoute
@@ -124,7 +116,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$page': typeof PageRoute
   '/pricing': typeof PricingRoute
-  '/api/newsletter': typeof ApiNewsletterRoute
   '/api/search': typeof ApiSearchRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/devlog/$slug': typeof DevlogSlugRoute
@@ -141,7 +132,6 @@ export interface FileRouteTypes {
     | '/'
     | '/$page'
     | '/pricing'
-    | '/api/newsletter'
     | '/api/search'
     | '/blog/$slug'
     | '/devlog/$slug'
@@ -156,7 +146,6 @@ export interface FileRouteTypes {
     | '/'
     | '/$page'
     | '/pricing'
-    | '/api/newsletter'
     | '/api/search'
     | '/blog/$slug'
     | '/devlog/$slug'
@@ -171,7 +160,6 @@ export interface FileRouteTypes {
     | '/'
     | '/$page'
     | '/pricing'
-    | '/api/newsletter'
     | '/api/search'
     | '/blog/$slug'
     | '/devlog/$slug'
@@ -187,7 +175,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   PageRoute: typeof PageRoute
   PricingRoute: typeof PricingRoute
-  ApiNewsletterRoute: typeof ApiNewsletterRoute
   ApiSearchRoute: typeof ApiSearchRoute
   BlogSlugRoute: typeof BlogSlugRoute
   DevlogSlugRoute: typeof DevlogSlugRoute
@@ -220,13 +207,6 @@ declare module '@tanstack/react-router' {
       path: '/pricing'
       fullPath: '/pricing'
       preLoaderRoute: typeof PricingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/newsletter': {
-      id: '/api/newsletter'
-      path: '/api/newsletter'
-      fullPath: '/api/newsletter'
-      preLoaderRoute: typeof ApiNewsletterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/search': {
@@ -299,7 +279,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   PageRoute: PageRoute,
   PricingRoute: PricingRoute,
-  ApiNewsletterRoute: ApiNewsletterRoute,
   ApiSearchRoute: ApiSearchRoute,
   BlogSlugRoute: BlogSlugRoute,
   DevlogSlugRoute: DevlogSlugRoute,

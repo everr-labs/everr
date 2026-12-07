@@ -20,23 +20,26 @@ export function readNewsletterConfig(
   return { apiKey, listId, templateId, redirectionUrl };
 }
 
-const subscribeRequest = z.object({
-  email: z.email().max(254),
+export const subscribeInput = z.object({
+  email: z.string().max(254),
   // Honeypot: hidden from people, filled in by naive bots.
-  website: z.string().max(0).optional(),
+  website: z.string().optional(),
 });
+
+export type SubscribeResult = "subscribed" | "invalid" | "unavailable" | "failed";
 
 const brevoError = z.object({ code: z.string().optional(), message: z.string().optional() });
 
-export async function handleNewsletterSubscribe(
-  request: Request,
+export async function subscribe(
+  input: z.infer<typeof subscribeInput>,
   config: NewsletterConfig | undefined,
   transport: typeof fetch = fetch,
-): Promise<Response> {
-  if (!config) return Response.json({ error: "unavailable" }, { status: 503 });
-
-  const parsed = subscribeRequest.safeParse(await request.json().catch(() => undefined));
-  if (!parsed.success) return Response.json({ error: "invalid_email" }, { status: 400 });
+): Promise<SubscribeResult> {
+  if (!config) return "unavailable";
+  // Bots get the same answer as people, so they learn nothing from it.
+  if (input.website) return "subscribed";
+  const email = z.email().safeParse(input.email.trim());
+  if (!email.success) return "invalid";
 
   // Brevo emails a confirmation link; the contact joins the list only after clicking it.
   const response = await transport("https://api.brevo.com/v3/contacts/doubleOptinConfirmation", {
@@ -47,7 +50,7 @@ export async function handleNewsletterSubscribe(
       "api-key": config.apiKey,
     },
     body: JSON.stringify({
-      email: parsed.data.email,
+      email: email.data,
       includeListIds: [config.listId],
       templateId: config.templateId,
       redirectionUrl: config.redirectionUrl,
@@ -63,7 +66,7 @@ export async function handleNewsletterSubscribe(
       code: body.data?.code,
       message: body.data?.message,
     });
-    return Response.json({ error: "upstream" }, { status: 502 });
+    return "failed";
   }
-  return new Response(null, { status: 204 });
+  return "subscribed";
 }
