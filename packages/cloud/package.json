@@ -37,7 +37,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.4",
+    "@electric-sql/pglite": "^0.6.1",
     "@everr/telemetry-explorer": "workspace:*",
     "@tanstack/react-devtools": "^0.10.13",
     "@testing-library/react": "^16.3.2",
@@ -47,9 +47,9 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.10",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.1",
     "tsx": "4.21.0",
     "typescript": "catalog:",
     "vite": "catalog:",

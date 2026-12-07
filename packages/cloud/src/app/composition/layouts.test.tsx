@@ -85,7 +85,12 @@ describe("User menu", () => {
     mocks.invalidate.mockReset();
     mocks.setActive.mockReset().mockResolvedValue({ error: null });
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    // Timers the menu scheduled while faked would otherwise never run, and the
+    // next test's menu would not open.
+    if (vi.isFakeTimers()) vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
 
   it.each(["pending", "ready"])(
     "reruns the guard without waiting for dashboard retries when switching to a %s organization",

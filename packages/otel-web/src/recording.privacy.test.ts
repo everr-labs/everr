@@ -141,6 +141,9 @@ describe("values that rrweb 2.1.7 leaves in the clear", () => {
     );
     document.body.append(frame);
     await loaded;
+    // An iframe that has already loaded when rrweb sees it is attached on the next task.
+    await mutations();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const inside = frame.contentDocument!;
     inside.body.innerHTML = `<input type="hidden" name="csrf" value="frame-hidden-secret">
        <input id="check" type="checkbox" value="frame-check-secret">`;

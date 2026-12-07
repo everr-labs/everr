@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { parseTsconfig } from "get-tsconfig";
 import { virtualRouteFiles } from "./src/virtual-routes.ts";
 
 export const appDirectory = `${import.meta.dirname}/`;
@@ -73,22 +73,7 @@ const compositionNames = [
 /** Each application declares its own complete module selection in tsconfig. */
 function compositionPaths(composition: AppComposition) {
   const file = resolve(composition.directory, "tsconfig.json");
-  const { config, error } = ts.readConfigFile(file, (name) => ts.sys.readFile(name));
-  if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
-  const parsed = ts.parseJsonConfigFileContent(
-    config,
-    ts.sys,
-    composition.directory,
-    undefined,
-    file,
-  );
-  if (parsed.errors.length)
-    throw new Error(
-      parsed.errors
-        .map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n"))
-        .join("\n"),
-    );
-  const paths = config.compilerOptions?.paths;
+  const paths = parseTsconfig(file).compilerOptions?.paths;
   const names = compositionNames.map((name) => `@composition/${name}`);
   for (const name of Object.keys(paths ?? {})) {
     if (name.startsWith("@composition/") && !names.includes(name))
@@ -101,7 +86,7 @@ function compositionPaths(composition: AppComposition) {
         throw new Error(`${file}: ${name} must map to exactly one path`);
       const target = targets[0];
       if (target.includes("*")) throw new Error(`${file}: invalid path for ${name}`);
-      const entry = resolve(composition.directory, parsed.options.baseUrl ?? ".", target);
+      const entry = resolve(composition.directory, target);
       assertOwnedFile(composition, entry, name === "@composition/routes");
       return [name, entry];
     }),

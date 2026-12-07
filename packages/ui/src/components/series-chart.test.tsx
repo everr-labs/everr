@@ -33,8 +33,9 @@ it("shows the hovered point with each series in its own axis format", () => {
     />,
   );
 
-  // The SSR chart is 600px wide, so the last third of it is Wednesday.
-  fireEvent.pointerMove(container.firstChild!, { clientX: 520, clientY: 150 });
+  // The SSR chart is 600px wide; the right axis labels take its last ~90px, so
+  // Wednesday's third of the plot is centered near x=436.
+  fireEvent.pointerMove(container.firstChild!, { clientX: 440, clientY: 150 });
 
   expect(screen.getByText("Wednesday")).toBeInTheDocument();
   expect(screen.getByText("30 runs")).toBeInTheDocument();

@@ -1066,6 +1066,9 @@ describe("the mutation throttle", () => {
     );
     document.body.append(frame);
     await loaded;
+    // An iframe that has already loaded when rrweb sees it is attached on the next task.
+    await mutations();
+    vi.advanceTimersByTime(0);
     const inside = frame.contentDocument!;
     inside.body.innerHTML = `<svg><g><rect id="a"></rect><rect id="b"></rect></g></svg>`;
     expect(inside.getElementById("a") instanceof SVGElement).toBe(false);

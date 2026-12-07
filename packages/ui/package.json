@@ -44,13 +44,13 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "fake-indexeddb": "^6.2.8",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.1",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   }

@@ -33,8 +33,7 @@
     "oxlint-plugin-eslint": "^1.88.0",
     "portless": "0.15.8",
     "vite": "catalog:",
-    "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vite-plus": "catalog:"
   },
   "packageManager": "pnpm@12.15.0"
 }

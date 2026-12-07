@@ -78,11 +78,11 @@ describe("ScrollArea", () => {
       container.querySelectorAll<HTMLElement>("[data-slot='scroll-area-viewport']"),
     );
     expect(v?.style.overflowX).toBe("hidden");
-    expect(v?.style.overflowY).toBe("");
+    expect(v?.style.overflowY).toBe("scroll");
     expect(h?.style.overflowY).toBe("hidden");
-    expect(h?.style.overflowX).toBe("");
-    expect(b?.style.overflowX).toBe("");
-    expect(b?.style.overflowY).toBe("");
+    expect(h?.style.overflowX).toBe("scroll");
+    expect(b?.style.overflowX).toBe("scroll");
+    expect(b?.style.overflowY).toBe("scroll");
   });
 
   it("renders both scrollbars when orientation is both", async () => {
@@ -131,7 +131,7 @@ describe("ScrollAreaScroller", () => {
     expect(scroller).toHaveStyle({ position: "relative" });
     // The scroll area owns the overflow of the viewport.
     const viewport = container.querySelector<HTMLDivElement>("[data-slot='scroll-area-viewport']");
-    expect(viewport?.style.overflowY).toBe("");
+    expect(viewport?.style.overflowY).toBe("scroll");
     // className sizes the root, not the viewport.
     expect(container.querySelector("[data-slot='scroll-area']")).toHaveClass("h-full");
     expect(scroller).not.toHaveClass("h-full");

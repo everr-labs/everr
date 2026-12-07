@@ -71,13 +71,12 @@
     "@types/react-dom": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "fast-check": "^4.9.0",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "size-limit": "^13.0.3",
     "typescript": "catalog:",
-    "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vite-plus": "catalog:"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0",
