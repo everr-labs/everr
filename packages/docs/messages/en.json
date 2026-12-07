@@ -113,6 +113,7 @@
   "footer_newsletter_placeholder": "you@company.com",
   "footer_newsletter_cta": "Subscribe",
   "footer_newsletter_pending": "Subscribing…",
+  "footer_newsletter_done": "Subscribed",
   "footer_newsletter_success": "Check your inbox and click the link to confirm your subscription.",
   "footer_newsletter_error": "Something went wrong. Please try again.",
   "footer_newsletter_invalid": "Enter a valid email address.",
