@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { readNewsletterConfig, subscribe } from "./newsletter";
+import { newsletterConfig, subscribe } from "./newsletter";
 
-const config = readNewsletterConfig({
+const config = newsletterConfig({
   BREVO_API_KEY: "test-key",
-  BREVO_NEWSLETTER_LIST_ID: "7",
-  BREVO_NEWSLETTER_DOI_TEMPLATE_ID: "3",
+  BREVO_NEWSLETTER_LIST_ID: 7,
+  BREVO_NEWSLETTER_DOI_TEMPLATE_ID: 3,
   BREVO_NEWSLETTER_REDIRECT_URL: "https://everr.dev/",
 });
 

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { env } from "@/env";
 
 export type NewsletterConfig = {
   apiKey: string;
@@ -7,16 +8,22 @@ export type NewsletterConfig = {
   redirectionUrl: string;
 };
 
-export function readNewsletterConfig(
-  source: Record<string, string | undefined> = process.env,
-): NewsletterConfig | undefined {
-  const apiKey = source.BREVO_API_KEY?.trim();
-  const listId = Number(source.BREVO_NEWSLETTER_LIST_ID);
-  const templateId = Number(source.BREVO_NEWSLETTER_DOI_TEMPLATE_ID);
-  const redirectionUrl = source.BREVO_NEWSLETTER_REDIRECT_URL?.trim();
-  if (!apiKey || !redirectionUrl || !Number.isInteger(listId) || !Number.isInteger(templateId)) {
-    return undefined;
-  }
+type NewsletterEnv = Pick<
+  typeof env,
+  | "BREVO_API_KEY"
+  | "BREVO_NEWSLETTER_LIST_ID"
+  | "BREVO_NEWSLETTER_DOI_TEMPLATE_ID"
+  | "BREVO_NEWSLETTER_REDIRECT_URL"
+>;
+
+export function newsletterConfig(source: NewsletterEnv): NewsletterConfig | undefined {
+  const {
+    BREVO_API_KEY: apiKey,
+    BREVO_NEWSLETTER_LIST_ID: listId,
+    BREVO_NEWSLETTER_DOI_TEMPLATE_ID: templateId,
+    BREVO_NEWSLETTER_REDIRECT_URL: redirectionUrl,
+  } = source;
+  if (!apiKey || !listId || !templateId || !redirectionUrl) return undefined;
   return { apiKey, listId, templateId, redirectionUrl };
 }
 
