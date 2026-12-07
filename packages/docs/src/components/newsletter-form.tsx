@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { subscribeToNewsletter } from "@/lib/newsletter-subscribe";
+import { subscribeToNewsletter } from "@/lib/newsletter";
 import { m } from "@/paraglide/messages";
 
 type Status = "idle" | "pending" | "success" | "invalid" | "error";
