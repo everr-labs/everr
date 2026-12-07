@@ -334,6 +334,9 @@ func TestCloudQueryPostsSQLAndRendersNDJSONRows(t *testing.T) {
 	if got.Body != "SELECT 1 AS ok" || !strings.HasPrefix(got.Header.Get("Content-Type"), "text/plain") {
 		t.Errorf("sent body %q with content type %q", got.Body, got.Header.Get("Content-Type"))
 	}
+	if ua := got.Header.Get("User-Agent"); !strings.HasPrefix(ua, "everr-cli/") {
+		t.Errorf("User-Agent = %q", ua)
+	}
 }
 
 func TestCloudQuerySurfacesTheErrorEnvelope(t *testing.T) {

@@ -57,7 +57,7 @@ func defaultLogDir(home, state string) string {
 // goroutine before it prints a crash, and nothing would be left to drain it.
 // stop restores the original descriptors.
 func StartLogCapture() (stop func(), captured bool, err error) {
-	if _, ok := os.LookupEnv(backgroundInstanceIDEnv); !ok {
+	if !IsBackgroundInstance() {
 		return func() {}, false, nil
 	}
 	path, err := logPath()

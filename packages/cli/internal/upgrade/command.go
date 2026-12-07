@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/everr-labs/everr/packages/cli/internal/build"
-	"github.com/everr-labs/everr/packages/cli/internal/cmdutil"
 	"github.com/everr-labs/everr/packages/cli/internal/homebrew"
 	"github.com/everr-labs/everr/packages/cli/internal/updatenotice"
 )
@@ -35,15 +34,13 @@ const (
 )
 
 func NewCommand() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "upgrade",
 		Short: "Upgrade the Everr CLI and bundled local UI to the latest version",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return run(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
-	return cmd
 }
 
 func run(ctx context.Context, out io.Writer) error {
@@ -161,6 +158,7 @@ func downloadBytes(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}
+	req.Header.Set("User-Agent", build.UserAgent())
 	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)
