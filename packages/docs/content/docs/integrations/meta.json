@@ -7,7 +7,6 @@
     "index",
     "---Frameworks---",
     "browser-telemetry",
-    "session-replay",
     "laravel-go",
     "laravel-rust",
     "tanstack-start",
