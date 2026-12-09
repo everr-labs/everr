@@ -31,7 +31,40 @@ vi.mock("@opentelemetry/api", async (importOriginal) => ({
   },
 }));
 
+import { runWithServerFunctionName } from "./server-fn-name.js";
 import { instrumentServerFunction } from "./server-fn-runtime.js";
+
+// What Start throws when a Standard Schema validator rejects the input.
+const invalidInputError = () =>
+  new Error(
+    JSON.stringify(
+      [
+        {
+          code: "invalid_type",
+          expected: "object",
+          path: [],
+          message: "Invalid input: expected object, received undefined",
+        },
+      ],
+      undefined,
+      2,
+    ),
+  );
+
+const meta = (name: string) => ({ filename: "src/data/logs.ts", id: name, name });
+
+// Run a call the way an HTTP request to /_serverFn/<id> does: inside the
+// transport wrapper's holder.
+function callOverHttp(run: () => unknown, setResponseStatus: (status: number) => void) {
+  return runWithServerFunctionName({}, () =>
+    instrumentServerFunction(run, {
+      tracer,
+      request: new Request("http://localhost/_serverFn/getLogs"),
+      serverFnMeta: meta("getLogs"),
+      setResponseStatus,
+    }),
+  );
+}
 
 const tracer = {
   startActiveSpan: telemetryMocks.startActiveSpan,
@@ -133,5 +166,56 @@ describe("instrumentServerFunction", () => {
       },
       expect.any(Function),
     );
+  });
+
+  it("answers 400 when the request's input fails validation", async () => {
+    const setResponseStatus = vi.fn();
+
+    await expect(
+      callOverHttp(() => {
+        throw invalidInputError();
+      }, setResponseStatus),
+    ).rejects.toThrow("invalid_type");
+
+    expect(setResponseStatus).toHaveBeenCalledWith(400);
+  });
+
+  it("leaves the status alone when the handler itself fails", async () => {
+    const setResponseStatus = vi.fn();
+    const zodError = Object.assign(invalidInputError(), { name: "ZodError" });
+
+    await expect(
+      callOverHttp(() => {
+        throw zodError;
+      }, setResponseStatus),
+    ).rejects.toBe(zodError);
+    await expect(
+      callOverHttp(() => {
+        throw new Error("[database unavailable]");
+      }, setResponseStatus),
+    ).rejects.toThrow();
+
+    expect(setResponseStatus).not.toHaveBeenCalled();
+  });
+
+  it("leaves the status alone when a nested call fails validation", async () => {
+    const setResponseStatus = vi.fn();
+
+    await callOverHttp(async () => {
+      await instrumentServerFunction(
+        () => {
+          throw invalidInputError();
+        },
+        {
+          tracer,
+          request: new Request("http://localhost/_serverFn/getLogs"),
+          serverFnMeta: meta("getTraces"),
+          setResponseStatus,
+        },
+      ).catch(() => {});
+      return "recovered";
+    }, setResponseStatus);
+
+    expect(setResponseStatus).not.toHaveBeenCalled();
   });
 });

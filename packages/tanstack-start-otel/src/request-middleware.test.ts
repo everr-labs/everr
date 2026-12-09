@@ -94,6 +94,29 @@ describe("createRequestTelemetryMiddleware", () => {
     expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
   });
 
+  it("records the user agent and the client address the server resolved", async () => {
+    const request = Object.assign(
+      new Request("http://localhost/api/cli/sql", {
+        headers: { "user-agent": "curl/8.7.1", "x-forwarded-for": "198.51.100.9" },
+      }),
+      { ip: "203.0.113.7" },
+    );
+    await runRequest(request, () => new Response("{}", { status: 200 }));
+
+    expect(telemetryMocks.startActiveSpan).toHaveBeenCalledWith(
+      "GET /api/cli/sql",
+      {
+        attributes: expect.objectContaining({
+          "client.address": "203.0.113.7",
+          "user_agent.original": "curl/8.7.1",
+        }),
+        kind: 1,
+      },
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
   it("names an unmatched path by method only, with no http.route", async () => {
     const response = await runRequest(
       new Request("http://localhost/wp-login.php"),

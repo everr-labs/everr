@@ -14,6 +14,7 @@ vi.mock("@tanstack/react-start", () => ({
 
 vi.mock("@tanstack/react-start/server", () => ({
   getRequest: middlewareMocks.getRequest,
+  setResponseStatus: vi.fn(),
 }));
 
 vi.mock("./server-fn-runtime.js", () => ({
