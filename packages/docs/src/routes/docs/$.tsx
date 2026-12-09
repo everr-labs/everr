@@ -18,6 +18,7 @@ import { getDocsMdxComponents } from "@/components/docs/mdx";
 import { PageMeta } from "@/components/docs/page-meta";
 import { ShellPanel } from "@/components/docs/sidebar";
 import { type TutorialStep, TutorialSteps } from "@/components/docs/tutorial-steps";
+import { SITE_URL } from "@/constants";
 import { docsOptions } from "@/lib/layout.shared";
 import { seoHead } from "@/lib/page-head";
 import { source } from "@/lib/source";
@@ -30,14 +31,22 @@ export const Route = createFileRoute("/docs/$")({
     await clientLoader.preload(data.path);
     return data;
   },
-  head: ({ loaderData }) =>
-    loaderData
-      ? seoHead({
-          path: loaderData.url,
-          title: loaderData.isIndex ? "Everr Docs" : `${loaderData.title} - Everr Docs`,
-          description: loaderData.description,
-        })
-      : {},
+  head: ({ loaderData }) => {
+    if (!loaderData) return {};
+    const head = seoHead({
+      path: loaderData.url,
+      title: loaderData.isIndex ? "Everr Docs" : `${loaderData.title} - Everr Docs`,
+      description: loaderData.description,
+      image: `${SITE_URL}/api/og${loaderData.url}`,
+    });
+    return {
+      ...head,
+      meta: [
+        ...head.meta,
+        { property: "og:image:alt", content: loaderData.description ?? loaderData.title },
+      ],
+    };
+  },
 });
 
 const serverLoader = createServerFn({

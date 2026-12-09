@@ -22,6 +22,7 @@ import { Route as EverrAppSplatRouteImport } from './routes/everr-app/$'
 import { Route as NewsletterConfirmedRouteImport } from './routes/newsletter/confirmed'
 import { Route as ApiOgBlogSlugRouteImport } from './routes/api/og/blog.$slug'
 import { Route as ApiOgDevlogSlugRouteImport } from './routes/api/og/devlog.$slug'
+import { Route as ApiOgDocsSplatRouteImport } from './routes/api/og/docs.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -88,6 +89,11 @@ const ApiOgDevlogSlugRoute = ApiOgDevlogSlugRouteImport.update({
   path: '/api/og/devlog/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOgDocsSplatRoute = ApiOgDocsSplatRouteImport.update({
+  id: '/api/og/docs/$',
+  path: '/api/og/docs/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -103,6 +109,7 @@ export interface FileRoutesByFullPath {
   '/devlog/': typeof DevlogIndexRoute
   '/api/og/blog/$slug': typeof ApiOgBlogSlugRoute
   '/api/og/devlog/$slug': typeof ApiOgDevlogSlugRoute
+  '/api/og/docs/$': typeof ApiOgDocsSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByTo {
   '/devlog': typeof DevlogIndexRoute
   '/api/og/blog/$slug': typeof ApiOgBlogSlugRoute
   '/api/og/devlog/$slug': typeof ApiOgDevlogSlugRoute
+  '/api/og/docs/$': typeof ApiOgDocsSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   '/devlog/': typeof DevlogIndexRoute
   '/api/og/blog/$slug': typeof ApiOgBlogSlugRoute
   '/api/og/devlog/$slug': typeof ApiOgDevlogSlugRoute
+  '/api/og/docs/$': typeof ApiOgDocsSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -151,6 +160,7 @@ export interface FileRouteTypes {
     | '/devlog/'
     | '/api/og/blog/$slug'
     | '/api/og/devlog/$slug'
+    | '/api/og/docs/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/devlog'
     | '/api/og/blog/$slug'
     | '/api/og/devlog/$slug'
+    | '/api/og/docs/$'
   id:
     | '__root__'
     | '/'
@@ -181,6 +192,7 @@ export interface FileRouteTypes {
     | '/devlog/'
     | '/api/og/blog/$slug'
     | '/api/og/devlog/$slug'
+    | '/api/og/docs/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -197,6 +209,7 @@ export interface RootRouteChildren {
   DevlogIndexRoute: typeof DevlogIndexRoute
   ApiOgBlogSlugRoute: typeof ApiOgBlogSlugRoute
   ApiOgDevlogSlugRoute: typeof ApiOgDevlogSlugRoute
+  ApiOgDocsSplatRoute: typeof ApiOgDocsSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -292,6 +305,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOgDevlogSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/og/docs/$': {
+      id: '/api/og/docs/$'
+      path: '/api/og/docs/$'
+      fullPath: '/api/og/docs/$'
+      preLoaderRoute: typeof ApiOgDocsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -309,6 +329,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevlogIndexRoute: DevlogIndexRoute,
   ApiOgBlogSlugRoute: ApiOgBlogSlugRoute,
   ApiOgDevlogSlugRoute: ApiOgDevlogSlugRoute,
+  ApiOgDocsSplatRoute: ApiOgDocsSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
