@@ -17,7 +17,6 @@ Every line that passes `LOG_LEVEL` (or `RUST_LOG`) is exported, except:
 
 - Laravel's lines that quote message content (`to`, `from`, `subject`, `html`, ...), such as the `log` mailer's preview of an email. Laravel's own exporter keeps them local too.
 - Dependencies' lines below `WARN`. Their warnings and errors are exported, since they carry signals such as pool timeouts and reset connections.
-- SQLx's statement lines (`sqlx::query`), at any level, since they quote SQL with its literals.
 
 Laravel's own lines are exported the way Laravel exports them as span events: only the fields on Laravel's allowlist, and for a failure caused by a framework error (a database, Redis, HTTP client, or JSON error), Laravel's summary, such as `database error 22P02`, in place of the error's text and causes. That text can quote bound values, URLs, or response bodies.
 
@@ -34,7 +33,7 @@ cargo add everr-laravel-rust
 Enable the `opentelemetry` feature on `laravel-rust`, which the starter app leaves off:
 
 ```toml
-laravel-rust = { version = "0.2", features = ["database-postgres", "opentelemetry"] }
+laravel-rust = { version = "0.3", features = ["database-postgres", "opentelemetry"] }
 ```
 
 ## Use
@@ -90,7 +89,7 @@ Logs go to `<endpoint>/v1/logs`. Without an endpoint, or with an `OTEL_EXPORTER_
 
 | everr-laravel-rust | laravel-rust | OpenTelemetry crates |
 | ------------------ | ------------ | -------------------- |
-| 0.1                | 0.2          | 0.33                 |
+| 0.1                | 0.3          | 0.33                 |
 
 Each release supports one `laravel-rust` line. The crate reads Laravel's internals from `laravel-rust-core`, which `laravel-rust` pins to its own exact version, so a wider range could resolve to a second copy of Laravel that the app never uses.
 

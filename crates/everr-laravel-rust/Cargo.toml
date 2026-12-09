@@ -11,15 +11,15 @@ categories = ["development-tools::debugging", "web-programming"]
 exclude = ["rust-toolchain.toml"]
 
 [dependencies]
-laravel-rust = { version = "0.2", default-features = false, features = ["opentelemetry"] }
-laravel_core = { package = "laravel-rust-core", version = "0.2", default-features = false }
+laravel-rust = { version = "0.3", default-features = false, features = ["opentelemetry"] }
+laravel_core = { package = "laravel-rust-core", version = "0.3", default-features = false }
 opentelemetry = { version = "0.33", default-features = false, features = ["logs"] }
 opentelemetry-appender-tracing = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["logs", "http-proto", "reqwest-blocking-client"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "trace"] }
 serde_json = "1"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "registry"] }
 
 [dev-dependencies]
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "testing"] }

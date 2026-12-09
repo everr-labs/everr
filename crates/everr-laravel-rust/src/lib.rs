@@ -45,7 +45,7 @@ use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLogger, SdkLoggerProvider};
 use opentelemetry_sdk::resource::TelemetryResourceDetector;
 use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{FilterExt as _, filter_fn};
+use tracing_subscriber::filter::{EnvFilter, FilterExt as _, filter_fn};
 
 static PROVIDER: OnceLock<SdkLoggerProvider> = OnceLock::new();
 static PANIC_HOOK: Once = Once::new();
@@ -217,11 +217,11 @@ fn bridge(
     // The cheap target checks go first, so each layer drops the other's lines before `LOG_LEVEL`.
     let framework = FrameworkLines(provider.logger("laravel"));
     OpenTelemetryTracingBridge::new(provider)
-        .with_filter(filter_fn(exported).and(config.logging.level.filter()))
+        .with_filter(filter_fn(exported).and(EnvFilter::new(config.logging.level.as_str())))
         .and_then(
             framework.with_filter(
                 filter_fn(|metadata| is_framework(metadata.target()) && !quotes_content(metadata))
-                    .and(config.logging.level.filter()),
+                    .and(EnvFilter::new(config.logging.level.as_str())),
             ),
         )
 }
@@ -416,9 +416,8 @@ fn severity(level: &tracing::Level) -> Severity {
 /// with an unsampled trace, and a line outside any span isn't exported at all.
 fn exported(metadata: &tracing::Metadata<'_>) -> bool {
     let target = metadata.target();
-    // Laravel's lines go through `FrameworkLines`. The SDK logs its own failures with `tracing`,
-    // and SQLx's statement lines quote SQL with its literals.
-    if is_framework(target) || target.starts_with("opentelemetry") || target == "sqlx::query" {
+    // Laravel's lines go through `FrameworkLines`, and the SDK logs its own failures with `tracing`.
+    if is_framework(target) || target.starts_with("opentelemetry") {
         return false;
     }
     // A dependency's warnings and errors carry the operational signal, such as a pool timeout or

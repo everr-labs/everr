@@ -52,11 +52,6 @@ fn routes(route: &mut Router) {
             .await?;
         Ok("sent")
     });
-    route.get("/slow-query", async || {
-        // The shape of SQLx's slow-statement warning, which quotes the statement.
-        tracing::warn!(target: "sqlx::query", "slow statement: SELECT id FROM users WHERE email = 'taylor@example.com'");
-        "ok"
-    });
     route.get("/ok", async || {
         tracing::info!("order.lookup.done");
         "ok"
@@ -176,15 +171,6 @@ async fn laravel_lines_are_exported_unless_they_quote_message_content() {
 }
 
 #[tokio::test]
-async fn sqlx_statement_lines_stay_local() {
-    let logs = export("/slow-query").await;
-    let exported = exported_text(&logs);
-
-    assert!(exported.contains("GET /api/slow-query 200"), "{exported}");
-    assert!(!exported.contains("taylor@example.com"), "{exported}");
-}
-
-#[tokio::test]
 async fn a_panic_laravel_does_not_catch_is_exported_as_a_fatal_exception() {
     let logs = export("/spawn").await;
     let panic = exceptions(&logs)[0];
@@ -282,7 +268,17 @@ async fn a_response_names_the_route_that_handled_it() {
 async fn a_request_that_matches_no_route_gets_no_route_header() {
     let app = app_with_route_header();
 
-    app.get("/api/nothing-here")
+    // Laravel's fallbacks answer only `GET` and `HEAD`, so a `POST` matches no route at all.
+    app.post("/api/nothing-here")
         .await
         .assert_header_missing("x-everr-route");
+}
+
+#[tokio::test]
+async fn an_unknown_api_page_gets_laravels_fallback_route() {
+    let app = app_with_route_header();
+
+    app.get("/api/nothing-here")
+        .await
+        .assert_header("x-everr-route", "/api/{fallback}");
 }
