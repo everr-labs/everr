@@ -1,0 +1,8 @@
+{
+  "title": "Session replay",
+  "icon": "Video",
+  "defaultOpen": true,
+  "pages": [
+    "record-and-replay-sessions"
+  ]
+}
