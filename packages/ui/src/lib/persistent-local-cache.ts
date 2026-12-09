@@ -20,10 +20,16 @@ const LEGACY_DB = "everr-persistent-local-cache";
  * Sets who the stored data belongs to. The app calls it from the one place
  * that decides which organization the page shows. Undefined turns the cache
  * off: queries fetch as if nothing were stored. A no-op on the server.
+ *
+ * The viewer's time zone is part of the owner: relative ranges such as Today
+ * resolve in it, so a result stored in another zone covers other hours.
  */
 export function scopeLocalCache(
   page: { userId: string; organizationId: string } | undefined,
 ): void {
-  localCache.scope(page && { version: CACHE_VERSION, owner: [page.userId, page.organizationId] });
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  localCache.scope(
+    page && { version: CACHE_VERSION, owner: [page.userId, page.organizationId, timeZone] },
+  );
   if (page && typeof indexedDB !== "undefined") indexedDB.deleteDatabase(LEGACY_DB);
 }

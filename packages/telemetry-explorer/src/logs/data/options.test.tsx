@@ -39,7 +39,7 @@ describe("logsHistogramOptions", () => {
     vi.unstubAllEnvs();
   });
 
-  it("queries Today as the viewer's day, keyed by the relative range and the zone", async () => {
+  it("queries Today as the viewer's day, keyed by the relative range", async () => {
     vi.stubEnv("TZ", "America/New_York");
     vi.useFakeTimers({ now: new Date("2026-11-19T15:00:00Z") });
     const histogram = vi.fn().mockResolvedValue([]);
@@ -47,7 +47,7 @@ describe("logsHistogramOptions", () => {
     const options = logsHistogramOptions({ ...repo, histogram }, today);
     await new QueryClient().fetchQuery(options);
 
-    expect(options.queryKey).toEqual(["logs", "histogram", today, "America/New_York"]);
+    expect(options.queryKey).toEqual(["logs", "histogram", today]);
     expect(histogram).toHaveBeenCalledWith(
       expect.objectContaining({
         timeRange: { from: "2026-11-19T05:00:00.000Z", to: "2026-11-20T04:59:59.999Z" },

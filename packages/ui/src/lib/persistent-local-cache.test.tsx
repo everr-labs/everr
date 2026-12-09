@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import "../testing/persistent-local-cache";
 import { localCache, scopeLocalCache } from "./persistent-local-cache";
@@ -11,6 +11,7 @@ const listKey = ["dashboards", "list"];
 const List = z.array(z.string());
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await localCache.clear();
 });
 
@@ -71,6 +72,20 @@ describe("a page scoped to a user and an organization", () => {
 
     scopeLocalCache({ ...page, userId: "user-2" });
     expect(await stored()).toBeUndefined();
+  });
+
+  it("keeps each time zone's results apart", async () => {
+    vi.stubEnv("TZ", "Europe/Rome");
+    scopeLocalCache(page);
+    await localCache.set(listKey, ["rome"]);
+
+    vi.stubEnv("TZ", "America/New_York");
+    scopeLocalCache(page);
+    expect(await stored()).toBeUndefined();
+
+    vi.stubEnv("TZ", "Europe/Rome");
+    scopeLocalCache(page);
+    expect(await stored()).toEqual(["rome"]);
   });
 
   it("never shows a stored result that no longer fits its query's schema", async () => {

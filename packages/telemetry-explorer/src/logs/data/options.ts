@@ -80,9 +80,7 @@ export function logsHistogramOptions(
   input: Omit<LogHistogramInput, "utcOffsetMinutes">,
 ) {
   return dataQueryOptions({
-    // The viewer's zone sets where the buckets start, so a stored result is
-    // read back only in the zone it was fetched in.
-    queryKey: ["logs", "histogram", input, Intl.DateTimeFormat().resolvedOptions().timeZone],
+    queryKey: ["logs", "histogram", input],
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], () =>
         repo.histogram({ ...input, ...viewerBucketWindow(input.timeRange) }),
