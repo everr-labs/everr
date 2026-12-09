@@ -101,7 +101,7 @@ recording({
   // Show text, except in the elements listed in `mask`.
   maskAllText: false,
   mask: [".customer-name", "#billing"],
-  // Always show the text and values inside these elements.
+  // Always show the text, values, and attributes inside these elements.
   unmask: [".product-title"],
   // Replace these elements with an empty box.
   block: [".chat-widget"],
@@ -110,17 +110,19 @@ recording({
 });
 ```
 
-| Option           | Default   | Effect                                                                      |
-| ---------------- | --------- | --------------------------------------------------------------------------- |
-| `maskAllText`    | `true`    | `false` shows text, except inside `mask` and `everr-mask` elements          |
-| `maskAllInputs`  | `true`    | `false` shows input values, except inside `mask` and `everr-mask` elements  |
-| `blockAllMedia`  | `true`    | `false` records images, video, and audio                                    |
-| `mask`           | `[]`      | Selectors whose text and input values are masked                            |
-| `unmask`         | `[]`      | Selectors whose text and input values are shown (passwords stay masked)     |
-| `block`          | `[]`      | Selectors replaced with an empty box                                        |
-| `ignore`         | `[]`      | Selectors whose inputs are not recorded                                     |
-| `maskAttributes` | `[]`      | Attributes to mask in addition to the defaults. It never removes a default. |
-| `maskFn`         | asterisks | A function that turns masked text into what the recording keeps             |
+| Option           | Default   | Effect                                                                               |
+| ---------------- | --------- | ------------------------------------------------------------------------------------ |
+| `maskAllText`    | `true`    | `false` shows text, except inside `mask` and `everr-mask` elements                   |
+| `maskAllInputs`  | `true`    | `false` shows input values, except inside `mask` and `everr-mask` elements           |
+| `blockAllMedia`  | `true`    | `false` records images, video, and audio                                             |
+| `mask`           | `[]`      | Selectors whose text and input values are masked                                     |
+| `unmask`         | `[]`      | Selectors whose text, input values, and attributes are shown (passwords stay masked) |
+| `block`          | `[]`      | Selectors replaced with an empty box                                                 |
+| `ignore`         | `[]`      | Selectors whose inputs are not recorded                                              |
+| `maskAttributes` | `[]`      | Attributes to mask in addition to the defaults. It never removes a default.          |
+| `maskFn`         | asterisks | A function that turns masked text into what the recording keeps                      |
+
+`unmask` wins over every masking rule except passwords: inside an `unmask` element, attributes stay readable even when `maskAttributes` lists them. Keep sensitive attributes outside `unmask` regions.
 
 ### Pause on sensitive screens
 
@@ -135,7 +137,7 @@ recorder.resume(); // leaving it
 
 ### Consent and sign-out
 
-Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `setAnonymized(true)` and `clearIdentity()` drop what the recorder held and start a new recording with a new id, so nothing recorded before the call joins anything recorded after it.
+Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `clearIdentity()` drops what the recorder held and starts a new recording with a new id, so nothing recorded before the call joins anything recorded after it. `setAnonymized(true)` does the same, but only when it switches the mode from `false` to `true`. The SDK starts anonymized, so calling it while already anonymized does nothing.
 
 Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds:
 
