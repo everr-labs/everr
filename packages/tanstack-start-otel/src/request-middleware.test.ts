@@ -185,6 +185,19 @@ describe("createRequestTelemetryMiddleware", () => {
     expect(response.headers.get("x-everr-route")).toBe("/_serverFn/getSession");
   });
 
+  it("keeps the requested function's name when it calls another server function", async () => {
+    const response = await runRequest(
+      new Request("http://localhost/_serverFn/c4d3d0c28997f144965eeaca", { method: "POST" }),
+      () => {
+        recordServerFunctionName("getSession");
+        recordServerFunctionName("getActiveOrganization");
+        return new Response("{}", { status: 200 });
+      },
+    );
+
+    expect(response.headers.get("x-everr-route")).toBe("/_serverFn/getSession");
+  });
+
   it("keeps the /_serverFn/:id fallback when no name is reported", async () => {
     const response = await runRequest(
       new Request("http://localhost/_serverFn/c4d3d0c28997f144965eeaca"),

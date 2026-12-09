@@ -49,6 +49,9 @@ describe("startInstance", () => {
           options: expect.objectContaining({ type: "function", client: expect.any(Function) }),
         }),
         startMocks.functionMiddleware,
+        expect.objectContaining({
+          options: expect.objectContaining({ type: "function", server: expect.any(Function) }),
+        }),
       ],
     });
 

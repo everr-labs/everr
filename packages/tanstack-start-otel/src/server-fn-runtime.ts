@@ -27,19 +27,17 @@ export async function instrumentServerFunction<T>(
     request,
     serverFnMeta,
     isExpectedError,
-    setResponseStatus,
   }: {
     tracer: Tracer;
     request: Request | undefined;
     serverFnMeta: ServerFunctionMeta | undefined;
     isExpectedError?: (error: unknown) => boolean;
-    setResponseStatus?: (status: number) => void;
   },
 ) {
   // Report the name to the transport wrapper, which only sees the opaque
   // /_serverFn/<id> path: it renames its SERVER span and the x-everr-route
   // echo to `/_serverFn/{name}` once the response settles.
-  const ownsRequest = serverFnMeta ? recordServerFunctionName(serverFnMeta.name) : false;
+  if (serverFnMeta) recordServerFunctionName(serverFnMeta.name);
 
   const attributes = serverFunctionAttributes(request, serverFnMeta);
 
@@ -53,9 +51,6 @@ export async function instrumentServerFunction<T>(
       try {
         return await run();
       } catch (error) {
-        // Start serializes every thrown error into a 200 response, so a call
-        // with invalid input would look healthy on the SERVER span.
-        if (ownsRequest && isInputValidationError(error)) setResponseStatus?.(400);
         if (!isExpectedError?.(error)) {
           captureError(error, {
             ...attributes,
@@ -86,21 +81,4 @@ function serverFunctionAttributes(
     ...(serverFnMeta ? { "everr.server_function.name": serverFnMeta.name } : {}),
     "everr.server_function.transport": request ? "http" : "in-process",
   };
-}
-
-/**
- * Start runs a Standard Schema validator (Zod, Valibot, ArkType) and throws a
- * plain `Error` whose message is the JSON-encoded issue list. A `ZodError` the
- * handler itself throws is named `ZodError`, so it stays a server fault.
- */
-function isInputValidationError(error: unknown): boolean {
-  if (!(error instanceof Error) || error.name !== "Error" || !error.message.startsWith("[")) {
-    return false;
-  }
-  try {
-    const [issue] = JSON.parse(error.message);
-    return typeof issue?.message === "string";
-  } catch {
-    return false;
-  }
 }

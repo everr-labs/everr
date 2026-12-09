@@ -20,15 +20,9 @@ export function runWithServerFunctionName<T>(holder: ServerFunctionName, run: ()
   return storage.run(holder, run);
 }
 
-/**
- * Records the name and reports whether this call is the one the request
- * invoked. Only the first call claims the holder: a server function the
- * handler calls in-process runs inside the same request and must neither
- * rename it nor decide its response status.
- */
-export function recordServerFunctionName(name: string): boolean {
+// First call wins: a server function the handler calls in-process runs inside
+// the same request and must not rename it.
+export function recordServerFunctionName(name: string): void {
   const holder = storage.getStore();
-  if (!holder || holder.name !== undefined) return false;
-  holder.name = name;
-  return true;
+  if (holder) holder.name ??= name;
 }

@@ -7,6 +7,7 @@ import { createMiddleware, createStart } from "@tanstack/react-start";
 import { expectedOrganizationHeaders } from "#app/lib/expected-organization.ts";
 import { getRouter } from "#app/router.tsx";
 import { denyFramingMiddleware } from "#app/server/deny-framing.ts";
+import { invalidInputStatusMiddleware } from "#app/server/invalid-input-status.ts";
 import { isExpectedServerFunctionError } from "#app/telemetry/expected-errors.ts";
 import { withTelemetryIdentityScope } from "#app/telemetry/identity.ts";
 
@@ -36,5 +37,6 @@ export const startInstance = createStart(() => ({
       isExpectedError: isExpectedServerFunctionError,
       tracerName: "everr-app.server_fn",
     }),
+    invalidInputStatusMiddleware,
   ],
 }));
