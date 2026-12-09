@@ -22,11 +22,13 @@ Once it's set up, you get:
 
 The recorder keeps the page in memory, aiming for the last 5 minutes and 10 MB, and drops the oldest part as the page goes on. Nothing leaves the browser until a **Clip** is sent. A Clip is a time range of that buffer:
 
-- **Error trigger:** an exception from `errors()` sends the 60 seconds before it and the 10 seconds after it.
+- **Error trigger:** any exception the SDK reports sends the 60 seconds before it and the 10 seconds after it. This includes the uncaught errors that `errors()` catches and the handled errors you report with `captureError()`.
 - **Network trigger:** a 5xx response or a request that gets no response, both seen by `network()`, sends the same range. A 4xx response sends nothing.
 - **Manual trigger:** your code sends a Clip with `recorder.emitClip()` or `recorder.startClip()`.
 
-A page sends at most 5 automatic Clips. Clips that overlap share their data, so a burst of errors does not send the same seconds twice.
+A Clip starts at the last full snapshot of the page before the time it asks for, so it can reach further back than its range. The recorder takes a full snapshot at most every 30 seconds, and only when the page has changed, so on an idle page that can be minutes earlier.
+
+A page sends at most 5 automatic Clips, and handled errors count toward that limit. A failure that happens while an automatic Clip is still open does not start a new one. The open Clip still covers it, but it closes on its own schedule, so a later error in a burst can have less than 10 seconds recorded after it. Clips that overlap share their data, so a burst of errors does not send the same seconds twice.
 
 Every record the page sends after the recorder starts carries `everr.recording.stream.id`. That id joins a click, a request, an exception, or a web vital to the recording of the page, which is how Everr finds the replay for an error or a trace.
 
@@ -45,7 +47,7 @@ new WebSDK({
 });
 ```
 
-`sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
+`sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. In the default anonymized mode, the session lives only in memory and ends at a reload, so each page load gets a new decision. Once the SDK leaves anonymized mode, the session is stored and the decision holds across reloads. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
 
 ## Step 2. Record the flows you care about (optional)
 
@@ -65,7 +67,8 @@ async function onCheckoutSubmit() {
 }
 
 function onReportProblem() {
-  // Sends the last 15 seconds. Without `last`, sends the whole buffer.
+  // Sends at least the last 15 seconds, from the full snapshot before them.
+  // Without `last`, sends the whole buffer.
   recorder.emitClip({ last: 15_000 });
 }
 ```
@@ -77,7 +80,7 @@ function onReportProblem() {
 Recording is private by default:
 
 - All text and every input value are masked. Masked text is replaced with asterisks of the same length, so the layout stays readable.
-- Images, video, audio, and other media are blocked. A blocked element is replaced by an empty box of the same size.
+- Images, SVG, video, audio, embeds, and favicons are blocked, so inline SVG icons and logos replay as empty boxes. A blocked element is replaced by an empty box of the same size.
 - Password fields are always masked, whatever the options say. File inputs are never recorded.
 - Attributes that hold text are masked: `title`, `placeholder`, `alt`, `label`, `abbr`, `summary`, `download`, `datetime`, `content`, every `data-*`, and the ARIA text attributes such as `aria-label`. Attributes that hold UI state (`data-state`, `data-side`, `data-orientation`, `aria-expanded`, and similar) keep their values, so menus and tabs replay correctly.
 - URLs in the page lose their query string and fragment.
@@ -114,7 +117,7 @@ recording({
 | ---------------- | --------- | ------------------------------------------------------------------------------------ |
 | `maskAllText`    | `true`    | `false` shows text, except inside `mask` and `everr-mask` elements                   |
 | `maskAllInputs`  | `true`    | `false` shows input values, except inside `mask` and `everr-mask` elements           |
-| `blockAllMedia`  | `true`    | `false` records images, video, and audio                                             |
+| `blockAllMedia`  | `true`    | `false` records images, SVG, video, audio, and embeds                                |
 | `mask`           | `[]`      | Selectors whose text and input values are masked                                     |
 | `unmask`         | `[]`      | Selectors whose text, input values, and attributes are shown (passwords stay masked) |
 | `block`          | `[]`      | Selectors replaced with an empty box                                                 |
@@ -139,12 +142,20 @@ recorder.resume(); // leaving it
 
 Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `clearIdentity()` drops what the recorder held and starts a new recording with a new id, so nothing recorded before the call joins anything recorded after it. `setAnonymized(true)` does the same, but only when it switches the mode from `false` to `true`. The SDK starts anonymized, so calling it while already anonymized does nothing.
 
-Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds:
+Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds.
+
+A pause keeps what was recorded before it, and a later Clip can still send it. When the visitor withdraws consent, also call `clearIdentity()` to drop it. The new recording that starts stays paused:
 
 ```ts
+import { clearIdentity } from "@everr/otel-web";
+import { recorder } from "@everr/otel-web/recording";
+
 if (!hasConsent()) recorder.pause();
 onConsentGranted(() => recorder.resume());
-onConsentWithdrawn(() => recorder.pause());
+onConsentWithdrawn(() => {
+  recorder.pause();
+  clearIdentity();
+});
 ```
 
 ## Validate
@@ -172,7 +183,8 @@ everr cloud recording show --stream <stream-id> --at 2026-11-14T10:21:41.730Z
 
 - **The session was not sampled.** Only sampled sessions record. Check for `everr.recording.stream.id` on the page's other records: if it's missing, the recorder never started.
 - **Nothing triggered a Clip.** A 4xx response and a slow request do not send one. Send a Clip with `recorder.emitClip()` for those cases.
-- **The page sent its 5 automatic Clips already.** Later failures on the same page are not recorded.
+- **The page sent its 5 automatic Clips already.** Later failures on the same page are not recorded. Handled errors reported with `captureError()` count toward the 5.
+- **An earlier failure's Clip was still open.** A failure during an open automatic Clip starts no Clip of its own. It shares the earlier one, which may end only a moment after it.
 - **The record came before the recorder.** The first page view and the `ttfb` web vital are sent before the recorder loads, so they have no recording.
 
 ### The last seconds are missing
