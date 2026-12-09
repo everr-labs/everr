@@ -1,0 +1,187 @@
+---
+title: Session replay
+description: Record what users saw in your web app, and replay it next to the error or the trace it explains. Recordings are masked by default and leave the page only around a failure or a flow you choose to record.
+signals: [logs]
+icon: SiJavascript
+---
+
+This guide shows you how to record sessions of your web app with `@everr/otel-web` and replay them in Everr. A replay rebuilds the page from its DOM, so you see the page as the user saw it, next to the error, the failed request, or the trace that led there.
+
+Once it's set up, you get:
+
+- A replay of the moments around every browser exception, 5xx response, and request that got no response
+- Replays of any flow you choose to record, such as every checkout
+- A **Session recording** player on the error and trace pages, with a **With session recording** filter on both lists
+- The page at any recorded moment for your coding agent, through `everr cloud recording show`
+
+## Prerequisites
+
+- `@everr/otel-web` set up with a public key, as described in [Browser telemetry](/docs/integrations/browser-telemetry)
+- The `errors()` and `network()` instrumentations, if you want recordings sent automatically when something fails
+
+## How recording works
+
+The recorder keeps the page in memory, aiming for the last 5 minutes and 10 MB, and drops the oldest part as the page goes on. Nothing leaves the browser until a **Clip** is sent. A Clip is a time range of that buffer:
+
+- **Error trigger:** an exception from `errors()` sends the 60 seconds before it and the 10 seconds after it.
+- **Network trigger:** a 5xx response or a request that gets no response, both seen by `network()`, sends the same range. A 4xx response sends nothing.
+- **Manual trigger:** your code sends a Clip with `recorder.emitClip()` or `recorder.startClip()`.
+
+A page sends at most 5 automatic Clips. Clips that overlap share their data, so a burst of errors does not send the same seconds twice.
+
+Every record the page sends after the recorder starts carries `everr.recording.stream.id`. That id joins a click, a request, an exception, or a web vital to the recording of the page, which is how Everr finds the replay for an error or a trace.
+
+## Step 1. Add the recording instrumentation
+
+Import `recording()` from `@everr/otel-web/recording` and add it to the instrumentations, wrapped in `sampled()`:
+
+```ts
+import { errors, network, pageviews, sampled, WebSDK } from "@everr/otel-web";
+import { recording } from "@everr/otel-web/recording";
+
+new WebSDK({
+  serviceName: "acme-web",
+  ingestKey: "<your-public-key>",
+  instrumentations: [errors(), network(), pageviews(), sampled(recording(), 0.2)],
+});
+```
+
+`sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
+
+## Step 2. Record the flows you care about (optional)
+
+Automatic Clips only cover failures. To replay a flow that did not fail, such as a checkout or a sign-up, send a Clip yourself with `recorder`:
+
+```ts
+import { recorder } from "@everr/otel-web/recording";
+
+async function onCheckoutSubmit() {
+  // Records from here until end(), for at most 60 seconds.
+  const clip = recorder.startClip();
+  try {
+    await submitOrder();
+  } finally {
+    clip.end();
+  }
+}
+
+function onReportProblem() {
+  // Sends the last 15 seconds. Without `last`, sends the whole buffer.
+  recorder.emitClip({ last: 15_000 });
+}
+```
+
+`startClip()` takes `last` to start that many milliseconds before the call, and `next` to close sooner than 60 seconds. Call these from user actions: before the recorder chunk has loaded, or in a session that `sampled()` left out, they do nothing.
+
+## Step 3. Decide what to mask
+
+Recording is private by default:
+
+- All text and every input value are masked. Masked text is replaced with asterisks of the same length, so the layout stays readable.
+- Images, video, audio, and other media are blocked. A blocked element is replaced by an empty box of the same size.
+- Password fields are always masked, whatever the options say. File inputs are never recorded.
+- Attributes that hold text are masked: `title`, `placeholder`, `alt`, `label`, `abbr`, `summary`, `download`, `datetime`, `content`, every `data-*`, and the ARIA text attributes such as `aria-label`. Attributes that hold UI state (`data-state`, `data-side`, `data-orientation`, `aria-expanded`, and similar) keep their values, so menus and tabs replay correctly.
+- URLs in the page lose their query string and fragment.
+
+### Mark elements in your markup
+
+| Class          | Attribute           | Effect                                                    |
+| -------------- | ------------------- | --------------------------------------------------------- |
+| `everr-mask`   | `data-everr-mask`   | Masks the text and input values inside the element        |
+| `everr-block`  | `data-everr-block`  | Replaces the element with an empty box of the same size   |
+| `everr-ignore` | `data-everr-ignore` | Records the element but not what is typed into its inputs |
+
+A `.everr-no-capture` region is blocked too, and the rest of the SDK skips it as well.
+
+### Change the defaults
+
+Pass options to `recording()`. Selectors are CSS selectors.
+
+```ts
+recording({
+  // Show text, except in the elements listed in `mask`.
+  maskAllText: false,
+  mask: [".customer-name", "#billing"],
+  // Always show the text and values inside these elements.
+  unmask: [".product-title"],
+  // Replace these elements with an empty box.
+  block: [".chat-widget"],
+  // Mask these attributes too. An entry ending in `*` is a prefix.
+  maskAttributes: ["data-customer-*"],
+});
+```
+
+| Option           | Default   | Effect                                                                      |
+| ---------------- | --------- | --------------------------------------------------------------------------- |
+| `maskAllText`    | `true`    | `false` shows text, except inside `mask` and `everr-mask` elements          |
+| `maskAllInputs`  | `true`    | `false` shows input values, except inside `mask` and `everr-mask` elements  |
+| `blockAllMedia`  | `true`    | `false` records images, video, and audio                                    |
+| `mask`           | `[]`      | Selectors whose text and input values are masked                            |
+| `unmask`         | `[]`      | Selectors whose text and input values are shown (passwords stay masked)     |
+| `block`          | `[]`      | Selectors replaced with an empty box                                        |
+| `ignore`         | `[]`      | Selectors whose inputs are not recorded                                     |
+| `maskAttributes` | `[]`      | Attributes to mask in addition to the defaults. It never removes a default. |
+| `maskFn`         | asterisks | A function that turns masked text into what the recording keeps             |
+
+### Pause on sensitive screens
+
+`recorder.pause()` stops recording until `recorder.resume()`. While paused, the replay keeps showing the page as it was at the pause.
+
+```ts
+import { recorder } from "@everr/otel-web/recording";
+
+recorder.pause(); // entering the payment step
+recorder.resume(); // leaving it
+```
+
+### Consent and sign-out
+
+Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `setAnonymized(true)` and `clearIdentity()` drop what the recorder held and start a new recording with a new id, so nothing recorded before the call joins anything recorded after it.
+
+Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds:
+
+```ts
+if (!hasConsent()) recorder.pause();
+onConsentGranted(() => recorder.resume());
+onConsentWithdrawn(() => recorder.pause());
+```
+
+## Validate
+
+1. Open your app in a session that `sampled()` keeps. With a rate below 1, set it to `1` while testing.
+2. Throw an error from the page, for example by running `setTimeout(() => { throw new Error("replay test") })` in the browser console.
+3. In the browser's network tab, look for requests to `/v1/logs` sent a few seconds after the error. These carry the recording.
+4. In Everr, open **Errors**, turn on **With session recording**, and open the error. The **Session recording** player shows under the occurrence, with an **error trigger** badge. Press play to watch the minute before the error.
+
+Traces work the same way: on **Traces**, turn on **With session recording** and open a trace started from the browser. The player opens above the trace, and the seek bar marks the time of the trace.
+
+## Use replays with your coding agent
+
+Agents read a recording as text, not video. `everr cloud recording show` prints the page at one moment as an outline of its elements, their state, and the text you did not mask:
+
+```bash
+everr cloud recording show --stream <stream-id> --at 2026-11-14T10:21:41.730Z
+```
+
+`<stream-id>` is the `everr.recording.stream.id` attribute on any browser log or span, and `--at` takes RFC 3339, epoch milliseconds, or a [datemath expression](/docs/reference/datemath-expressions). The `everr-use-telemetry` [skill](/docs/coding-agents/skills) teaches your agent to build the session's timeline in SQL first and read the page only at the moments that matter, such as before and after a click that did nothing.
+
+## Troubleshooting
+
+### No player on an error or trace
+
+- **The session was not sampled.** Only sampled sessions record. Check for `everr.recording.stream.id` on the page's other records: if it's missing, the recorder never started.
+- **Nothing triggered a Clip.** A 4xx response and a slow request do not send one. Send a Clip with `recorder.emitClip()` for those cases.
+- **The page sent its 5 automatic Clips already.** Later failures on the same page are not recorded.
+- **The record came before the recorder.** The first page view and the `ttfb` web vital are sent before the recorder loads, so they have no recording.
+
+### The last seconds are missing
+
+A page that unloads sends nothing more, so the seconds before a reload or a tab close can be missing. The player shows a **missing segment** badge when part of a Clip never arrived.
+
+### Recordings fail against your own collector
+
+The SDK sends recordings gzipped, with a `Content-Encoding` header. A collector or proxy that does not allow that header in CORS rejects the first request. The SDK then falls back to uncompressed requests for the rest of the page, which works but sends more data. Everr Cloud and the self-hosted collector allow the header. If you run your own proxy in front, add `Content-Encoding` to its allowed headers.
+
+### This clip is too large to play here
+
+A page with large inline images or very large DOMs can produce a Clip the player cannot load. Block the heavy elements with `block` or `everr-block`.

@@ -51,6 +51,8 @@ new WebSDK({
 
 Capture is opt-in. The SDK records only what the listed `instrumentations` produce.
 
+To replay what users saw around an error or a failed request, add `recording()`. See [Session replay](/docs/integrations/session-replay).
+
 ## Anonymized by default
 
 `@everr/otel-web` keeps nothing in the browser and sends no visitor or user identifier, unless you turn that on.
