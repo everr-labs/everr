@@ -166,6 +166,22 @@ describe("page responses", () => {
     expect(response.status).toBe(406);
   });
 
+  it("keeps the client IP the server resolved when it rebuilds the request", async () => {
+    const request = Object.assign(get("/pricing", "text/markdown"), { ip: "203.0.113.7" });
+    let rendered: Request | undefined;
+
+    await respond(request, "/pricing", {
+      render: async (r) => {
+        rendered = r;
+        return page(200)(r);
+      },
+      markdownFor,
+    });
+
+    expect(rendered).not.toBe(request);
+    expect(rendered).toHaveProperty("ip", "203.0.113.7");
+  });
+
   it("keeps a server error's status whatever the client accepts", async () => {
     const response = await respond(get("/about", "application/json"), "/about", {
       render: page(500),
