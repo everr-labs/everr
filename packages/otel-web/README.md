@@ -194,7 +194,7 @@ It does refuse to look in places: it reads no content of the DOM at all, so no f
 
 That matches the other browser SDKs: OpenTelemetry sends an XPath, Sentry sends a selector tree, Faro sends a `data-` attribute the developer wrote. None of them reads rendered text either.
 
-`beforeSend` runs on every log record and every span, with the SDK envelope already merged in, so one policy covers all signals. Return `null` to drop the item.
+`beforeSend` runs on every log record and every span, with the SDK envelope already merged in, so one policy covers all signals. Return `null` to drop the item. A record whose route isn't known yet when the hook runs gets `everr.route.pattern` when it's sent. Set it to `null` in the hook to keep it off.
 
 ```ts
 new WebSDK({

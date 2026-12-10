@@ -3,7 +3,9 @@
 //
 // - `page`: the route pattern of the document that the user views. The SDK
 //   calls it for each record with the page URL of that record, then writes the
-//   result as `everr.route.pattern`.
+//   result as `everr.route.pattern`. A record that gets no route then calls it
+//   again when the SDK sends it, with the same URL. Thus a resolver that the
+//   host registers or teaches late still routes the records in the batch.
 // - `request`: the route template of an endpoint that the page contacts. The
 //   network signal calls it for each request, then writes the result as the
 //   semconv attribute `url.template`, and it uses it in the name of the span.
@@ -57,14 +59,11 @@ export function setRouteResolver(next: RouteResolvers | null | undefined): void 
   resolvers = next;
 }
 
-/** True once the host registered a page resolver. */
-export const hasPageResolver = (): boolean => !!resolvers?.page;
-
-/** Gives the page pattern for `url`. The function from the host must never
- * cause a failure of the capture. */
-export function routePattern(url: string): string | null | undefined {
+/** Gives the page pattern for `url`, or undefined when there is none. The
+ * function from the host must never cause a failure of the capture. */
+export function routePattern(url: string): string | undefined {
   try {
-    return resolvers?.page?.(url);
+    return resolvers?.page?.(url) ?? undefined;
   } catch {
     return undefined;
   }

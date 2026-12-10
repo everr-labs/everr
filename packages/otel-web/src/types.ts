@@ -108,6 +108,10 @@ export type WebSDKOptions = {
    * })
    * ```
    *
+   * A record that has no route when the hook runs, because the resolver does
+   * not know its page yet, gets `everr.route.pattern` when the SDK sends it.
+   * Set it to `null` in the hook to keep it off.
+   *
    * The SDK removes no data on its own, and thus this hook is the one place to
    * apply the policy of your application. It also operates on the server entry,
    * and thus an isomorphic `logger` call has the same result in the two module

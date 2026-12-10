@@ -4,4 +4,6 @@
 "@everr/app-cloud": patch
 ---
 
-Records captured before you call `setRouteResolver` now get their route in `everr.route.pattern` when they are sent, as long as the resolver is registered by then. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. Before, it had none. A `beforeSend` hook doesn't see the route on these early records, because it is added after the hook runs.
+A record that has no route in `everr.route.pattern` when it's captured now gets one when it's sent, from the page it belongs to. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. A resolver that learns a page's pattern late (Inertia with `encryptHistory`, for example) now routes that page's page view too. Request spans captured before your resolver exists also get their page's route.
+
+A `beforeSend` hook doesn't see the route on these records, because it's added after the hook runs. Set `everr.route.pattern` to `null` in the hook to keep it off.

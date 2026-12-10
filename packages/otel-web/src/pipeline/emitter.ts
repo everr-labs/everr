@@ -10,7 +10,8 @@
 // because minification keeps the property names but it does not keep the tuple
 // indexes.
 import type { SpanContext } from "@opentelemetry/api";
-import { hasPageResolver, routePattern } from "../state/route.js";
+import { routePattern } from "../state/route.js";
+import { pageUrl } from "./envelope.js";
 import type { Send, Signal } from "./transport.js";
 
 export type AttrValue = string | number | boolean | string[] | number[] | boolean[];
@@ -307,25 +308,30 @@ export function createEmitter(
     return { ...envelope(typeof session === "string" ? session : undefined), ...attributes };
   };
 
-  // The SDK usually starts before the host's router exists, so the records of
-  // the first moments (the initial page view above all) are built before the
-  // page resolver is registered. Such a record keeps its own URL here and gets
-  // its route when it leaves the queue, if a resolver exists by then.
+  // A record can leave the capture with no route: the SDK usually starts
+  // before the host's router exists (the initial page view above all), and a
+  // resolver can learn a pattern after the record of its page. Such a record
+  // keeps the URL of its page here and gets its route when it leaves the
+  // queue. The URL is the page of `everr.page_view.id`, read before the hook:
+  // a network span carries the request URL in `url.full`, and a hook can
+  // rewrite it. A route that the hook removes or sets to null stays off.
   let unrouted: [KeyValue[], string][] = [];
-  const wire = (attributes: Record<string, AttrValue | null | undefined>): KeyValue[] => {
+  const unroutedPage = (attributes: Record<string, AttrValue | null | undefined>) => {
+    const id = attributes["everr.page_view.id"];
+    return attributes[ROUTE] === undefined && typeof id === "string" ? pageUrl(id) : undefined;
+  };
+  const wire = (
+    attributes: Record<string, AttrValue | null | undefined>,
+    url: string | undefined,
+  ): KeyValue[] => {
     const values = toKeyValues(attributes);
-    const url = attributes["url.full"];
-    if (!hasPageResolver() && attributes[ROUTE] == null && typeof url === "string") {
-      unrouted.push([values, url]);
-    }
+    if (url && attributes[ROUTE] === undefined) unrouted.push([values, url]);
     return values;
   };
   const routeUnrouted = (): void => {
-    if (hasPageResolver()) {
-      for (const [values, url] of unrouted) {
-        const route = routePattern(url);
-        if (route) values.push({ key: ROUTE, value: { stringValue: route } });
-      }
+    for (const [values, url] of unrouted) {
+      const route = routePattern(url);
+      if (route) values.push({ key: ROUTE, value: { stringValue: route } });
     }
     unrouted = [];
   };
@@ -481,11 +487,15 @@ export function createEmitter(
     severityNumber: number,
     body: string,
     span: SpanContext | undefined,
+    // A record sent at once has no later send to take a route at.
+    alone?: boolean,
   ): OtlpLogRecord | undefined => {
+    const merged = withEnvelope(attributes);
+    const url = alone ? undefined : unroutedPage(merged);
     const item = applyBeforeSend({
       kind: "log",
       eventName,
-      attributes: withEnvelope(attributes),
+      attributes: merged,
       severityNumber,
       body,
     });
@@ -499,7 +509,7 @@ export function createEmitter(
       severityNumber: item.severityNumber,
       eventName: item.eventName,
       body: toAnyValue(item.body),
-      attributes: wire(item.attributes),
+      attributes: wire(item.attributes, url),
       ...(span ? { traceId: span.traceId, spanId: span.spanId, flags: span.traceFlags } : {}),
     };
   };
@@ -531,7 +541,7 @@ export function createEmitter(
 
   const emitNow: EmitNow = (eventName, attributes, time, body) => {
     // The hook sees the event name as the body; the payload goes on the wire.
-    const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined);
+    const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined, true);
     if (!record) return;
     record.body = toAnyValue(body);
     const payload = build("Logs", "logRecords", [record]);
@@ -561,10 +571,12 @@ export function createEmitter(
     // removes a query parameter has one place to do it, for the log records,
     // for the spans of the network instrumentation, and for the spans of its
     // own instrumentations.
+    const merged = withEnvelope(attributes);
+    const url = unroutedPage(merged);
     const item = applyBeforeSend({
       kind: "span",
       name,
-      attributes: withEnvelope(attributes),
+      attributes: merged,
       status,
       links,
     });
@@ -587,7 +599,7 @@ export function createEmitter(
       kind,
       startTimeUnixNano: unixNano(startTime),
       endTimeUnixNano: unixNano(endTime),
-      attributes: wire(item.attributes),
+      attributes: wire(item.attributes, url),
       // UNSET is absent. JSON also removes a value of undefined.
       status: item.status,
       ...(wireLinks?.length ? { links: wireLinks } : {}),
