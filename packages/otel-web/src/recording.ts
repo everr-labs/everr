@@ -66,10 +66,6 @@ let page: { stream?: Stream } | undefined;
 
 // The pause that the app asked for. A Stream that starts later starts paused.
 let paused = false;
-// The chunk load of a recorder set up while paused. Nothing loads, and no
-// Stream id goes on the records, until resume(): a visitor who has not
-// consented yet is not recorded at all.
-let held: (() => void) | undefined;
 
 /** Acts on the recorder of the current page. A Clip method does nothing when no Stream buffers. */
 export const recorder = {
@@ -86,10 +82,7 @@ export const recorder = {
   startClip(options: StartClipOptions = {}): RecordingClip {
     return page?.stream?.clip(options, "manual") ?? inertClip(options);
   },
-  /**
-   * Stops the capture until `resume()`. A call before the recorder loads holds.
-   * A call before the SDK starts also holds the chunk download until `resume()`.
-   */
+  /** Stops the capture until `resume()`. A call before the recorder loads holds. */
   pause(): void {
     paused = true;
     page?.stream?.pause();
@@ -97,7 +90,6 @@ export const recorder = {
   resume(): void {
     paused = false;
     page?.stream?.resume();
-    held?.();
   },
 };
 
@@ -111,20 +103,15 @@ export function recording(options: RecordingOptions = {}): Instrumentation {
     // at the call writes new ids to the store that the user refused.
     let session: string | undefined = ctx.ids().sessionId;
     let start = () => {};
-    const load = () => {
-      held = undefined;
-      import("./recording/recorder.js")
-        .then(({ startStream }) => {
-          start = () => {
-            state.stream = startStream(ctx, session, options, paused);
-          };
-          if (page === state) start();
-        })
-        // A failed chunk load or start only means no recording. It is never an app error.
-        .catch(() => {});
-    };
-    if (paused) held = load;
-    else load();
+    import("./recording/recorder.js")
+      .then(({ startStream }) => {
+        start = () => {
+          state.stream = startStream(ctx, session, options, paused);
+        };
+        if (page === state) start();
+      })
+      // A failed chunk load or start only means no recording. It is never an app error.
+      .catch(() => {});
     onClearIdentity(() => {
       state.stream?.end(true);
       session = undefined;
@@ -138,7 +125,6 @@ export function recording(options: RecordingOptions = {}): Instrumentation {
     );
     return () => {
       onClearIdentity(undefined);
-      if (held === load) held = undefined;
       stopHide();
       stopRecord();
       state.stream?.end();
