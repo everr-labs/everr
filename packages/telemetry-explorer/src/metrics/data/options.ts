@@ -57,7 +57,6 @@ export function metricMetadataOptions(repo: MetricsRepositoryLike, input: Metric
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.metadata({ ...input, timeRange }),
       ),
-    persister: localCache.persister(MetricMetadataSchema.nullable()),
   });
 }
 
@@ -165,6 +164,5 @@ export function metricExportIntervalOptions(
       inViewerTimeRange(input.timeRange, null, (timeRange) =>
         repo.exportInterval({ ...input, timeRange }),
       ),
-    persister: localCache.persister(z.number().nullable()),
   });
 }

@@ -45,8 +45,6 @@ const dashboardListSchema = z.array(
 
 const telemetryCapabilitiesSchema = z.array(z.string());
 
-const variableOptionsSchema = z.object({ options: z.array(z.string()), truncated: z.boolean() });
-
 // Cap how many panel queries run at once so a dashboard (or a grid of card
 // previews) doesn't fire every panel's query simultaneously. Shared across all
 // panels on the page; the rest queue and start in waves as slots free.
@@ -143,7 +141,6 @@ export const variableOptionsQueryOptions = (query: string, from?: string, to?: s
         data: { query, ...toViewerTimeRange({ from, to }) },
       }),
     enabled: query.trim().length > 0,
-    persister: localCache.persister(variableOptionsSchema),
   });
 
 export const cachedDashboard = (
