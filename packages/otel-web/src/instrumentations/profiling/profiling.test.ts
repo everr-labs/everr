@@ -264,6 +264,24 @@ describe("profiling()", () => {
     ]);
   });
 
+  it("weights each sample by the time until the next one, at most one period", async () => {
+    vi.stubGlobal("Profiler", FakeProfiler);
+    start(profiling());
+    const t = Math.round(origin()) + 1_000;
+    FakeProfiler.all[0].trace = minifiedTrace([
+      { at: t + 100, js: true },
+      { at: t + 100.5, js: true },
+      { at: t + 102, js: true },
+      { at: t + 130, js: true },
+    ]);
+
+    slowInteraction(t, t + 300);
+    await settle();
+
+    const [row] = rows(profiles()[0]);
+    expect(row.values).toEqual([500_000, 1_500_000, 10_000_000, 10_000_000]);
+  });
+
   it("keeps the early samples of a span that stays open across several harvests", async () => {
     vi.stubGlobal("Profiler", FakeProfiler);
     start(profiling({ spans: ["linearlite.load", "linearlite.filter"] }));
