@@ -14,14 +14,18 @@ module.exports = [
     gzip: true,
     // Includes the shared tracer binding and span-kind support.
     // Raised for span status, links, timestamps, and log correlation.
-    limit: "4.2 KB",
+    // Raised for the profiles seam: span times to record listeners and the
+    // profiles request.
+    limit: "4.25 KB",
   },
   {
     name: "core + public tracer",
     path: "dist/index.js",
     import: "{ WebSDK, tracer }",
     gzip: true,
-    limit: "4.25 KB",
+    // Raised for the profiles seam: span times to record listeners and the
+    // profiles request.
+    limit: "4.3 KB",
   },
   {
     // Raised for the parent span support in the tracer.
@@ -40,7 +44,9 @@ module.exports = [
     path: "dist/index.js",
     import: "{ WebSDK, pageviews }",
     gzip: true,
-    limit: "4.35 KB",
+    // Raised for the profiles seam: span times to record listeners and the
+    // profiles request.
+    limit: "4.4 KB",
   },
   {
     // Raised for the naming attributes in the element selector.
@@ -49,7 +55,9 @@ module.exports = [
     path: "dist/index.js",
     import: "{ WebSDK, interactions }",
     gzip: true,
-    limit: "4.75 KB",
+    // Raised for the profiles seam: span times to record listeners and the
+    // profiles request.
+    limit: "4.8 KB",
   },
   {
     // The heaviest instrumentation: the in-house web vitals (LCP/CLS/TTFB/INP)
@@ -61,6 +69,14 @@ module.exports = [
     // Raised for one slow_interaction span per paint with its interaction
     // count.
     limit: "8.2 KB",
+  },
+  {
+    // The JS Self-Profiling lifecycle and the OTLP profile encoder.
+    name: "core + profiling",
+    path: "dist/index.js",
+    import: "{ WebSDK, profiling }",
+    gzip: true,
+    limit: "5.55 KB",
   },
   {
     name: "core + network",
