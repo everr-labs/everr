@@ -1,5 +1,4 @@
 import { setAnonymized } from "@everr/otel-web";
-import { recorder } from "@everr/otel-web/recording";
 import { ConsentBanner } from "@everr/ui/components/consent-banner";
 import { ConsentSettingsDialog } from "@everr/ui/components/consent-settings-dialog";
 import { useState } from "react";
@@ -26,9 +25,9 @@ function storeConsent(decision: ConsentDecision): void {
  * A decision changes the current WebSDK, and the page does not reload. When the
  * user gives consent, the code calls `setAnonymized(false)` of the SDK. Then
  * the current client uses permanent ids, the current session continues, and
- * the session recording resumes. When the user removes the consent, the code
+ * the session recording starts. When the user removes the consent, the code
  * calls `setAnonymized(true)`, which deletes the stored ids and starts a new
- * session, and pauses the recording. Cloud's browser telemetry module only
+ * session, and ends the recording. Cloud's browser telemetry module only
  * selects the initial mode from the cookie.
  */
 export function ConsentGate({ initialConsent, children }: ConsentGateProps) {
@@ -49,8 +48,6 @@ export function ConsentGate({ initialConsent, children }: ConsentGateProps) {
     setAnalyticsDraft(null);
     setConsent(next);
     setAnonymized(next !== "granted");
-    if (next === "granted") recorder.resume();
-    else recorder.pause();
   };
 
   return (
