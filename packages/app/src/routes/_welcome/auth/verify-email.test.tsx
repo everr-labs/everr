@@ -7,9 +7,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { Route as SignInRoute } from "../_guest/auth/sign-in";
 import { Route as VerifyEmailRoute } from "./verify-email";
 
@@ -33,14 +33,11 @@ const consent = `/mcp/consent${mcpLoginQuery}`;
 const member = { email: "member@example.com", emailVerified: false };
 
 beforeEach(() => {
-  window.sessionStorage.clear();
   mocks.signIn.mockReset();
   mocks.social.mockReset();
   mocks.sendVerificationEmail.mockReset().mockResolvedValue({ error: null });
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
-
-afterEach(() => vi.useRealTimers());
 
 function renderAuth(initialEntry: string, user?: typeof member) {
   const queryClient = new QueryClient();
@@ -179,38 +176,6 @@ it("keeps password sign-in available when Google cannot link the local account",
   expect(await screen.findByRole("alert")).toHaveTextContent("couldn't link your Google account");
   expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Forgot password?" })).toBeVisible();
-});
-
-it("keeps a resend cooldown for that email across a reload and allows a different email", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  const { unmount } = renderAuth("/auth/verify-email");
-  const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Email"), member.email);
-  await user.click(screen.getByRole("button", { name: "Send verification email" }));
-
-  expect(await screen.findByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
-  unmount();
-
-  renderAuth("/auth/verify-email");
-  const email = await screen.findByLabelText("Email");
-  await user.type(email, member.email.toUpperCase());
-  expect(screen.getByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
-
-  await user.clear(email);
-  await user.type(email, "different@example.com");
-  expect(screen.getByRole("button", { name: "Send verification email" })).toBeEnabled();
-  await user.click(screen.getByRole("button", { name: "Send verification email" }));
-  await screen.findByRole("button", { name: "Send again in 30 seconds" });
-
-  await user.clear(email);
-  await user.type(email, member.email);
-  expect(screen.getByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
-  expect(mocks.sendVerificationEmail).toHaveBeenCalledTimes(2);
-
-  act(() => {
-    vi.advanceTimersByTime(30_000);
-  });
-  expect(screen.getByRole("button", { name: "Send verification email" })).toBeEnabled();
 });
 
 it.each([

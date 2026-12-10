@@ -114,8 +114,8 @@ beforeAll(async () => {
 
 afterAll(async () => fixture?.close());
 
-async function registerClient(redirectUri: string, name?: string) {
-  const registered = await auth.handler(
+async function registerClient(redirectUri: string, name?: string, application = auth) {
+  const registered = await application.handler(
     new Request(`${AUTH_ISSUER}/oauth2/register`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -144,7 +144,7 @@ function requestToken(application: typeof auth, grant: Record<string, string>) {
 }
 
 it("requires a legacy Cloud session to verify its email before authorizing an MCP client", async () => {
-  const clientId = await registerClient(loopbackCallback);
+  const clientId = await registerClient(loopbackCallback, undefined, cloudAuth);
   const verifier = "a".repeat(64);
   const query = new URLSearchParams({
     client_id: clientId,
@@ -192,6 +192,18 @@ it("requires a legacy Cloud session to verify its email before authorizing an MC
 
   const consentPage = await authorize(auth);
   expect(consentPage.pathname).toBe("/mcp/consent");
+  const deniedHttpConsent = await cloudAuth.handler(
+    new Request(`${AUTH_ISSUER}/oauth2/consent`, {
+      method: "POST",
+      headers: { ...legacySession, origin: AUTH_BASE, "content-type": "application/json" },
+      body: JSON.stringify({ accept: true, oauth_query: consentPage.search.slice(1) }),
+    }),
+  );
+  expect(deniedHttpConsent.status).toBe(403);
+  expect(await deniedHttpConsent.json()).toMatchObject({
+    code: "EMAIL_NOT_VERIFIED",
+    error: "access_denied",
+  });
   await expect(approve(cloudAuth, consentPage)).rejects.toMatchObject({
     statusCode: 403,
     body: { error: "access_denied" },

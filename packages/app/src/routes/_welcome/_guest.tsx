@@ -1,7 +1,16 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
+import { isPasswordRecoveryPage } from "#app/lib/email-verification-access.ts";
+
 export const Route = createFileRoute("/_welcome/_guest")({
-  beforeLoad: async ({ context: { session } }) => {
+  beforeLoad: ({ context: { session, requireEmailVerification }, location }) => {
+    if (
+      requireEmailVerification &&
+      session &&
+      !session.user.emailVerified &&
+      isPasswordRecoveryPage(location.pathname)
+    )
+      return;
     if (session?.user) {
       throw redirect({ to: "/" });
     }

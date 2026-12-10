@@ -34,13 +34,17 @@ A scan every minute recovers organizations whose initial enqueue was
 missed, without resetting pending jobs' attempt counts or retry schedules.
 
 Email signup creates the account and sends a verification link valid for
-15 minutes. The user can request a new email for the same address every
-30 seconds. Opening the link
-verifies the address and starts a session. Google can supply a verified address
+15 minutes. Better Auth applies its built-in rate limits to signup and resend requests.
+Opening the link verifies the address and starts a session. Google can supply a verified address
 at sign-in. Existing users with an unverified address can request a link at
 their next sign-in. If Google newly confirms the email of an already-linked
 account, Better Auth 1.7.12 stores the confirmation on the first attempt.
 Signing in with Google again then opens the session.
+
+An existing Cloud session with an unverified email can verify, request a new
+link, recover the account, or sign out. Opening a private page redirects to
+verification and preserves the destination. Private data requests also require a
+verified session.
 
 The first verified session uses the normal workspace selection rules. A new
 user gets a personal Hobby organization. Invited users continue to their

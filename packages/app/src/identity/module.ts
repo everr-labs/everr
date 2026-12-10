@@ -1,6 +1,4 @@
 import "@tanstack/react-start/server-only";
-import { AsyncLocalStorage } from "node:async_hooks";
-import { createHmac } from "node:crypto";
 import { apiKey } from "@better-auth/api-key";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
@@ -14,10 +12,9 @@ import {
   ownerAc,
 } from "better-auth/plugins/organization/access";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
-import { and, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import {
   buildEmailVerificationPath,
-  emailVerificationCooldownSeconds,
   emailVerificationPath,
 } from "#app/common/email-verification.ts";
 import {
@@ -28,12 +25,7 @@ import {
 import { returnToSchema } from "#app/common/return-to.ts";
 import type { ApplicationIdentity } from "#app/composition/identity.ts";
 import type { Database } from "#app/db/database.ts";
-import {
-  member,
-  session as sessionTable,
-  user as userTable,
-  verification,
-} from "#app/db/schema/index.ts";
+import { member, session as sessionTable, user as userTable } from "#app/db/schema/index.ts";
 import { enforceIdentityPolicy } from "#app/identity/enforce-policy.ts";
 import { membershipMutationPlugin, membershipOrganizationHooks } from "#app/identity/membership.ts";
 import { selectSoleOrganization } from "#app/lib/auto-org.ts";
@@ -54,6 +46,7 @@ import { exceptionAttributes, serverLogger } from "#app/telemetry/logger.ts";
 import { createAccountLifecycle } from "./account";
 import { API_KEY_CONFIGS } from "./api-key-configs";
 import { apiKeyServerOnlyWritesPlugin } from "./api-key-writes";
+import { emailVerificationHttpSessionCheck } from "./email-verification-access";
 import type { EventPublisher } from "#app/composition/events.ts";
 import type { IdentityEvent } from "./events";
 import { identityLifecycleAdapter } from "./identity-adapter";
@@ -176,25 +169,6 @@ function emailVerificationUrl(url: string, trustedOrigins: readonly string[]) {
   return link.toString();
 }
 
-async function claimVerificationEmail(db: Database, secret: string, recipient: string) {
-  const digest = createHmac("sha256", secret).update(recipient.trim().toLowerCase()).digest("hex");
-  const id = `everr:email-verification:${digest}`;
-  // The verification table already expires transient identity state. Reserve
-  // one row per recipient and claim delivery only after the previous window.
-  const now = sql`clock_timestamp()`;
-  const expiresAt = sql`${now} + make_interval(secs => ${emailVerificationCooldownSeconds})`;
-  const [claimed] = await db
-    .insert(verification)
-    .values({ id, identifier: id, value: "", expiresAt })
-    .onConflictDoUpdate({
-      target: verification.id,
-      set: { expiresAt, updatedAt: now },
-      setWhere: lte(verification.expiresAt, now),
-    })
-    .returning({ id: verification.id });
-  return Boolean(claimed);
-}
-
 /** Shared identity behavior, constructed by the selected application's server entry. */
 export function createApplicationAuth(
   { policy, provider, requireEmailVerification = false }: ApplicationIdentity,
@@ -243,9 +217,6 @@ export function createApplicationAuth(
         }
       : socialProviders;
 
-  const commitTasks = requireEmailVerification
-    ? new AsyncLocalStorage<Array<() => Promise<void>>>()
-    : undefined;
   async function findUserVerification(userId: string) {
     const [user] = await db
       .select({ emailVerified: userTable.emailVerified })
@@ -260,7 +231,7 @@ export function createApplicationAuth(
     baseURL,
     secret,
     trustedOrigins,
-    database: identityLifecycleAdapter(db, identityAdapter, events, provider, commitTasks),
+    database: identityLifecycleAdapter(db, identityAdapter, events, provider),
     socialProviders: configuredSocialProviders,
     user: {
       deleteUser: {
@@ -287,35 +258,12 @@ export function createApplicationAuth(
         const path = request && new URL(request.url).pathname;
         const isEmailChange =
           path === "/api/auth/change-email" || path === "/api/auth/verify-email";
-        if (!requireEmailVerification || isEmailChange) {
-          email.sendVerification({ to: user.email, url });
-          return;
-        }
-        const send = async () => {
-          if (await claimVerificationEmail(db, secret, user.email)) {
-            email.sendVerification({
-              to: user.email,
-              url: emailVerificationUrl(url, trustedOrigins),
-            });
-          }
-        };
-        // Password signup invokes the mail callback while holding its identity
-        // transaction. Claim the delivery after commit to free that connection.
-        const tasks = commitTasks?.getStore();
-        if (!tasks) {
-          await send();
-          return;
-        }
-        tasks.push(async () => {
-          try {
-            await send();
-          } catch (error) {
-            // Signup has committed. The user can retry from the verification page.
-            serverLogger.error(
-              "email_verification.deferred_send.failed",
-              exceptionAttributes(error),
-            );
-          }
+        email.sendVerification({
+          to: user.email,
+          url:
+            requireEmailVerification && !isEmailChange
+              ? emailVerificationUrl(url, trustedOrigins)
+              : url,
         });
       },
       sendOnSignUp: true,
@@ -384,8 +332,16 @@ export function createApplicationAuth(
       },
     },
     hooks: createIdentityAuthHooks(
-      async (headers): Promise<{ response: ResolvedSession | null; headers: Headers }> =>
-        auth.api.getSession({ headers, returnHeaders: true }),
+      async (
+        headers,
+        authoritative,
+      ): Promise<{ response: ResolvedSession | null; headers: Headers }> =>
+        auth.api.getSession({
+          headers,
+          query: authoritative ? { disableCookieCache: true } : undefined,
+          returnHeaders: true,
+        }),
+      requireEmailVerification ? emailVerificationHttpSessionCheck : undefined,
     ),
     plugins: [
       invitationVisibilityPlugin(),

@@ -1,4 +1,3 @@
-import type { AsyncLocalStorage } from "node:async_hooks";
 import type { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { inArray } from "drizzle-orm";
 import type { IdentityProvider } from "#app/composition/identity-provider.ts";
@@ -46,7 +45,6 @@ export function identityLifecycleAdapter(
     withIdentityRequest: (run) => run(),
     lockUserLifecycle: async () => {},
   },
-  commitTasks?: AsyncLocalStorage<Array<() => Promise<void>>>,
 ): Factory {
   return (options) => {
     const wrap = (executor: DbExecutor, facts?: IdentityEvent[]): Adapter => {
@@ -55,13 +53,8 @@ export function identityLifecycleAdapter(
         if (facts) return runInTransaction(executor, (tx) => run(wrap(tx, facts)));
         return requests.withIdentityRequest(async () => {
           const committed: IdentityEvent[] = [];
-          const tasks: Array<() => Promise<void>> = [];
-          const result = await runInTransaction(executor, (tx) => {
-            const transact = () => run(wrap(tx, committed));
-            return commitTasks ? commitTasks.run(tasks, transact) : transact();
-          });
+          const result = await runInTransaction(executor, (tx) => run(wrap(tx, committed)));
           for (const fact of committed) await events.publish(fact);
-          for (const task of tasks) await task();
           return result;
         });
       };

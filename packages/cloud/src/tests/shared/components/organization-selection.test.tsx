@@ -105,7 +105,7 @@ it("refreshes memberships when the chooser replaces a menu with cached organizat
   ];
   view.rerender(
     <QueryClientProvider client={queryClient}>
-      <OrganizationSelection emailVerified />
+      <OrganizationSelection />
     </QueryClientProvider>,
   );
 
@@ -125,7 +125,7 @@ it("keeps the setup step mounted when the new membership becomes visible", async
   render(
     <QueryClientProvider client={new QueryClient()}>
       <CachedOrganizationMenu />
-      <OrganizationSelection emailVerified />
+      <OrganizationSelection />
     </QueryClientProvider>,
   );
   await screen.findByRole("heading", { name: "Let's get you settled" });

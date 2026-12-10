@@ -1,5 +1,6 @@
 import { product } from "@composition/product";
 import { db } from "#app/db/client.ts";
+import { AuthError } from "#app/lib/auth-failure.ts";
 import { findOrganizationForMember } from "#app/lib/organization-membership.server.ts";
 import { getSession } from "#app/lib/session.server.ts";
 import {
@@ -7,15 +8,7 @@ import {
   pageShowsAnotherOrganization,
 } from "#app/lib/expected-organization.ts";
 
-/** An auth failure that carries the HTTP status a route should answer with. */
-export class AuthError extends Error {
-  constructor(
-    message: string,
-    readonly status: 401 | 403 | 409,
-  ) {
-    super(message);
-  }
-}
+export { AuthError };
 
 export function authErrorResponse(error: AuthError): Response {
   return Response.json({ error: error.message }, { status: error.status });

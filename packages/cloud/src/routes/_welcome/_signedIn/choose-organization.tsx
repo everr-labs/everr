@@ -8,10 +8,5 @@ export const Route = createFileRoute("/_welcome/_signedIn/choose-organization")(
     returnTo: returnToSchema.default("/"),
   }),
   head: () => ({ meta: [{ title: "Everr - Choose your organization" }] }),
-  component: ChooseOrganizationPage,
+  component: OrganizationSelection,
 });
-
-function ChooseOrganizationPage() {
-  const { session } = Route.useRouteContext();
-  return <OrganizationSelection emailVerified={session.user.emailVerified} />;
-}

@@ -1,5 +1,4 @@
 export const emailVerificationPath = "/auth/verify-email";
-export const emailVerificationCooldownSeconds = 30;
 
 export function buildEmailVerificationPath(
   redirect?: string,

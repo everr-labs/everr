@@ -1,5 +1,7 @@
 import { virtualRouteFiles } from "../virtual-routes.ts";
 
+export { requireVerifiedEmailForPage } from "#app/lib/email-verification-access.ts";
+
 const virtualRoutes = new Set<string>(Object.values(virtualRouteFiles).map((file) => `../${file}`));
 
 /** Product route modules for tests that keep topology but replace page bodies:
@@ -20,6 +22,8 @@ export const sharedRouteModules = {
   welcome: moduleReference("../routes/-_welcome.tsx"),
   guest: moduleReference("../routes/_welcome/_guest.tsx"),
   signup: moduleReference("../routes/_welcome/_guest/auth/sign-up.tsx"),
+  forgotPassword: moduleReference("../routes/_welcome/_guest/auth/forgot-password.tsx"),
+  resetPassword: moduleReference("../routes/_welcome/_guest/auth/reset-password.tsx"),
   verification: moduleReference("../routes/_welcome/auth/verify-email.tsx"),
   invitation: moduleReference("../routes/_welcome/invite.$invitationId.tsx"),
   home: moduleReference(

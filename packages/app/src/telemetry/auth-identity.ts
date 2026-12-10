@@ -7,6 +7,11 @@ export type ResolvedSession = {
   user: User;
 };
 
+type SessionCheck = {
+  matches(path: string): boolean;
+  assert(path: string, session: ResolvedSession | null): void;
+};
+
 function attributeSession(resolved: ResolvedSession | null | undefined): void {
   // A valid signed cache identifies attempted credentials, not authorization.
   // Retain that identity even if a later database check rejects the session.
@@ -24,18 +29,30 @@ function attributeSession(resolved: ResolvedSession | null | undefined): void {
 export function createIdentityAuthHooks(
   resolveSession: (
     headers: Headers,
+    authoritative: boolean,
   ) => Promise<{ response: ResolvedSession | null; headers: Headers }>,
+  httpSessionCheck?: SessionCheck,
 ) {
   return {
     before: createAuthMiddleware(async (ctx) => {
       // The resolver itself calls this endpoint. Its after hook attributes the result.
       if (ctx.path === "/get-session" || !ctx.headers) return;
       if (!ctx.headers.has("cookie") && !ctx.headers.has("authorization")) return;
-      const resolved = await resolveSession(ctx.headers).catch(() => null);
+      // Server calls can supply a Request for OAuth context but opt out of an HTTP response.
+      const sessionCheck =
+        ctx.request &&
+        "asResponse" in ctx &&
+        ctx.asResponse === true &&
+        httpSessionCheck?.matches(ctx.path)
+          ? httpSessionCheck
+          : undefined;
+      const result = resolveSession(ctx.headers, !!sessionCheck);
+      const resolved = sessionCheck ? await result : await result.catch(() => null);
       if (!resolved) return;
       // Keep telemetry separate from authentication: a preloaded session can
       // bypass an endpoint's authoritative database check in Better Auth.
       attributeSession(resolved.response);
+      sessionCheck?.assert(ctx.path, resolved.response);
       Object.assign(ctx.context, { telemetrySessionHeaders: resolved.headers });
     }),
     after: createAuthMiddleware(async (ctx) => {

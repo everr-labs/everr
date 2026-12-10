@@ -9,7 +9,7 @@ import { getOrganizationCreationOptions } from "../data/organizations";
 import { OrganizationCreation } from "./organization-creation";
 import { useOrganizationActivation } from "./use-organization-activation";
 
-export function OrganizationSelection({ emailVerified }: { emailVerified: boolean }) {
+export function OrganizationSelection() {
   const activateOrganization = useOrganizationActivation();
   const { returnTo } = useSearch({
     from: "/_welcome/_signedIn/choose-organization",
@@ -19,7 +19,6 @@ export function OrganizationSelection({ emailVerified }: { emailVerified: boolea
   const organizationCreationOptions = useQuery({
     queryKey: ["organization-creation-options"],
     queryFn: () => getOrganizationCreationOptions(),
-    enabled: emailVerified,
   });
   const orgs = organizations.data;
   const { refetch } = organizations;
@@ -58,7 +57,6 @@ export function OrganizationSelection({ emailVerified }: { emailVerified: boolea
   }
 
   if (
-    emailVerified &&
     organizationCreationOptions.data &&
     (creating || (!isLoading && !organizations.error && !hasOrganizations))
   ) {

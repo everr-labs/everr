@@ -8,7 +8,6 @@ import { useState } from "react";
 import { getOrganizationCreationVerification } from "#app/common/email-verification.ts";
 import { canOpenSignup } from "#app/data/signup.ts";
 import { authClient } from "#app/lib/auth-client.ts";
-import { startEmailVerificationCooldown } from "#app/lib/email-verification-cooldown.ts";
 import {
   AuthPageError,
   AuthPageHeader,
@@ -67,7 +66,6 @@ function SignUp() {
         }
 
         if (requireEmailVerification && result.data?.token === null) {
-          startEmailVerificationCooldown(value.email);
           await navigate({
             to: "/auth/verify-email",
             search: getOrganizationCreationVerification(redirectTo) ?? { redirect: redirectTo },

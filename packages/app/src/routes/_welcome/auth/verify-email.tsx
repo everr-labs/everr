@@ -12,12 +12,6 @@ import {
 import { mcpConsentPath } from "#app/common/mcp-consent.ts";
 import { returnToSchema } from "#app/common/return-to.ts";
 import { authClient } from "#app/lib/auth-client.ts";
-import {
-  getEmailVerificationCooldown,
-  startEmailVerificationCooldown,
-  useEmailVerificationCooldown,
-  verificationEmailButtonLabel,
-} from "#app/lib/email-verification-cooldown.ts";
 import { AuthPageHeader } from "../_guest/-components/auth-page";
 
 const verificationSearch = z.object({
@@ -120,7 +114,13 @@ function VerifyEmail() {
               callbackURL={buildEmailVerificationPath(search.redirect, search)}
             />
 
-            {!session && (
+            {session ? (
+              <p className="text-center text-sm">
+                <Link to="/auth/forgot-password" className="font-medium hover:underline">
+                  Forgot your password?
+                </Link>
+              </p>
+            ) : (
               <p className="text-center text-sm text-muted-foreground">
                 {search.source === "google" && !search.error && (
                   <span className="mb-2 block">
@@ -154,7 +154,6 @@ function VerificationForm({
   callbackURL: string;
 }) {
   const [email, setEmail] = useState(initialEmail);
-  const secondsRemaining = useEmailVerificationCooldown(email);
   const verification = useMutation({
     mutationFn: async (address: string) => {
       const result = await authClient.sendVerificationEmail({
@@ -162,7 +161,6 @@ function VerificationForm({
         callbackURL,
       });
       if (result.error) throw new Error("Could not send a verification link. Try again shortly.");
-      startEmailVerificationCooldown(address);
     },
   });
 
@@ -171,7 +169,7 @@ function VerificationForm({
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (verification.isPending || getEmailVerificationCooldown(email)) return;
+        if (verification.isPending) return;
         verification.mutate(email.trim());
       }}
     >
@@ -192,10 +190,10 @@ function VerificationForm({
       <Button
         type="submit"
         className="w-full"
-        disabled={verification.isPending || secondsRemaining > 0}
+        disabled={verification.isPending}
         loading={verification.isPending}
       >
-        {verificationEmailButtonLabel(secondsRemaining)}
+        Send verification email
       </Button>
 
       {verification.isSuccess && (

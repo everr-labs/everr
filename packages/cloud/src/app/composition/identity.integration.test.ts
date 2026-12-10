@@ -7,7 +7,6 @@ import {
   organization,
   session,
   user,
-  verification,
 } from "@everr/app/db/schema";
 import { createApplicationAuth } from "@everr/app/identity/module";
 import { withTransactionReads } from "@everr/app/identity/testing/transaction-reads";
@@ -49,6 +48,7 @@ import { lockUserLifecycle } from "../../billing/lock.server";
 const origin = "http://localhost:3000";
 const password = "cloud-verification-test-password";
 const verificationEmails: string[] = [];
+const recoveryEmails: string[] = [];
 let fixture: TestDatabase;
 let auth: ReturnType<typeof createAuth>;
 
@@ -58,6 +58,7 @@ beforeAll(async () => {
 afterAll(async () => fixture?.close());
 beforeEach(async () => {
   verificationEmails.length = 0;
+  recoveryEmails.length = 0;
   vi.mocked(lockUserLifecycle).mockReset();
   await fixture.truncate();
   auth = createAuth();
@@ -98,7 +99,9 @@ function createAuth(legacy = false) {
       email: {
         enabled: true,
         sendInvitation() {},
-        sendPasswordReset() {},
+        sendPasswordReset({ url }) {
+          recoveryEmails.push(url);
+        },
         sendVerification({ url }) {
           verificationEmails.push(url);
         },
@@ -111,11 +114,13 @@ function createAuth(legacy = false) {
 function request(
   path: string,
   body?: Record<string, unknown>,
-  cookie?: string,
+  credentials?: string | Headers,
   application = auth,
 ) {
-  const headers = new Headers({ origin });
-  if (cookie) headers.set("cookie", cookie);
+  const headers = new Headers(
+    typeof credentials === "string" ? { cookie: credentials } : credentials,
+  );
+  headers.set("origin", origin);
   if (body) headers.set("content-type", "application/json");
   return application.handler(
     new Request(new URL(path, `${origin}/api/auth/`), {
@@ -159,6 +164,7 @@ async function completeGoogleSignIn(
   emailVerified?: boolean,
   application = auth,
   callbackURL = `${origin}${googleDestination}`,
+  currentSessionCookie?: string,
 ) {
   const destination = new URL(callbackURL, origin);
   const started = await request(
@@ -168,16 +174,18 @@ async function completeGoogleSignIn(
       callbackURL,
       errorCallbackURL: `/auth/sign-in?${new URLSearchParams({ redirect: `${destination.pathname}${destination.search}` })}`,
     },
-    undefined,
+    currentSessionCookie,
     application,
   );
   expect(started.status).toBe(200);
   const authorizationUrl = new URL((await started.json()).url);
   const state = authorizationUrl.searchParams.get("state");
   if (!state) throw new Error("Missing Google OAuth state");
-  const cookie = started.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
+  const cookie = [
+    currentSessionCookie,
+    ...started.headers.getSetCookie().map((value) => value.split(";")[0]),
+  ]
+    .filter(Boolean)
     .join("; ");
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const profile = {
@@ -249,7 +257,7 @@ it("retries sign-in after Google verifies an already-linked legacy account", asy
 
   // Better Auth 1.7.12 stores Google's new verification status but still
   // checks the previously loaded user for this sign-in attempt.
-  const first = await completeGoogleSignIn(email, true);
+  const first = await completeGoogleSignIn(email, true, auth, undefined, sessionCookie(legacy));
   const firstRedirect = redirectLocation(first);
   expect(firstRedirect.pathname).toBe("/auth/sign-in");
   expect(firstRedirect.searchParams.get("error")).toBe("email_not_verified");
@@ -287,9 +295,12 @@ it.each([false, undefined])(
     expect(await fixture.db.select().from(session)).toEqual([]);
     expect(await provisioningJobs()).toEqual([]);
 
-    const resend = await request("send-verification-email", { email });
-    expect(await resend.json()).toEqual({ status: true });
     expect(verificationEmails).toHaveLength(1);
+    const firstCallback = new URL(emailedVerificationUrl()).searchParams.get("callbackURL");
+    expect(new URL(firstCallback!, origin).searchParams.get("redirect")).toBe(googleDestination);
+    const resend = await request("send-verification-email", { email, callbackURL: firstCallback });
+    expect(await resend.json()).toEqual({ status: true });
+    expect(verificationEmails).toHaveLength(2);
     const verified = await request(emailedVerificationUrl());
     expect(redirectLocation(verified).searchParams.get("redirect")).toBe(googleDestination);
     expect(sessionCookie(verified)).toBeDefined();
@@ -438,72 +449,19 @@ it("expires Cloud signup and resend verification links after fifteen minutes", a
   }
 });
 
-it("keeps signup successful and allows resending when the deferred cooldown write fails", async () => {
-  const email = "retry-verification@example.test";
-  await fixture.client.exec(`
-    ALTER TABLE verification ADD CONSTRAINT fail_cooldown_write
-    CHECK (identifier NOT LIKE 'everr:email-verification:%')
-  `);
-  try {
-    const signup = await request("sign-up/email", { name: "Pending", email, password });
-    expect(signup.status).toBe(200);
-    expect(await signup.json()).toMatchObject({
-      token: null,
-      user: { email, emailVerified: false },
-    });
-    expect(sessionCookie(signup)).toBeUndefined();
-    expect(verificationEmails).toHaveLength(0);
-    expect(await provisioningJobs()).toEqual([]);
-  } finally {
-    await fixture.client.exec("ALTER TABLE verification DROP CONSTRAINT fail_cooldown_write");
-  }
-
-  const resent = await request("send-verification-email", { email });
-  expect(resent.status).toBe(200);
-  expect(verificationEmails).toHaveLength(1);
-  expect(sessionCookie(await request(emailedVerificationUrl()))).toBeDefined();
-});
-
-it("shares the signup and resend cooldown across auth instances and allows delivery after expiry", async () => {
-  const email = "cooldown@example.test";
-  const independentEmail = "independent@example.test";
+it("allows resending immediately after signup and enforces Better Auth's HTTP limit", async () => {
+  // Better Auth disables its production limiter in the test environment.
+  (await auth.$context).rateLimit.enabled = true;
+  const email = "resend@example.test";
   const signup = await request("sign-up/email", { name: "Pending", email, password });
   expect(signup.status).toBe(200);
   expect(verificationEmails).toHaveLength(1);
-  await fixture.db.insert(user).values({
-    id: "independent-user",
-    email: independentEmail,
-    name: "Other recipient",
-  });
-  const anotherInstance = createAuth();
-  const resend = (recipient: string, instance = auth) =>
-    request("send-verification-email", { email: recipient }, undefined, instance);
 
-  const duringCooldown = await Promise.all([
-    resend(email),
-    resend(email.toUpperCase(), anotherInstance),
-    resend(independentEmail, anotherInstance),
-    resend("unknown@example.test"),
-  ]);
-  for (const response of duringCooldown) {
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: true });
-  }
-  expect(verificationEmails).toHaveLength(2);
-  expect(await fixture.db.select().from(verification)).toHaveLength(2);
-
-  vi.setSystemTime(Date.now() + 30_000);
-  try {
-    const afterCooldown = await Promise.all([resend(email), resend(email, anotherInstance)]);
-    for (const response of afterCooldown) {
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ status: true });
-    }
-    expect(verificationEmails).toHaveLength(3);
-    expect(await fixture.db.select().from(verification)).toHaveLength(2);
-  } finally {
-    vi.useRealTimers();
-  }
+  const resend = () => request("send-verification-email", { email });
+  for (let i = 0; i < 3; i++) expect((await resend()).status).toBe(200);
+  expect(verificationEmails).toHaveLength(4);
+  expect((await resend()).status).toBe(429);
+  expect(verificationEmails).toHaveLength(4);
 });
 
 it("requires a legacy account to verify at next sign-in and preserves its workspace membership", async () => {
@@ -552,6 +510,92 @@ it("requires a legacy account to verify at next sign-in and preserves its worksp
   ]);
   expect(await fixture.db.select().from(organization)).toHaveLength(1);
   expect(await provisioningJobs()).toEqual([]);
+});
+
+it("limits Cloud sessions to verification and recovery until their email is verified", async () => {
+  const legacy = createAuth(true);
+  const email = "legacy-private-access@example.test";
+  const signup = await request(
+    "sign-up/email",
+    { name: "Member", email, password },
+    undefined,
+    legacy,
+  );
+  const cookie = sessionCookie(signup);
+  const { user: existingUser, token } = await signup.json();
+  const bearer = new Headers({ authorization: `Bearer ${token}` });
+
+  expect((await request("organization/list", undefined, cookie, legacy)).status).toBe(200);
+  for (const [path, body, credentials] of [
+    ["organization/list", undefined, cookie],
+    ["list-sessions", undefined, bearer],
+    ["update-user", { name: "Changed" }, bearer],
+  ] as const) {
+    const denied = await request(path, body, credentials);
+    expect(denied.status, path).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+  }
+  expect(await fixture.db.select().from(user)).toEqual([
+    expect.objectContaining({ id: existingUser.id, name: "Member", emailVerified: false }),
+  ]);
+  expect(await (await request("get-session", undefined, cookie)).json()).toMatchObject({
+    user: { id: existingUser.id, emailVerified: false },
+  });
+
+  const resend = await request("send-verification-email", { email }, cookie);
+  expect(resend.status).toBe(200);
+  const verified = await request(emailedVerificationUrl(), undefined, cookie);
+  expect(redirectLocation(verified).pathname).toBe("/auth/verify-email");
+  const allowed = await request("organization/list", undefined, cookie);
+  expect(allowed.status).toBe(200);
+  expect(await allowed.json()).toEqual([expect.objectContaining({ name: "Member's projects" })]);
+});
+
+it("keeps password resets and sign-out available to unverified Cloud sessions", async () => {
+  const email = "legacy-recovery@example.test";
+  const signup = await request(
+    "sign-up/email",
+    { name: "Member", email, password },
+    undefined,
+    createAuth(true),
+  );
+  const cookie = sessionCookie(signup);
+  expect(cookie).toBeDefined();
+
+  const requested = await request(
+    "request-password-reset",
+    { email, redirectTo: `${origin}/auth/reset-password` },
+    cookie,
+  );
+  expect(requested.status).toBe(200);
+  expect(recoveryEmails).toHaveLength(1);
+  const reset = await request(recoveryEmails[0], undefined, cookie);
+  const form = redirectLocation(reset);
+  expect(form.pathname).toBe("/auth/reset-password");
+  expect(
+    (
+      await request(
+        "reset-password",
+        { token: form.searchParams.get("token"), newPassword: "updated-test-password" },
+        cookie,
+      )
+    ).status,
+  ).toBe(200);
+  expect(await (await request("get-session", undefined, cookie)).json()).toBeNull();
+
+  const signedIn = await request(
+    "sign-in/email",
+    { email, password: "updated-test-password" },
+    undefined,
+    createAuth(true),
+  );
+  const recoveredCookie = sessionCookie(signedIn);
+  expect(recoveredCookie).toBeDefined();
+  expect((await request("sign-out", {}, recoveredCookie)).status).toBe(200);
+  expect(await (await request("get-session", undefined, recoveredCookie)).json()).toBeNull();
+  expect(await fixture.db.select().from(user)).toEqual([
+    expect.objectContaining({ email, emailVerified: false }),
+  ]);
 });
 
 it("checks persisted email verification after taking the organization owner's lifecycle lock", async () => {
@@ -603,14 +647,17 @@ it("keeps device approvals and legacy approved codes waiting for Cloud email ver
   );
   const cookie = sessionCookie(signup);
   expect(cookie).toBeDefined();
-  for (const { user_code } of [pending, approvedBeforeUpgrade]) {
-    const claimed = await request(
-      `device?${new URLSearchParams({ user_code })}`,
+  const lookup = (userCode: string, application = auth) =>
+    request(
+      `device?${new URLSearchParams({ user_code: userCode })}`,
       undefined,
       cookie,
+      application,
     );
-    expect(claimed.status).toBe(200);
-  }
+  const denied = await lookup(pending.user_code);
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+  expect((await lookup(approvedBeforeUpgrade.user_code, legacy)).status).toBe(200);
   const legacyApproval = await request(
     "device/approve",
     { userCode: approvedBeforeUpgrade.user_code },
@@ -635,7 +682,7 @@ it("keeps device approvals and legacy approved codes waiting for Cloud email ver
   expect(await fixture.db.select().from(session)).toHaveLength(1);
   expect(await fixture.db.select().from(deviceCode)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ deviceCode: pending.device_code, status: "pending" }),
+      expect.objectContaining({ deviceCode: pending.device_code, status: "pending", userId: null }),
       expect.objectContaining({
         deviceCode: approvedBeforeUpgrade.device_code,
         status: "approved",
@@ -645,6 +692,7 @@ it("keeps device approvals and legacy approved codes waiting for Cloud email ver
 
   const verified = await request(emailedVerificationUrl(), undefined, cookie);
   expect(redirectLocation(verified).href).toBe(new URL(callbackURL, origin).href);
+  expect((await lookup(pending.user_code)).status).toBe(200);
   const newApproval = await request("device/approve", { userCode: pending.user_code }, cookie);
   expect(newApproval.status).toBe(200);
 
