@@ -175,8 +175,8 @@ function forgetIds(): void {
  * payload during this call, and the host decides when the payload goes. Then
  * the code removes the stored ids and forgets the visitor id. It also drops the
  * session, and the `recording()` instrumentation ends its Stream and starts no
- * other. The old session id would join the new records to the visitor and the user on
- * the earlier records. The next record gets a new session id. The code keeps
+ * other. The old session id would join the new records to the visitor and the
+ * user on the earlier records. The next record gets a new session id. The code keeps
  * the identified user in memory, but it does not send it.
  */
 export function setAnonymized(next: boolean): void {

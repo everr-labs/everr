@@ -1,8 +1,8 @@
-// The recording entry. This stub imports the recorder chunk with rrweb when
-// the instrumentation starts outside anonymized mode, so a Session that
-// `sampled()` refuses, and an anonymized one, never downloads it. The chunk keeps the page in memory, aiming for the last 5
-// minutes and 10 MB, and nothing leaves the page until a Clip. Refer to
-// docs/specs/2026-10-22-otel-web-recording.md.
+// The recording entry. This stub imports the recorder chunk with rrweb only
+// outside anonymized mode, so an anonymized Session, or one that `sampled()`
+// refuses, never downloads it. The chunk keeps the page in memory, aiming for
+// the last 5 minutes and 10 MB, and nothing leaves the page until a Clip. Refer
+// to docs/specs/2026-10-22-otel-web-recording.md.
 
 import type { Instrumentation } from "@everr/otel-web";
 import type { Stream } from "./recording/recorder.js";
