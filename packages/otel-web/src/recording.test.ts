@@ -935,6 +935,27 @@ describe("pause and resume", () => {
     expect(JSON.stringify(events)).not.toContain("sensitive screen");
   });
 
+  it("loads nothing and tags no record when pause() comes before the SDK starts", async () => {
+    const startStream = vi.fn();
+    vi.doMock("./recording/recorder.js", () => ({ startStream }));
+    const t = await start({}, { paused: true });
+    t.sdk.logger.info("before consent");
+    t.rec.recorder.emitClip();
+    expect(startStream).not.toHaveBeenCalled();
+    const [log] = await t.logs();
+    expect(log.attrs["everr.recording.stream.id"]).toBeUndefined();
+  });
+
+  it("loads and records from resume() when pause() came before the SDK started", async () => {
+    const t = await start({ maskAllText: false }, { paused: true });
+    t.rec.recorder.resume();
+    await vi.dynamicImportSettled();
+    box().textContent = "after consent";
+    await mutations();
+    t.rec.recorder.emitClip();
+    expect(JSON.stringify(t.segments().flatMap((s) => s.events))).toContain("after consent");
+  });
+
   it("records from the load when resume() follows pause() before the recorder loads", async () => {
     const t = await start({ maskAllText: false }, { settle: false });
     t.rec.recorder.pause();

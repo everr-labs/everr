@@ -139,10 +139,10 @@ recorder.resume(); // leaving it
 
 Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `clearIdentity()` drops what the recorder held and starts a new recording with a new id, so nothing recorded before the call joins anything recorded after it. `setAnonymized(true)` does the same, but only when it switches the mode from `false` to `true`. The SDK starts anonymized, so calling it while already anonymized does nothing.
 
-Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds. A pause keeps what was already recorded, so call `clearIdentity()` on withdrawal to drop it:
+Anonymized mode does not turn recording off. To record only after consent, pause before the SDK starts: the recorder then loads nothing until `resume()`. A pause keeps what was already recorded, so call `clearIdentity()` on withdrawal to drop it:
 
 ```ts
-if (!hasConsent()) recorder.pause();
+if (!hasConsent()) recorder.pause(); // before new WebSDK()
 onConsentGranted(() => recorder.resume());
 onConsentWithdrawn(() => {
   recorder.pause();

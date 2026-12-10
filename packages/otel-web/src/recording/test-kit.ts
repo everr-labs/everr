@@ -29,11 +29,14 @@ export async function start(
   options: RecordingOptions = {},
   {
     extra = () => [],
+    paused = false,
     rate,
     sdkOptions = {},
     settle = true,
   }: {
     extra?: (sdk: typeof Sdk) => Instrumentation[];
+    /** Calls `recorder.pause()` before the SDK starts. */
+    paused?: boolean;
     /** Wraps the recording in `sampled()` with this rate. */
     rate?: number;
     sdkOptions?: Partial<WebSDKOptions>;
@@ -44,6 +47,7 @@ export async function start(
   const sdk = await import("../index.js");
   const rec = await import("../recording.js");
   const sent: { signal: string; body: string }[] = [];
+  if (paused) rec.recorder.pause();
   const client = new sdk.WebSDK({
     serviceName: "recording-test",
     send: (signal, body) => void sent.push({ signal, body }),
