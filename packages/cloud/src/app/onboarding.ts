@@ -26,13 +26,10 @@ export function createVerifiedSessionOnboardingPlugin(
           handler: createAuthMiddleware(async (ctx) => {
             // Better Auth reissues the same session cookie during verification
             // if the browser was already signed in as this user.
-            const previous = ctx.context.session;
             const verified = ctx.context.newSession;
             if (
-              !previous ||
               !verified?.user.emailVerified ||
-              previous.user.id !== verified.user.id ||
-              previous.session.id !== verified.session.id
+              ctx.context.session?.session.id !== verified.session.id
             )
               return;
             const { id, userId, activeOrganizationId } = verified.session;

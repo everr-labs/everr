@@ -1,7 +1,5 @@
 import { auth } from "@everr/app/identity/server";
-import { APIError } from "better-auth/api";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { BillingError } from "../billing/types";
 import { completeProOrganizationCheckout } from "./organization-checkout";
 import { createOrganization } from "./organizations";
 
@@ -156,24 +154,6 @@ describe("createOrganization", () => {
       createOrganization({ data: { plan: "pro", organizationName: "Acme" } }),
     ).rejects.toThrow("Please try again");
     expect(auth.api.createOrganization).not.toHaveBeenCalled();
-  });
-
-  it("routes an unverified Hobby owner to email verification", async () => {
-    mocks.createAuthOrganization.mockRejectedValueOnce(
-      new APIError("FORBIDDEN", { code: "EMAIL_NOT_VERIFIED" }),
-    );
-    await expect(
-      createOrganization({ data: { plan: "hobby", organizationName: "Acme" } }),
-    ).resolves.toEqual({ kind: "verification_required" });
-  });
-
-  it("routes an unverified Pro owner to email verification", async () => {
-    mocks.startCheckout.mockRejectedValueOnce(
-      new BillingError("email_not_verified", "Verify your email."),
-    );
-    await expect(
-      createOrganization({ data: { plan: "pro", organizationName: "Acme" } }),
-    ).resolves.toEqual({ kind: "verification_required" });
   });
 });
 

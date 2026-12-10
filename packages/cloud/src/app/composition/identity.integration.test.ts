@@ -535,6 +535,16 @@ it("limits Cloud sessions to verification and recovery until their email is veri
     expect(denied.status, path).toBe(403);
     expect(await denied.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
   }
+  await expect(
+    auth.api.updateUser({
+      request: new Request(`${origin}/api/auth/update-user`, {
+        method: "POST",
+        headers: { cookie: cookie! },
+      }),
+      asResponse: false,
+      body: { name: "Changed" },
+    }),
+  ).rejects.toMatchObject({ statusCode: 403, body: { code: "EMAIL_NOT_VERIFIED" } });
   expect(await fixture.db.select().from(user)).toEqual([
     expect.objectContaining({ id: existingUser.id, name: "Member", emailVerified: false }),
   ]);
@@ -947,7 +957,7 @@ it.each([false, true])(
     );
     const complete = () =>
       billing.completeNewOrganizationCheckout(checkout.id, owner.id, createOrganization);
-    await expect(complete()).resolves.toEqual({ status: "verification_required" });
+    await expect(complete()).rejects.toMatchObject({ code: "email_not_verified" });
 
     const cookie = reuseSession ? sessionCookie(signup) : undefined;
     const verified = await request(emailedVerificationUrl(), undefined, cookie);

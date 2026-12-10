@@ -27,7 +27,7 @@ const VERIFICATION_EXEMPT_PATHS = new Set([
   "/device/token",
 ]);
 
-export const emailVerificationHttpSessionCheck = {
+export const emailVerificationSessionCheck = {
   matches: (path: string) => !VERIFICATION_EXEMPT_PATHS.has(path),
   assert(path: string, session: { user: { emailVerified: boolean } } | null) {
     if (!session || session.user.emailVerified) return;

@@ -31,22 +31,17 @@ export function createIdentityAuthHooks(
     headers: Headers,
     authoritative: boolean,
   ) => Promise<{ response: ResolvedSession | null; headers: Headers }>,
-  httpSessionCheck?: SessionCheck,
+  verificationCheck?: SessionCheck,
 ) {
   return {
     before: createAuthMiddleware(async (ctx) => {
       // The resolver itself calls this endpoint. Its after hook attributes the result.
-      if (ctx.path === "/get-session" || !ctx.headers) return;
-      if (!ctx.headers.has("cookie") && !ctx.headers.has("authorization")) return;
-      // Server calls can supply a Request for OAuth context but opt out of an HTTP response.
-      const sessionCheck =
-        ctx.request &&
-        "asResponse" in ctx &&
-        ctx.asResponse === true &&
-        httpSessionCheck?.matches(ctx.path)
-          ? httpSessionCheck
-          : undefined;
-      const result = resolveSession(ctx.headers, !!sessionCheck);
+      if (ctx.path === "/get-session") return;
+      const headers = ctx.headers ?? ctx.request?.headers;
+      if (!headers || (!headers.has("cookie") && !headers.has("authorization"))) return;
+      // Better Auth also accepts session credentials through its server API.
+      const sessionCheck = verificationCheck?.matches(ctx.path) ? verificationCheck : undefined;
+      const result = resolveSession(headers, !!sessionCheck);
       const resolved = sessionCheck ? await result : await result.catch(() => null);
       if (!resolved) return;
       // Keep telemetry separate from authentication: a preloaded session can

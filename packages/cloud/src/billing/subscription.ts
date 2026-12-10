@@ -95,7 +95,7 @@ export function createBillingSubscriptions(
       );
     const subscription = await verifyPayment(polar, checkout, intent.orgId, intent.polarCustomerId);
     if (!subscription) return { status: "processing" as const };
-    if (!intent.completedAt) await store.verifiedPerson(intent.ownerId);
+    if (!intent.completedAt) await store.assertVerifiedCheckoutOwner(intent.ownerId);
     const org = await ensureOrganization(intent, createOrganization);
     await store.linkCustomer(org.id, intent.polarCustomerId);
     const customer = await identity.customerForOrganization(org.id);
@@ -134,15 +134,9 @@ export function createBillingSubscriptions(
         throw new BillingError("unsupported_checkout", "This checkout is not supported.");
       if (parsed.data.everrOwnerId !== actorId)
         throw new BillingError("forbidden", "This checkout is not available.");
-      try {
-        return await lock(creationLock(actorId, parsed.data.everrOrganizationName), () =>
-          finalize(parsed.data, checkout, createOrganization),
-        );
-      } catch (error) {
-        if (error instanceof BillingError && error.code === "email_not_verified")
-          return { status: "verification_required" as const };
-        throw error;
-      }
+      return lock(creationLock(actorId, parsed.data.everrOrganizationName), () =>
+        finalize(parsed.data, checkout, createOrganization),
+      );
     },
     async completeUpgrade(this: void, orgId: string, actorId: string, checkoutId: string) {
       return lock(`billing:${orgId}`, async () => {

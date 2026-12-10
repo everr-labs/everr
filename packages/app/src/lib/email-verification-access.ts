@@ -3,27 +3,29 @@ import { emailVerificationPath } from "#app/common/email-verification.ts";
 import { mcpConsentPath } from "#app/common/mcp-consent.ts";
 import { returnToSchema } from "#app/common/return-to.ts";
 
-function pagePath(pathname: string) {
-  return pathname.replace(/\/+$/, "").toLowerCase();
-}
+const verificationPages = new Set([
+  emailVerificationPath,
+  "/auth/forgot-password",
+  "/auth/reset-password",
+]);
 
-export function isPasswordRecoveryPage(pathname: string) {
-  const path = pagePath(pathname);
-  return path === "/auth/forgot-password" || path === "/auth/reset-password";
+type VerificationContext = {
+  requireEmailVerification: boolean;
+  session: { user: { emailVerified: boolean } } | null;
+};
+
+export function needsEmailVerification({ requireEmailVerification, session }: VerificationContext) {
+  return requireEmailVerification && !!session && !session.user.emailVerified;
 }
 
 export function requireVerifiedEmailForPage(
-  context: {
-    requireEmailVerification: boolean;
-    session: { user: { emailVerified: boolean } } | null;
-  },
+  context: VerificationContext,
   location: { pathname: string; href: string; search: Record<string, unknown> },
   rawSearch?: string,
 ) {
-  if (!context.requireEmailVerification || !context.session || context.session.user.emailVerified)
-    return;
-  const path = pagePath(location.pathname);
-  if (path === emailVerificationPath || isPasswordRecoveryPage(path)) return;
+  if (!needsEmailVerification(context)) return;
+  const path = location.pathname.replace(/\/+$/, "").toLowerCase();
+  if (verificationPages.has(path)) return;
 
   // Entry routes wrap the real onward destination in returnTo. An explicit
   // creation request must also skip automatic Hobby provisioning after verification.

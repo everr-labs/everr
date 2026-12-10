@@ -9,7 +9,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import * as z from "zod";
 import { billing } from "../billing/server";
-import { BillingError } from "../billing/types";
 import { readOrgEntitlement, userOwnsHobbyOrganization } from "../billing-data.server";
 import { organizationCommands } from "../organizations/commands.server";
 
@@ -41,13 +40,7 @@ export const startOrgCheckout = createOrganizationAdminAllowingSuspendedServerFn
 })
   .validator(z.object({ slug: z.literal("pro") }))
   .handler(async ({ context: { session, orgId } }) => {
-    try {
-      return await billing.startUpgradeCheckout(orgId, session.user.id);
-    } catch (error) {
-      if (error instanceof BillingError && error.code === "email_not_verified")
-        return { url: "/auth/verify-email?redirect=/settings/organization/billing" };
-      throw error;
-    }
+    return billing.startUpgradeCheckout(orgId, session.user.id);
   });
 
 export const getOrgPortalUrl = createOrganizationAdminAllowingSuspendedServerFn({

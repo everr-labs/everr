@@ -25,7 +25,6 @@ export function createBillingCheckouts(
       name = name.trim();
       returnTo = returnToSchema.parse(returnTo);
       return lock(creationLock(ownerId, name), async () => {
-        await store.verifiedPerson(ownerId);
         let [intent] = await db
           .select()
           .from(proOrganizationCheckout)
@@ -46,7 +45,12 @@ export function createBillingCheckouts(
               organizationSlug: generateOrgSlug(),
             })
             .returning();
-        const customer = await identity.team(intent.orgId, name, ownerId, intent.polarCustomerId);
+        const customer = await identity.team(
+          intent.orgId,
+          name,
+          await store.person(ownerId),
+          intent.polarCustomerId,
+        );
         await db
           .update(proOrganizationCheckout)
           .set({ polarCustomerId: customer.id })
@@ -71,23 +75,21 @@ export function createBillingCheckouts(
             (s) => s.status === status && (status !== "open" || s.expiresAt.getTime() > Date.now()),
           ),
         )[0];
-        await store.verifiedPerson(ownerId);
-        if (!checkout) {
+        if (!checkout)
           checkout = await polar.createCheckout({
             customerId: customer.id,
             orgId: intent.orgId,
             metadata,
             successUrl: successUrl(true, returnTo),
           });
-        } else if (
+        else if (
           checkout.status === "open" &&
           checkout.successUrl !== successUrl(true, returnTo, encodeURIComponent(checkout.id))
-        ) {
+        )
           checkout = await polar.updateCheckoutSuccessUrl(
             checkout.id,
             successUrl(true, returnTo, encodeURIComponent(checkout.id)),
           );
-        }
         await db
           .update(proOrganizationCheckout)
           .set({ checkoutId: checkout.id })
@@ -104,7 +106,6 @@ export function createBillingCheckouts(
     async startUpgrade(this: void, orgId: string, actorId: string) {
       return lock(`billing:${orgId}`, async () => {
         await store.authorize(orgId, actorId);
-        await store.verifiedPerson(actorId);
         const [subscription] = await db
           .select({ status: orgSubscription.status })
           .from(orgSubscription)
@@ -125,19 +126,16 @@ export function createBillingCheckouts(
             break;
           }
         }
-        let checkout =
+        const checkout =
           paid ??
           sessions.find((s) => s.status === "confirmed") ??
-          sessions.find((s) => s.status === "open" && s.expiresAt.getTime() > Date.now());
-        if (!checkout) {
-          await store.verifiedPerson(actorId);
-          checkout = await polar.createCheckout({
+          sessions.find((s) => s.status === "open" && s.expiresAt.getTime() > Date.now()) ??
+          (await polar.createCheckout({
             customerId: customer.id,
             orgId,
             metadata: { orgId, userId: actorId },
             successUrl: successUrl(false),
-          });
-        }
+          }));
         return {
           url:
             checkout.status === "open"

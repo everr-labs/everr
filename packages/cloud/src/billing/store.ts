@@ -10,25 +10,23 @@ export function createBillingStore({ db, events }: BillingDependencies) {
   const store = {
     async person(id: string) {
       const [person] = await db
-        .select({
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          emailVerified: user.emailVerified,
-        })
+        .select({ id: user.id, name: user.name, email: user.email })
         .from(user)
         .where(eq(user.id, id));
       if (!person) throw new BillingError("identity_conflict", "Billing user no longer exists.");
       return person;
     },
-    async verifiedPerson(id: string) {
-      const { emailVerified, ...person } = await store.person(id);
-      if (!emailVerified)
+    async assertVerifiedCheckoutOwner(id: string) {
+      const [owner] = await db
+        .select({ emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.id, id));
+      if (!owner) throw new BillingError("identity_conflict", "Billing user no longer exists.");
+      if (!owner.emailVerified)
         throw new BillingError(
           "email_not_verified",
           "Verify your email to continue with Pro checkout.",
         );
-      return person;
     },
     async organization(id: string) {
       const [org] = await db

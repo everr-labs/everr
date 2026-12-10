@@ -46,7 +46,7 @@ import { exceptionAttributes, serverLogger } from "#app/telemetry/logger.ts";
 import { createAccountLifecycle } from "./account";
 import { API_KEY_CONFIGS } from "./api-key-configs";
 import { apiKeyServerOnlyWritesPlugin } from "./api-key-writes";
-import { emailVerificationHttpSessionCheck } from "./email-verification-access";
+import { emailVerificationSessionCheck } from "./email-verification-access";
 import type { EventPublisher } from "#app/composition/events.ts";
 import type { IdentityEvent } from "./events";
 import { identityLifecycleAdapter } from "./identity-adapter";
@@ -341,12 +341,11 @@ export function createApplicationAuth(
           query: authoritative ? { disableCookieCache: true } : undefined,
           returnHeaders: true,
         }),
-      requireEmailVerification ? emailVerificationHttpSessionCheck : undefined,
+      requireEmailVerification ? emailVerificationSessionCheck : undefined,
     ),
     plugins: [
       invitationVisibilityPlugin(),
       cliDeviceOrganizationPlugin({
-        isEmailVerified: isDeviceUserEmailVerified,
         onError: (stage, error) => {
           serverLogger.error(`cli_device_organization.${stage}.failed`, exceptionAttributes(error));
         },
@@ -462,12 +461,7 @@ export function createApplicationAuth(
           // email, even when this client already has consent.
           page: "/mcp/consent",
           shouldRedirect: async ({ user }) => requireEmailVerification && !user.emailVerified,
-          consentReferenceId: async ({ user, session, scopes }) => {
-            if (requireEmailVerification && !user.emailVerified)
-              throw new APIError("FORBIDDEN", {
-                error: "access_denied",
-                error_description: "Verify your email address before authorizing this client.",
-              });
+          consentReferenceId: async ({ session, scopes }) => {
             const orgId = selectedOrgId(session.activeOrganizationId);
             if (scopes.includes("observability:read") && !orgId) {
               throw new APIError("BAD_REQUEST", {

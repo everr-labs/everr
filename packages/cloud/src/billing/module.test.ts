@@ -29,7 +29,7 @@ const schema = { ...coreSchema, ...cloudSchema };
 const client = new PGlite();
 const database = drizzle(client, { schema });
 await client.exec(`
-CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, email_verified boolean NOT NULL DEFAULT true, updated_at timestamp NOT NULL DEFAULT now());
+CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, email_verified boolean NOT NULL DEFAULT false, updated_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL UNIQUE, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE member (id text PRIMARY KEY, organization_id text NOT NULL REFERENCES organization(id), user_id text NOT NULL REFERENCES "user"(id), role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE org_subscription (org_id text PRIMARY KEY REFERENCES organization(id), polar_subscription_id text NOT NULL, polar_product_id text NOT NULL, status text NOT NULL, current_period_end timestamp, cancel_at_period_end boolean NOT NULL DEFAULT false, polar_modified_at timestamp NOT NULL, updated_at timestamp NOT NULL DEFAULT now());
@@ -192,7 +192,7 @@ beforeEach(async () => {
   subscriptions.clear();
   locks.clear();
   await client.exec(
-    `TRUNCATE organization_billing,org_subscription,pro_organization_checkout,member,organization,"user"; INSERT INTO "user" (id,name,email) VALUES ('owner','Owner','owner@example.com'),('other','Other','other@example.com'),('admin','Admin','admin@example.com'),('regular','Regular','regular@example.com'); INSERT INTO organization(id,name,slug) VALUES ('org','Acme','acme'); INSERT INTO organization_billing(org_id) VALUES ('org'); INSERT INTO member(id,organization_id,user_id,role) VALUES ('m1','org','owner','owner'),('m2','org','other','owner'),('m3','org','admin','admin'),('m4','org','regular','member'); UPDATE member SET created_at = created_at - interval '1 day' WHERE user_id = 'owner';`,
+    `TRUNCATE organization_billing,org_subscription,pro_organization_checkout,member,organization,"user"; INSERT INTO "user" (id,name,email,email_verified) VALUES ('owner','Owner','owner@example.com',true),('other','Other','other@example.com',true),('admin','Admin','admin@example.com',true),('regular','Regular','regular@example.com',true); INSERT INTO organization(id,name,slug) VALUES ('org','Acme','acme'); INSERT INTO organization_billing(org_id) VALUES ('org'); INSERT INTO member(id,organization_id,user_id,role) VALUES ('m1','org','owner','owner'),('m2','org','other','owner'),('m3','org','admin','admin'),('m4','org','regular','member'); UPDATE member SET created_at = created_at - interval '1 day' WHERE user_id = 'owner';`,
   );
 });
 async function upgrade() {
@@ -227,59 +227,6 @@ async function paidNew() {
   };
 }
 
-it("creates no checkout intent or Polar resources for an unverified owner", async () => {
-  await database
-    .update(schema.user)
-    .set({ emailVerified: false })
-    .where(eq(schema.user.id, "owner"));
-
-  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
-    code: "email_not_verified",
-  });
-
-  expect(await database.select().from(schema.proOrganizationCheckout)).toEqual([]);
-  for (const operation of Object.values(gateway)) expect(operation).not.toHaveBeenCalled();
-});
-
-it("rechecks verification before creating a Polar team after a customer lookup", async () => {
-  gateway.findCustomer.mockImplementationOnce(async () => {
-    await database
-      .update(schema.user)
-      .set({ emailVerified: false })
-      .where(eq(schema.user.id, "owner"));
-    return null;
-  });
-
-  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
-    code: "email_not_verified",
-  });
-  expect(gateway.createTeam).not.toHaveBeenCalled();
-  expect(gateway.createCheckout).not.toHaveBeenCalled();
-  expect(await database.select().from(schema.proOrganizationCheckout)).toMatchObject([
-    { ownerId: "owner", polarCustomerId: null, checkoutId: null },
-  ]);
-});
-
-it("gates an upgrade on the actor while preserving the choice of billing owner", async () => {
-  await database
-    .update(schema.user)
-    .set({ emailVerified: false })
-    .where(eq(schema.user.id, "owner"));
-
-  await expect(billing.startUpgradeCheckout("org", "owner")).rejects.toMatchObject({
-    code: "email_not_verified",
-  });
-  for (const operation of Object.values(gateway)) expect(operation).not.toHaveBeenCalled();
-
-  await expect(upgrade()).resolves.toMatchObject({ url: expect.stringContaining("/checkout/") });
-  expect(gateway.createTeam).toHaveBeenCalledExactlyOnceWith({
-    orgId: "org",
-    name: "Acme",
-    owner: expect.objectContaining({ id: "owner" }),
-  });
-  expect(gateway.createCheckout).toHaveBeenCalledOnce();
-});
-
 it("keeps a legacy paid checkout recoverable until its owner verifies", async () => {
   const { c, event } = await paidNew();
   await database
@@ -287,13 +234,10 @@ it("keeps a legacy paid checkout recoverable until its owner verifies", async ()
     .set({ emailVerified: false })
     .where(eq(schema.user.id, "owner"));
 
-  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
-    code: "email_not_verified",
-  });
   await expect(
     billing.completeNewOrganizationCheckout(c.id, "owner", createOrganization),
-  ).resolves.toEqual({
-    status: "verification_required",
+  ).rejects.toMatchObject({
+    code: "email_not_verified",
   });
   await expect(billing.syncSubscription(event, createOrganization)).rejects.toMatchObject({
     code: "email_not_verified",

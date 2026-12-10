@@ -78,7 +78,6 @@ export function cliDeviceAuthorization(isEmailVerified?: CheckEmailVerification)
 // /device/token reads it back — before better-auth consumes the row — into
 // the capture scope for the session.create hook.
 export function cliDeviceOrganizationPlugin(options?: {
-  isEmailVerified?: CheckEmailVerification;
   onError?: (stage: "mark" | "capture", error: unknown) => void;
 }) {
   return {
@@ -94,17 +93,6 @@ export function cliDeviceOrganizationPlugin(options?: {
             }
 
             const browserSession = await getSessionFromCtx(context);
-            if (
-              browserSession &&
-              options?.isEmailVerified &&
-              !(await options.isEmailVerified(browserSession.user.id))
-            ) {
-              throw new APIError("FORBIDDEN", {
-                code: "EMAIL_NOT_VERIFIED",
-                error: "access_denied",
-                error_description: "Verify your email address before authorizing this device.",
-              });
-            }
             const activeOrganizationId = getActiveOrganizationIdFromAuthSession(browserSession);
             if (!activeOrganizationId) {
               return;
