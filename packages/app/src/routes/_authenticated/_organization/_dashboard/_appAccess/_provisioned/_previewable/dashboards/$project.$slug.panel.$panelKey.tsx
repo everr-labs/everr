@@ -1,7 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { MaximizedPanel, PanelNotFound } from "#app/components/dashboards/maximized-panel.tsx";
+import { useDashboard } from "#app/components/dashboards/use-dashboard.tsx";
 import { dashboardOptions } from "#app/data/dashboards/options.ts";
+import { useCurrentLoaderData } from "#app/lib/use-current-loader-data.ts";
 import { ensureCurrentQueryData } from "#app/lib/use-suspense-query-or-not-found.ts";
 import { loadPanel, panelBreadcrumb } from "./-panel-route.ts";
 
@@ -42,6 +44,9 @@ async function dashboardWithPanel(
 
 function PanelPage() {
   const { project, slug, panelKey } = Route.useParams();
+  // The loader can name the panel from the stored document.
+  const { panels } = useDashboard().spec;
+  useCurrentLoaderData(loadPanel(panels, panelKey));
   return <MaximizedPanel address={{ kind: "own", project, slug }} panelKey={panelKey} />;
 }
 
