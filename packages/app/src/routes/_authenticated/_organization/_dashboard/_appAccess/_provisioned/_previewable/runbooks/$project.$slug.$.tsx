@@ -15,14 +15,18 @@ export const Route = createFileRoute(
   loaderDeps: ({ search: { preview } }) => ({ preview }),
   component: RunbookSplatPage,
   notFoundComponent: RunbookNotFound,
-  loader: ({ context: { queryClient }, params: { project, slug, _splat }, deps: { preview } }) =>
-    loadRunbook({
-      queryClient,
-      project,
-      slug,
-      preview,
-      pagePath: _splat ?? "",
-    }),
+  loader: {
+    // Waits for the loader on a revisit, as useSuspenseQueryOrNotFound needs.
+    staleReloadMode: "blocking",
+    handler: ({ context: { queryClient }, params: { project, slug, _splat }, deps: { preview } }) =>
+      loadRunbook({
+        queryClient,
+        project,
+        slug,
+        preview,
+        pagePath: _splat ?? "",
+      }),
+  },
   head: runbookHead,
 });
 

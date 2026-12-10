@@ -8,7 +8,10 @@ import { cachedDashboardName, dashboardOptions } from "#app/data/dashboards/opti
 import type { getDashboard } from "#app/data/dashboards/server.ts";
 import { dashboardTimeDefaults } from "#app/data/dashboards/time-defaults.ts";
 import { useCurrentLoaderData } from "#app/lib/use-current-loader-data.ts";
-import { useSuspenseQueryOrNotFound } from "#app/lib/use-suspense-query-or-not-found.ts";
+import {
+  ensureCurrentQueryData,
+  useSuspenseQueryOrNotFound,
+} from "#app/lib/use-suspense-query-or-not-found.ts";
 
 export const Route = createFileRoute(
   "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug",
@@ -39,30 +42,37 @@ export const Route = createFileRoute(
   // Preview is app-wide search state; declaring it as a loader dep keeps the
   // prefetch keyed to the same (project, slug, preview) the component reads, so
   // switching previews refetches instead of serving the wrong overlay.
-  loader: async ({
-    context: { queryClient, session },
-    params: { project, slug },
-    deps: { preview },
-    preload,
-  }) => {
-    // A missing dashboard throws notFound() from the server fn (→ notFound UI);
-    // any other failure propagates to the error boundary instead of being
-    // masked as not-found.
-    const dashboard = await queryClient.ensureQueryData(dashboardOptions(project, slug, preview));
-    // Preloads (link hover) run this loader too; only a committed navigation
-    // counts as "viewed".
-    if (!preload)
-      lastViewedDashboard.record(session.session.activeOrganizationId, {
-        kind: "own",
-        project,
-        slug,
-      });
-    // Expose the dashboard's duration/refreshInterval as route time defaults so
-    // the time-range hooks seed the picker and panels from the first render —
-    // no post-mount URL write, so panels never query the wrong window first.
-    // `previewStatus` rides the loaderData up to the `_previewable` layout, which
-    // reads the deepest match carrying it to tone the shared preview pill.
-    return dashboardRouteData(dashboard, slug);
+  loader: {
+    // Waits for the loader on a revisit, as useSuspenseQueryOrNotFound needs.
+    staleReloadMode: "blocking",
+    handler: async ({
+      context: { queryClient, session },
+      params: { project, slug },
+      deps: { preview },
+      preload,
+    }) => {
+      // A missing dashboard throws notFound() from the server fn (→ notFound UI);
+      // any other failure propagates to the error boundary instead of being
+      // masked as not-found.
+      const dashboard = await ensureCurrentQueryData(
+        queryClient,
+        dashboardOptions(project, slug, preview),
+      );
+      // Preloads (link hover) run this loader too; only a committed navigation
+      // counts as "viewed".
+      if (!preload)
+        lastViewedDashboard.record(session.session.activeOrganizationId, {
+          kind: "own",
+          project,
+          slug,
+        });
+      // Expose the dashboard's duration/refreshInterval as route time defaults so
+      // the time-range hooks seed the picker and panels from the first render —
+      // no post-mount URL write, so panels never query the wrong window first.
+      // `previewStatus` rides the loaderData up to the `_previewable` layout, which
+      // reads the deepest match carrying it to tone the shared preview pill.
+      return dashboardRouteData(dashboard, slug);
+    },
   },
   head: () => ({
     meta: [{ title: "Everr - Dashboard" }],

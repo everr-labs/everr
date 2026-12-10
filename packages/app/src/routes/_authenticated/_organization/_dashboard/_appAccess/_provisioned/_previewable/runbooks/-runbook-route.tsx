@@ -6,7 +6,10 @@ import { cachedRunbookNames, runbookOptions } from "#app/data/runbooks/options.t
 import { findPage, toDashboardDocument } from "#app/data/runbooks/pages.ts";
 import type { getRunbook } from "#app/data/runbooks/server.ts";
 import { useCurrentLoaderData } from "#app/lib/use-current-loader-data.ts";
-import { useSuspenseQueryOrNotFound } from "#app/lib/use-suspense-query-or-not-found.ts";
+import {
+  ensureCurrentQueryData,
+  useSuspenseQueryOrNotFound,
+} from "#app/lib/use-suspense-query-or-not-found.ts";
 
 /**
  * Shared route config for the runbook index and splat routes, which differ
@@ -58,7 +61,7 @@ export async function loadRunbook({
   // A missing runbook throws notFound() from the server fn (→ notFound UI);
   // any other failure propagates to the error boundary instead of being
   // masked as not-found.
-  const runbook = await queryClient.ensureQueryData(runbookOptions(project, slug, preview));
+  const runbook = await ensureCurrentQueryData(queryClient, runbookOptions(project, slug, preview));
   // Expose the runbook's duration/refreshInterval as route time defaults so
   // the time-range hooks seed the picker and panels from the first render —
   // no post-mount URL write, so panels never query the wrong window first.

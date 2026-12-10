@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { MaximizedPanel, PanelNotFound } from "#app/components/dashboards/maximized-panel.tsx";
 import { dashboardOptions } from "#app/data/dashboards/options.ts";
+import { ensureCurrentQueryData } from "#app/lib/use-suspense-query-or-not-found.ts";
 import { loadPanel, panelBreadcrumb } from "./-panel-route.ts";
 
 export const Route = createFileRoute(
@@ -34,7 +35,7 @@ async function dashboardWithPanel(
   options: ReturnType<typeof dashboardOptions>,
   panelKey: string,
 ) {
-  const { document } = await queryClient.ensureQueryData(options);
+  const { document } = await ensureCurrentQueryData(queryClient, options);
   if (document.spec.panels[panelKey]) return document;
   return (await queryClient.fetchQuery({ ...options, staleTime: 0 })).document;
 }
