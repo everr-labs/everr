@@ -14,17 +14,22 @@ export const Route = createFileRoute(
   staticData: { breadcrumb: panelBreadcrumb, railToggle: true },
   loaderDeps: ({ search: { preview } }) => ({ preview }),
   // Same query the dashboard layout above ensures, so this costs no request.
-  loader: async ({
-    context: { queryClient },
-    params: { project, slug, panelKey },
-    deps: { preview },
-  }) => {
-    const document = await dashboardWithPanel(
-      queryClient,
-      dashboardOptions(project, slug, preview),
-      panelKey,
-    );
-    return loadPanel(document.spec.panels, panelKey);
+  loader: {
+    // Waits for the loader on a revisit: a panel applied again since the last
+    // one is only in the refetched document.
+    staleReloadMode: "blocking",
+    handler: async ({
+      context: { queryClient },
+      params: { project, slug, panelKey },
+      deps: { preview },
+    }) => {
+      const document = await dashboardWithPanel(
+        queryClient,
+        dashboardOptions(project, slug, preview),
+        panelKey,
+      );
+      return loadPanel(document.spec.panels, panelKey);
+    },
   },
   component: PanelPage,
   notFoundComponent: PanelNotFoundPage,
