@@ -210,9 +210,5 @@ export function useDashboardPanelData(
   // The panel's queries all read one range. Placeholder data belongs to the
   // previous key, so its window is ignored.
   const queried = results.find((r) => !r.isPlaceholderData && r.data?.timeRange)?.data?.timeRange;
-  const timeRange = useMemo(
-    () => (queried ? { from: new Date(queried.from), to: new Date(queried.to) } : fallback),
-    [queried, fallback],
-  );
-  return useRetainedPanelData(panel, { ...combined, timeRange });
+  return useRetainedPanelData(panel, { ...combined, timeRange: queried ?? fallback });
 }

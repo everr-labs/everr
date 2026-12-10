@@ -17,6 +17,7 @@ const CACHE_VERSION = "1";
 
 // Where releases before this one kept their results, with idb-keyval.
 const LEGACY_DB = "everr-persistent-local-cache";
+let legacyDeleted = false;
 
 /**
  * Sets who the stored data belongs to. The app calls it from the one place
@@ -33,5 +34,8 @@ export function scopeLocalCache(
   localCache.scope(
     page && { version: CACHE_VERSION, owner: [page.userId, page.organizationId, timeZone] },
   );
-  if (page && typeof indexedDB !== "undefined") indexedDB.deleteDatabase(LEGACY_DB);
+  if (page && !legacyDeleted && typeof indexedDB !== "undefined") {
+    legacyDeleted = true;
+    indexedDB.deleteDatabase(LEGACY_DB);
+  }
 }

@@ -120,8 +120,11 @@ it("removes the database of earlier releases when a page is first scoped", async
     legacy.onsuccess = resolve;
   });
   legacy.result.close();
+  // A fresh module, as on a page load: earlier tests already scoped this one.
+  vi.resetModules();
+  const fresh = await import("./persistent-local-cache");
 
-  scopeLocalCache(page);
+  fresh.scopeLocalCache(page);
 
   await waitFor(async () => {
     const names = (await indexedDB.databases()).map((db) => db.name);

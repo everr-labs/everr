@@ -5,7 +5,10 @@ import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import type { QueryClient } from "@tanstack/react-query";
 import * as z from "zod";
 import type { PanelQuerySource } from "#app/components/dashboards/query-array.ts";
-import type { QueryResultRow } from "#app/components/dashboards/visualizations/index.tsx";
+import type {
+  QueryResultRow,
+  ResolvedTimeRange,
+} from "#app/components/dashboards/visualizations/index.tsx";
 import { PreviewStatusFieldSchema } from "#app/data/previews/overlay.ts";
 import { createLimiter } from "#app/lib/limiter.ts";
 import { readPanelResponse } from "./columns";
@@ -86,7 +89,7 @@ export const telemetryCapabilitiesOptions = (from: string, to: string) =>
 
 export const panelQueryOptions = (
   source: PanelQuerySource,
-  /** The range the page shows, resolved at the instant every panel shares. */
+  /** The page's range, resolved at the instant every panel shares. */
   range: TimeRange,
   /** The page's refresh count, so a refresh refetches a range that resolves the same. */
   epoch: number,
@@ -106,7 +109,7 @@ export const panelQueryOptions = (
     ],
     queryFn: async ({
       signal,
-    }): Promise<{ rows: QueryResultRow[]; timeRange?: { from: string; to: string } }> => {
+    }): Promise<{ rows: QueryResultRow[]; timeRange?: ResolvedTimeRange }> => {
       // `none` is never enabled, but the queryFn must still type-check.
       if (source.kind === "none") return { rows: [] };
       // The server returns the window rounded to whole seconds, and aligned
@@ -122,7 +125,8 @@ export const panelQueryOptions = (
           },
         }),
       );
-      return readPanelResponse(response);
+      const { rows, timeRange } = await readPanelResponse(response);
+      return { rows, timeRange: { from: new Date(timeRange.from), to: new Date(timeRange.to) } };
     },
     enabled:
       source.kind === "ClickHouseSQL" ? source.sql.trim().length > 0 : source.kind === "TestData",
