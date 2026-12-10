@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { setRouteResolver } from "../state/route.js";
 import { createSessionContext } from "../state/session.js";
+import { pageAttrs } from "./envelope.js";
 import { stubTransportFetch } from "../test-fetch.js";
 import type { OtlpSpan } from "../test-kit.js";
 import {
+  type AttrValue,
   type BeforeSend,
   createEmitter,
   type Emit,
@@ -41,7 +43,7 @@ let exitFlush: () => void;
 let emitSpan: EmitSpan;
 
 function makeEmitter(
-  envelope: (session?: string) => Record<string, string> = () => ({}),
+  envelope: (session?: string) => Record<string, AttrValue | null | undefined> = () => ({}),
   beforeSend?: BeforeSend,
   observe?: (item: SendEvent) => void,
 ) {
@@ -802,11 +804,10 @@ describe("emitNow delivery", () => {
 });
 
 describe("everr.route.pattern", () => {
-  const pageId = (path: string) =>
-    createSessionContext(`https://app.test${path}`, undefined)[1]().pageViewId;
+  const page = (path: string) => createSessionContext(`https://app.test${path}`, undefined)[1]();
   const onPage = (path: string) => {
-    const id = pageId(path);
-    return () => ({ "everr.page_view.id": id });
+    const context = page(path);
+    return () => pageAttrs(context);
   };
   const route = (record: { attributes: Array<{ key: string; value: object }> }) =>
     record.attributes.find(({ key }) => key === "everr.route.pattern")?.value;
@@ -818,7 +819,7 @@ describe("everr.route.pattern", () => {
   it("is derived from the page of each item when the batch is sent", async () => {
     const [emitLog, flushQueue, , emitSpanItem] = makeEmitter(onPage("/blog/hello"));
     setRouteResolver({ page: (url) => (url.endsWith("/blog/hello") ? "/blog/$slug" : null) });
-    emitLog("everr.test.log", { "everr.page_view.id": pageId("/other") });
+    emitLog("everr.test.log", pageAttrs(page("/other")));
     emitLog("everr.test.log");
     await flushQueue();
     const [other, blog] = sentRecords();
@@ -878,6 +879,60 @@ describe("everr.route.pattern", () => {
     await flushQueue();
     expect(seen).toEqual([false, false]);
     expect(route(sentRecords()[0])).toEqual({ stringValue: "/resolved" });
+  });
+
+  it("survives a beforeSend that keeps only an allow-list of keys", async () => {
+    setRouteResolver({ page: () => "/resolved" });
+    const [emitLog, flushQueue, , emitSpanItem] = makeEmitter(onPage("/a"), (item) => ({
+      ...item,
+      attributes: { "everr.test.keep": item.attributes["everr.test.keep"] },
+    }));
+    emitLog("everr.test.log", { "everr.test.keep": 1, "everr.test.other": 2 });
+    await flushQueue();
+    const [record] = sentRecords();
+    expect(record.attributes.map(({ key }) => key)).toEqual([
+      "everr.test.keep",
+      "everr.route.pattern",
+    ]);
+    expect(route(record)).toEqual({ stringValue: "/resolved" });
+    emitSpanItem("a".repeat(32), "b".repeat(16), "work", 1, 2, { "everr.test.keep": 1 });
+    await flushQueue();
+    const { resourceSpans } = sent.at(-1)!.payload as unknown as {
+      resourceSpans: Array<{ scopeSpans: Array<{ spans: OtlpSpan[] }> }>;
+    };
+    expect(route(resourceSpans[0].scopeSpans[0].spans[0])).toEqual({ stringValue: "/resolved" });
+  });
+
+  it("sends no route when beforeSend sets it to null", async () => {
+    setRouteResolver({ page: () => "/resolved" });
+    const [emitLog, flushQueue] = makeEmitter(onPage("/a"), (item) => {
+      if (item.kind === "log" && item.eventName === "opt-out")
+        item.attributes["everr.route.pattern"] = null;
+      return item;
+    });
+    emitLog("opt-out");
+    emitLog("plain");
+    await flushQueue();
+    expect(sentRecords().map(route)).toEqual([undefined, { stringValue: "/resolved" }]);
+  });
+
+  it("routes a queued record after 50 navigations", async () => {
+    const [emitLog, flushQueue] = makeEmitter(onPage("/first"));
+    setRouteResolver({ page: (url) => (url.endsWith("/first") ? "/first" : "/later") });
+    emitLog("everr.test.log");
+    for (let i = 0; i < 50; i++) emitLog("everr.test.log", pageAttrs(page(`/later/${i}`)));
+    await flushQueue();
+    expect(route(sentRecords()[0])).toEqual({ stringValue: "/first" });
+  });
+
+  it("routes a record of a page 50 navigations back (INP)", async () => {
+    const [emitLog, flushQueue] = makeEmitter(onPage("/current"));
+    setRouteResolver({ page: (url) => (url.endsWith("/old") ? "/old" : "/other") });
+    const old = page("/old");
+    for (let i = 0; i < 50; i++) emitLog("everr.test.log", pageAttrs(page(`/later/${i}`)));
+    emitLog("everr.test.log", pageAttrs(old));
+    await flushQueue();
+    expect(route(sentRecords().at(-1)!)).toEqual({ stringValue: "/old" });
   });
 
   it("is on the exit flush, and the exit budget measures it", () => {

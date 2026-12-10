@@ -238,31 +238,25 @@ export type PageContext = {
 export type RotatePageView = (url: string) => void;
 export type CurrentPage = () => PageContext;
 
-// The URL of each page view of this document, by pageview id, for the route
-// that the emitter adds at send time. It lives as long as the document, the
-// same as the contexts that the interactions instrumentation keeps. A new
-// construction does not clear it, because the records of an earlier client can
-// still wait in the queue.
-const pageUrls = new Map<string, string>();
-
-/** The URL of the page view with this id, if this document made it. */
-export const pageUrl = (pageViewId: string): string | undefined => pageUrls.get(pageViewId);
-
-function pageContext(url: string, referrer: string | undefined): PageContext {
-  const ctx = { pageViewId: uniqueId(), url, path: pathOf(url), referrer };
-  pageUrls.set(ctx.pageViewId, url);
-  return ctx;
-}
-
 export function createSessionContext(
   initialUrl: string,
   initialReferrer: string | undefined,
 ): [rotate: RotatePageView, current: CurrentPage] {
-  let ctx = pageContext(initialUrl, initialReferrer || undefined);
+  let ctx = {
+    pageViewId: uniqueId(),
+    url: initialUrl,
+    path: pathOf(initialUrl),
+    referrer: initialReferrer || undefined,
+  };
 
   return [
     (url) => {
-      ctx = pageContext(url, ctx.url);
+      ctx = {
+        pageViewId: uniqueId(),
+        url,
+        path: pathOf(url),
+        referrer: ctx.url,
+      };
     },
     () => ctx,
   ];

@@ -16,12 +16,23 @@ import type { AttrValue } from "./emitter.js";
 // record, from the page in `everr.page_view.id`. Thus a leave record that moves
 // to the previous page carries the pattern of that page.
 
+const pageUrls = new Map<string, string>();
+
+/** The URL of a page that a record named in `everr.page_view.id`. */
+export const pageUrl = (pageViewId: string): string | undefined => pageUrls.get(pageViewId);
+
 /**
  * The envelope keys for one page. A signal can move a record to a different
  * page, and it uses these keys. For example, page_leave replaces the envelope
  * with the context of the page that the user leaves.
  */
 export function pageAttrs(page: PageContext): Record<string, string | null | undefined> {
+  // The emitter reads the URL back when it captures the record, in the same
+  // call, so a short list of the pages named last is enough. A page that a
+  // signal keeps for a long time (INP) comes back to the front here.
+  pageUrls.delete(page.pageViewId);
+  pageUrls.set(page.pageViewId, page.url);
+  if (pageUrls.size > 8) pageUrls.delete(pageUrls.keys().next().value ?? "");
   return {
     "everr.page_view.id": page.pageViewId,
     "url.full": page.url,
@@ -31,7 +42,7 @@ export function pageAttrs(page: PageContext): Record<string, string | null | und
 }
 
 // The code reads the current module data for each record. That data is the
-// session, the visitor, the route, the ambient set of setAttributes, and the
+// session, the visitor, the ambient set of setAttributes, and the
 // user.* keys from identify(). The visitor and the user.* keys are absent while
 // the mode is anonymized. Thus a change applies to the next event. The
 // page context belongs to one client. The resource attributes in client.ts now

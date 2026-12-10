@@ -109,8 +109,9 @@ export type WebSDKOptions = {
    * ```
    *
    * The hook does not see `everr.route.pattern`. The SDK adds it after the hook,
-   * when it sends the batch, from the page of the item. An item whose
-   * hook sets `everr.route.pattern` keeps that value.
+   * when it sends the batch, from the page of the item, even when the hook
+   * removes `everr.page_view.id`. A hook that sets `everr.route.pattern`
+   * overrides it, and a hook that sets it to `null` drops it.
    *
    * The SDK removes no data on its own, and thus this hook is the one place to
    * apply the policy of your application. It also operates on the server entry,

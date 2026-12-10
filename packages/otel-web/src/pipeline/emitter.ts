@@ -11,7 +11,7 @@
 // indexes.
 import type { SpanContext } from "@opentelemetry/api";
 import { routePattern } from "../state/route.js";
-import { pageUrl } from "../state/session.js";
+import { pageUrl } from "./envelope.js";
 import type { Send, Signal } from "./transport.js";
 
 export type AttrValue = string | number | boolean | string[] | number[] | boolean[];
@@ -140,7 +140,8 @@ export type SpanEvent = {
  * The attributes are the full set that goes on the wire in the two conditions:
  * the envelope of the SDK (the session, the visitor, `url.full`) below the
  * attributes of the signal. `everr.route.pattern` is absent: the SDK adds it
- * after the hook, when it sends the batch, from the page of the record. Thus
+ * after the hook, when it sends the batch, from the page of the record. A hook
+ * that sets it overrides it, and a hook that sets it to null drops it. Thus
  * one hook can apply a policy on an attribute to all the signals.
  *
  * The ids and the times are absent, because a hook does not change the identity
@@ -311,20 +312,34 @@ export function createEmitter(
 
   // The route is derived here and nowhere else, when the record leaves the
   // queue. Thus the SDK can start before the host's router, and a resolver that
-  // learns a pattern late still routes each record. The input is the page of
-  // the record (`everr.page_view.id`), not its `url.full`: a network client
-  // span carries the request URL there, and a hook can rewrite it. A key that
-  // is already present came from the host, and it wins.
-  const addRoute = (values: KeyValue[]): void => {
-    if (values.some(({ key }) => key === ROUTE)) return;
-    const id = values.find(({ key }) => key === "everr.page_view.id")?.value;
-    const url = id && "stringValue" in id ? pageUrl(id.stringValue) : undefined;
-    const route = url && routePattern(url);
-    if (route) values.push({ key: ROUTE, value: { stringValue: route } });
+  // learns a pattern late still routes each record that is not sent yet. The
+  // input is the page of the record (`everr.page_view.id`), not its `url.full`:
+  // a network client span carries the request URL there, and a hook can rewrite
+  // it. The URL of that page is read at capture, before the hook, because a hook
+  // can drop the page id. It waits here, off the wire, and goes with the record.
+  const routeUrls = new WeakMap<object, string>();
+  const watchPage = (
+    record: object,
+    url: string | undefined,
+    attributes: Record<string, AttrValue | null | undefined>,
+  ): void => {
+    // A key that is present, even as null, is a decision of the host.
+    if (url && !(ROUTE in attributes)) routeUrls.set(record, url);
+  };
+  const pageUrlOf = (attributes: Record<string, AttrValue | null | undefined>) => {
+    const id = attributes["everr.page_view.id"];
+    return typeof id === "string" ? pageUrl(id) : undefined;
+  };
+  const addRoute = (record: { attributes: KeyValue[] }): void => {
+    const url = routeUrls.get(record);
+    if (!url) return;
+    routeUrls.delete(record);
+    const route = routePattern(url);
+    if (route) record.attributes.push({ key: ROUTE, value: { stringValue: route } });
   };
   const addRoutes = (): void => {
-    for (const record of queue) addRoute(record.attributes);
-    for (const span of spanQueue) addRoute(span.attributes);
+    queue.forEach(addRoute);
+    spanQueue.forEach(addRoute);
   };
 
   // One function makes the OTLP envelope for the two signals. The three keys
@@ -483,10 +498,12 @@ export function createEmitter(
     body: string,
     span: SpanContext | undefined,
   ): OtlpLogRecord | undefined => {
+    const merged = withEnvelope(attributes);
+    const url = pageUrlOf(merged);
     const item = applyBeforeSend({
       kind: "log",
       eventName,
-      attributes: withEnvelope(attributes),
+      attributes: merged,
       severityNumber,
       body,
     });
@@ -495,7 +512,7 @@ export function createEmitter(
     // at run time.
     if (item?.kind !== "log") return;
     observe?.(item);
-    return {
+    const record: OtlpLogRecord = {
       timeUnixNano: timestamp,
       severityNumber: item.severityNumber,
       eventName: item.eventName,
@@ -503,6 +520,8 @@ export function createEmitter(
       attributes: toKeyValues(item.attributes),
       ...(span ? { traceId: span.traceId, spanId: span.spanId, flags: span.traceFlags } : {}),
     };
+    watchPage(record, url, item.attributes);
+    return record;
   };
 
   const emit: Emit = (
@@ -534,7 +553,7 @@ export function createEmitter(
     // The hook sees the event name as the body; the payload goes on the wire.
     const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined);
     if (!record) return;
-    addRoute(record.attributes);
+    addRoute(record);
     record.body = toAnyValue(body);
     const payload = build("Logs", "logRecords", [record]);
     return [
@@ -563,10 +582,12 @@ export function createEmitter(
     // removes a query parameter has one place to do it, for the log records,
     // for the spans of the network instrumentation, and for the spans of its
     // own instrumentations.
+    const merged = withEnvelope(attributes);
+    const url = pageUrlOf(merged);
     const item = applyBeforeSend({
       kind: "span",
       name,
-      attributes: withEnvelope(attributes),
+      attributes: merged,
       status,
       links,
     });
@@ -581,7 +602,7 @@ export function createEmitter(
         ...(attributes.length ? { attributes } : {}),
       };
     });
-    spanQueue.push({
+    const span: OtlpSpan = {
       traceId,
       spanId,
       parentSpanId,
@@ -593,7 +614,9 @@ export function createEmitter(
       // UNSET is absent. JSON also removes a value of undefined.
       status: item.status,
       ...(wireLinks?.length ? { links: wireLinks } : {}),
-    });
+    };
+    watchPage(span, url, item.attributes);
+    spanQueue.push(span);
     schedule();
   };
 
