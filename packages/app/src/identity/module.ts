@@ -302,8 +302,21 @@ export function createApplicationAuth(
         // Password signup invokes the mail callback while holding its identity
         // transaction. Claim the delivery after commit to free that connection.
         const tasks = commitTasks?.getStore();
-        if (tasks) tasks.push(send);
-        else await send();
+        if (!tasks) {
+          await send();
+          return;
+        }
+        tasks.push(async () => {
+          try {
+            await send();
+          } catch (error) {
+            // Signup has committed. The user can retry from the verification page.
+            serverLogger.error(
+              "email_verification.deferred_send.failed",
+              exceptionAttributes(error),
+            );
+          }
+        });
       },
       sendOnSignUp: true,
       autoSignInAfterVerification: true,

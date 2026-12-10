@@ -438,6 +438,32 @@ it("expires Cloud signup and resend verification links after fifteen minutes", a
   }
 });
 
+it("keeps signup successful and allows resending when the deferred cooldown write fails", async () => {
+  const email = "retry-verification@example.test";
+  await fixture.client.exec(`
+    ALTER TABLE verification ADD CONSTRAINT fail_cooldown_write
+    CHECK (identifier NOT LIKE 'everr:email-verification:%')
+  `);
+  try {
+    const signup = await request("sign-up/email", { name: "Pending", email, password });
+    expect(signup.status).toBe(200);
+    expect(await signup.json()).toMatchObject({
+      token: null,
+      user: { email, emailVerified: false },
+    });
+    expect(sessionCookie(signup)).toBeUndefined();
+    expect(verificationEmails).toHaveLength(0);
+    expect(await provisioningJobs()).toEqual([]);
+  } finally {
+    await fixture.client.exec("ALTER TABLE verification DROP CONSTRAINT fail_cooldown_write");
+  }
+
+  const resent = await request("send-verification-email", { email });
+  expect(resent.status).toBe(200);
+  expect(verificationEmails).toHaveLength(1);
+  expect(sessionCookie(await request(emailedVerificationUrl()))).toBeDefined();
+});
+
 it("shares the signup and resend cooldown across auth instances and allows delivery after expiry", async () => {
   const email = "cooldown@example.test";
   const independentEmail = "independent@example.test";
