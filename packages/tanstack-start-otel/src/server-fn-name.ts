@@ -20,7 +20,9 @@ export function runWithServerFunctionName<T>(holder: ServerFunctionName, run: ()
   return storage.run(holder, run);
 }
 
+// First call wins: a server function the handler calls in-process runs inside
+// the same request and must not rename it.
 export function recordServerFunctionName(name: string): void {
   const holder = storage.getStore();
-  if (holder) holder.name = name;
+  if (holder) holder.name ??= name;
 }
