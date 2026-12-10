@@ -22,8 +22,10 @@ type Sample = {
  * then the only position that a source map can resolve.
  *
  * Index 0 of each table is the empty entry, as OTLP requires. One OTLP sample
- * holds all the timestamps of one stack and one link, with one period value
- * for each timestamp. A trace sample at or before the last one already read is
+ * holds all the timestamps of one stack and one link, with one value for each
+ * timestamp: the time until the next sample of its trace, at most one period.
+ * Chromium samples faster than the period for a moment around some events, and
+ * a fixed period would count that time several times. A trace sample at or before the last one already read is
  * the overlap of two profilers, and it is skipped.
  */
 export function encodeProfile(
@@ -76,7 +78,7 @@ export function encodeProfile(
       }
       return stack(ids);
     };
-    for (const { timestamp, stackId } of trace.samples) {
+    for (const [i, { timestamp, stackId }] of trace.samples.entries()) {
       if (timestamp <= last) continue;
       last = timestamp;
       const time = performance.timeOrigin + timestamp;
@@ -99,7 +101,10 @@ export function encodeProfile(
         sample = { stackIndex, linkIndex, values: [], timestampsUnixNano: [] };
         samples.set(key, sample);
       }
-      sample.values.push(period);
+      const next = trace.samples[i + 1]?.timestamp;
+      sample.values.push(
+        next === undefined ? period : Math.min(Math.round((next - timestamp) * 1e6), period),
+      );
       // Microseconds stay below 2^53. Nanoseconds do not, and thus a string.
       sample.timestampsUnixNano.push(`${Math.round(time * 1000)}000`);
     }
