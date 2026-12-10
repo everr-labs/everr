@@ -1,6 +1,6 @@
 # PHP Instrumentation
 
-Use this rule for PHP apps served by PHP-FPM. Its [Extensions and packages](#extensions-and-packages) and [Environment](#environment) sections apply to every PHP app, framework or not. The rest is for apps without a framework rule: for Symfony, continue with `symfony.md` after the environment. Use only the official OpenTelemetry PHP projects (the `opentelemetry` extension, the SDK, the `opentelemetry-auto-*` instrumentations, and `opentelemetry-logger-monolog`) and fill their gaps with small app-owned classes. Don't add third-party OpenTelemetry bundles or agents.
+Use this rule for PHP apps served by PHP-FPM. Its [Extensions and packages](#extensions-and-packages) and [Environment](#environment) sections apply to every PHP app, framework or not. The rest is for apps without a framework rule: once runtime metrics arrive, continue with [Symfony](symfony.md) or [Laravel on PHP-FPM](laravel-php.md) for framework apps. Use only the official OpenTelemetry PHP projects (the `opentelemetry` extension, the SDK, the `opentelemetry-auto-*` instrumentations, and `opentelemetry-logger-monolog`) and fill their gaps with small app-owned classes. Don't add third-party OpenTelemetry bundles or agents.
 
 ## Contents
 
@@ -12,18 +12,19 @@ Use this rule for PHP apps served by PHP-FPM. Its [Extensions and packages](#ext
 
 - `ext-opentelemetry` is required: the auto-instrumentation packages hook through it. Install `ext-protobuf` too; plain-PHP protobuf encoding runs on every request.
 - Docker on the official image: `pecl install opentelemetry protobuf && docker-php-ext-enable opentelemetry protobuf`. On Alpine variants, wrap it in `apk add --no-cache --virtual .build-deps $PHPIZE_DEPS` and `apk del .build-deps`. Follow the image's existing style if it already uses another installer, such as mlocati's `install-php-extensions`. Elsewhere: `pecl install`, then enable both in `php.ini`. PIE installs `open-telemetry/ext-opentelemetry` but not the protobuf extension.
+- PHP 8.1: use `pecl install opentelemetry protobuf-4.33.6` and enable the module as `protobuf`. Protobuf 5 requires PHP 8.2.
 - Check with `php --ri opentelemetry` in the same image or SAPI that serves the app.
 
 ```sh
 composer config allow-plugins.tbachert/spi true
 composer require open-telemetry/sdk open-telemetry/exporter-otlp \
-  open-telemetry/opentelemetry-logger-monolog open-telemetry/opentelemetry-metrics-runtime \
+  open-telemetry/opentelemetry-metrics-runtime \
   guzzlehttp/guzzle
 ```
 
-- `opentelemetry-metrics-runtime` emits `php.memory.*`, `php.gc.*`, `php.opcache.*`, and `process.cpu.time` per PHP process, which feed Everr's built-in PHP Runtime dashboard. It registers through the `tbachert/spi` Composer plugin: if the plugin isn't allowed, the SDK never loads it and no `php.*` metric arrives. Don't also call `RuntimeMetrics::register()` by hand when autoload is on, or every observation is recorded twice.
+- `opentelemetry-metrics-runtime` emits `php.memory.*`, `php.gc.*`, `php.opcache.*`, and `process.cpu.time` per PHP process, which feed Everr's built-in PHP Runtime dashboard. It registers through the `tbachert/spi` Composer plugin: the plugin precomputes the registration list at install time. Use one registration path.
 - The OTLP/HTTP exporter needs PSR-18 and PSR-17 implementations. Without them the SDK logs `No PSR-17 url factory found` and exports nothing. Guzzle provides both; reuse existing implementations if the app has them.
-- `opentelemetry-logger-monolog` pulls in Monolog. The snippets below use Monolog 3 (`LogRecord`, `Level`). On Monolog 2, adapt the processor to the array record.
+- Install the Monolog bridge only for plain PHP and Symfony logging. Laravel provides its own log watcher.
 
 ## Environment
 
@@ -50,12 +51,26 @@ env[OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE] = lowmemory
 - The default batch processors export at shutdown, after the script. The client waits for that export unless the response is finished first with `fastcgi_finish_request()`. Don't switch to simple processors: they export before the response.
 - Set `service.version` in `OTEL_RESOURCE_ATTRIBUTES`; it is not detected.
 
+### Verify the runtime before framework setup
+
+Restart FPM, hit a dynamic route through the web server and query the selected destination:
+
+```sql
+SELECT max(TimeUnix) AS last_seen, count() AS samples FROM metrics_sum
+WHERE ServiceName = '<service>' AND MetricName = 'php.memory.peak_usage'
+  AND TimeUnix >= now() - INTERVAL 15 MINUTE HAVING samples > 0
+```
+
+On PHP 8.1 with SDK 1.15, OTLP exporter 1.4, and runtime metrics 0.3, the runtime instrumentation may resolve the meter provider before Composer registers the exporter. For this combination, add `metrics-runtime` to `OTEL_PHP_DISABLED_INSTRUMENTATIONS` in the pool and CLI before process start. Register `RuntimeMetrics::register(Globals::meterProvider())` once from a root Composer `autoload.files` entry (runs after vendor registration), only when SDK autoload is enabled and the SDK is active. Run `composer dump-autoload`, restart, and repeat the query. Remove the manual registration and exclusion together after moving to the newer exporter.
+
 ## Database
 
 - PDO: `composer require open-telemetry/opentelemetry-auto-pdo`. Spans are named after the method (`PDO::prepare`, `PDOStatement::execute`) and carry `db.system.name`, `db.namespace`, `server.address`, and `db.query.text` on `prepare`, `query`, and `exec`.
 - Other clients have their own packages in `opentelemetry-php-contrib` (`auto-mysqli`, `auto-doctrine`, `auto-postgresql`, `auto-mongodb`). Install one per database layer: Doctrine and PDO together record every query twice, nested.
 
 ## Logs And Errors
+
+For plain PHP, install `open-telemetry/opentelemetry-logger-monolog`. The snippets use Monolog 3.
 
 Everr's Errors come from logs with severity `ERROR` or higher and `exception.*` attributes; span exception events don't create Errors. Without a framework, PHP writes uncaught exceptions and fatal errors only to its own error log, so register Monolog's `ErrorHandler` on a logger that has the OTLP handler:
 
@@ -199,11 +214,9 @@ LIMIT 20
 - Errors: trigger an uncaught exception, a call to an undefined function, an out-of-memory fatal (in a throwaway route with a low `memory_limit`), a warning, and a 404. Expect exactly one Error row for each of the first three, each with `TraceId` and `exception.type`, and none for the warning or the 404.
 
 ```sql
-SELECT SeverityText, Body, toString(LogAttributes.`exception.type`) AS type, TraceId
-FROM logs
-WHERE Timestamp > now() - INTERVAL 10 MINUTE AND ServiceName = '<service>' AND SeverityNumber >= 17
-ORDER BY Timestamp DESC
-LIMIT 20
+SELECT count() AS errors FROM logs
+WHERE Timestamp > now() - INTERVAL 15 MINUTE AND ServiceName = '<service>' AND TraceId = '<test-trace-id>'
+  AND SeverityNumber >= 17 AND notEmpty(toString(LogAttributes.`exception.type`))
 ```
 
 - Database: query spans are children of the request span, with placeholders in `db.query.text`.

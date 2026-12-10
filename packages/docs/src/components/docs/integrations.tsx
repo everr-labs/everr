@@ -31,6 +31,12 @@ export const INTEGRATIONS: Integration[] = [
     href: "/docs/integrations/browser-telemetry",
   },
   {
+    name: "Laravel (PHP-FPM)",
+    summary: "Request traces, SQL queries, reported exceptions, and queue workers",
+    Logo: SiLaravel,
+    href: "/docs/integrations/laravel-php",
+  },
+  {
     name: "Laravel Go",
     summary: "Traces, logs, grouped errors, and profiles",
     Logo: SiLaravel,

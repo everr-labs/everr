@@ -15,11 +15,11 @@ Put the app-owned classes under `src/Telemetry/` with attribute-based autoconfig
 On top of the packages in `php.md`:
 
 ```sh
-composer require open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine
+composer require open-telemetry/opentelemetry-auto-symfony
 ```
 
-- Doctrine apps: `opentelemetry-auto-doctrine` (adds `db.operation.name`). PDO without Doctrine: `opentelemetry-auto-pdo`. Never both: every query is recorded twice, nested.
-- Apps without `symfony/monolog-bundle` need it for the log handler below.
+- Start with a request. Add database instrumentation for the database layer in use. Doctrine apps: `opentelemetry-auto-doctrine` (adds `db.operation.name`). PDO without Doctrine: `opentelemetry-auto-pdo`. Never both: every query is recorded twice, nested.
+- Logs and errors: install `open-telemetry/opentelemetry-logger-monolog` and `symfony/monolog-bundle`. The processor below uses Monolog 3. Add Messenger listeners only for the requested queue signals. Symfony 6.4 needs explicit event attributes on handlers with union parameters.
 
 ## Environment
 
@@ -214,11 +214,11 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 
-final readonly class RouteTemplate
+final class RouteTemplate
 {
     public function __construct(
-        private RouterInterface $router,
-        #[Autowire(service: 'cache.system')] private CacheInterface $cache,
+        private readonly RouterInterface $router,
+        #[Autowire(service: 'cache.system')] private readonly CacheInterface $cache,
     ) {}
 
     #[AsEventListener]
@@ -266,9 +266,9 @@ namespace App\Telemetry;
 
 use Symfony\Component\Messenger\Stamp\StampInterface;
 
-final readonly class TraceStamp implements StampInterface
+final class TraceStamp implements StampInterface
 {
-    public function __construct(public array $headers) {}
+    public function __construct(public readonly array $headers) {}
 }
 ```
 
@@ -313,7 +313,8 @@ final class MessengerTraceContext
         }
     }
 
-    #[AsEventListener(priority: -4096)]
+    #[AsEventListener(event: WorkerMessageHandledEvent::class, priority: -4096)]
+    #[AsEventListener(event: WorkerMessageFailedEvent::class, priority: -4096)]
     public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
     {
         $this->scope?->detach();
@@ -357,7 +358,8 @@ final class MessengerMetrics
             ->add(1, $this->attributes($event, 'receive'));
     }
 
-    #[AsEventListener]
+    #[AsEventListener(event: WorkerMessageHandledEvent::class)]
+    #[AsEventListener(event: WorkerMessageFailedEvent::class)]
     public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
     {
         $attributes = $this->attributes($event, 'process');
@@ -462,7 +464,7 @@ final class QueueSizeCommand extends Command
 
 ## Validation
 
-Follow `validation.md` and the runtime and database checks in `php.md`. Symfony-specific checks, with `<service>` replaced:
+Follow `validation.md` and the runtime, per-trace error count, and database checks in `php.md`. Symfony-specific checks, with `<service>` replaced:
 
 - Routes: request spans are named `<METHOD> <path template>` and carry `http.route` as the template; a 500 has status `Error`; a missing route is `GET` with no `http.route`.
 
@@ -492,6 +494,7 @@ LIMIT 10
 SELECT MetricName, Attributes['messaging.destination.name'] AS destination, sum(Value) AS total
 FROM metrics_sum
 WHERE TimeUnix > now() - INTERVAL 10 MINUTE AND ServiceName = '<service>'
+  AND MetricName IN ('messaging.client.consumed.messages', 'symfony.messenger.retries')
 GROUP BY ALL
 LIMIT 20
 ```

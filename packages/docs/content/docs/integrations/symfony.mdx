@@ -5,52 +5,37 @@ signals: [traces, logs, metrics, errors]
 icon: SiSymfony
 ---
 
-This guide shows you how to send traces, logs, metrics, and errors from a [Symfony](https://symfony.com) app running on PHP-FPM to Everr. It builds on the [PHP guide](/docs/integrations/php) and uses only the official OpenTelemetry PHP projects: the `opentelemetry` extension, the PHP SDK, and the Symfony, Doctrine, and Monolog instrumentations. A few short listeners fill in what they miss.
+Trace a Symfony request with one Composer package. Then connect Monolog to see which exception caused a 500, add database spans if you use Doctrine, or follow a message from dispatch to its Messenger worker.
 
-Once it's set up, you get:
+## Before you start
 
-- A span for every request, named after its route, such as `GET /orders/{id}`
-- A span for every database query, with the SQL and its placeholders
-- Your Monolog logs, each linked to the request or job that wrote it
-- One error per failed request, console command, or Messenger message, grouped by where it happened
-- Messenger jobs in the same trace as the request that dispatched them
-- Metrics for Messenger: messages consumed, processing time, failures, retries, and messages waiting in each queue
-- PHP runtime metrics (memory, garbage collection, OPcache, and CPU) for the built-in **PHP Runtime** dashboard
-
-<Callout title="Profiles">
-  Everr can't profile PHP apps yet. Traces, logs, metrics, and errors work as described here.
-</Callout>
-
-## Prerequisites
-
-- A Symfony 6.4 or later app on PHP 8.1 or later, served by PHP-FPM. This guide was tested with Symfony 7.4 on PHP 8.4.
-- Steps 1 to 3 of the [PHP guide](/docs/integrations/php): the extensions, the SDK, and the PHP-FPM configuration
-- The Everr CLI, with the local collector running (`everr local start`)
+Use Symfony 6.4 or later on PHP-FPM with PHP 8.1 or later, subject to your Symfony version's PHP requirement. This setup was tested on Symfony 6.4 with PHP 8.1 and Symfony 7.4 with PHP 8.4. Start with the [PHP runtime setup](/docs/integrations/php#php-runtime-setup). It ends with a check in **PHP Runtime** and a link back to **Trace a Symfony request**. If your service already appears there, continue below.
 
 ## Let your agent wire it up
 
 ```text
-/everr-setup-telemetry Instrument this Symfony app and send traces, logs, metrics, and errors to Everr
+/everr-setup-telemetry Trace one Symfony HTTP request and its database queries. Send Monolog errors to Everr and verify one Error for a 500 and none for a 404.
 ```
 
-The Agent installs the extension and packages, adds every listener below plus the ones this guide only mentions, and checks in your local collector that each failure lands as exactly one error.
+For Messenger, ask the agent to follow a dispatched job through a retry and verify worker metrics and queue depth.
 
-## Wire it up by hand
-
-Start with [steps 1 to 3 of the PHP guide](/docs/integrations/php#step-1-install-the-extensions), then come back here. Keep the `OTEL_*` variables in the PHP-FPM pool as it shows: Symfony's `.env` files load after the SDK has started, so it never sees them. Set the same variables for your console commands and Messenger workers, which run outside FPM.
-
-### Step 1. Install the Symfony instrumentation
+## Trace a Symfony request
 
 ```sh
-composer require open-telemetry/opentelemetry-auto-symfony open-telemetry/opentelemetry-auto-doctrine
+composer require open-telemetry/opentelemetry-auto-symfony
 ```
 
-- `opentelemetry-auto-symfony` traces requests, HttpClient calls, and Messenger.
-- `opentelemetry-auto-doctrine` traces Doctrine DBAL queries. If your app uses PDO without Doctrine, install `open-telemetry/opentelemetry-auto-pdo` instead. Don't install both: every query would show up twice.
+Open a Symfony route, then find the request under your service in Everr **Traces**. You should see a server span with the HTTP method, the Symfony route name, and the response status. Symfony HttpClient calls also appear in the trace. To group by paths such as `/orders/{id}`, see [Use route templates](#use-route-templates).
 
-### Step 2. Send logs and errors
+## Send logs and errors
 
-If your app doesn't log with Monolog yet, install it with `composer require symfony/monolog-bundle`. Then register the OpenTelemetry Monolog handler as a service:
+Install the Monolog bridge. The processor below requires Monolog 3.
+
+```sh
+composer require symfony/monolog-bundle monolog/monolog:^3 open-telemetry/opentelemetry-logger-monolog
+```
+
+Register the handler as a service:
 
 ```yaml title="config/services.yaml"
 services:
@@ -111,11 +96,31 @@ final class ClientErrorLevel
 }
 ```
 
-Console commands have no span of their own, so their errors arrive without a trace. Once Messenger jobs join the request's trace ([step 4](#step-4-join-messenger-jobs-to-the-request-that-sent-them)), the final failure of a message is linked to that trace, but to the dispatch span rather than the one that failed. The setup skill adds a span for each console command and a Messenger middleware that links the final failure to its span.
+Open a route that throws an uncaught exception in development. Copy its server span's trace ID from Everr **Traces**. Replace `acme-api` and `<trace-id>` below. Expect `errors = 1` for that request and `0` for a fresh unmatched 404.
 
-### Step 3. Name request spans after their route
+```sh
+everr local query "SELECT count() AS errors FROM logs
+  WHERE ServiceName = 'acme-api' AND Timestamp >= now() - INTERVAL 15 MINUTE
+    AND TraceId = '<trace-id>' AND SeverityNumber >= 17
+    AND notEmpty(toString(LogAttributes.\`exception.type\`))"
+```
 
-The Symfony instrumentation names request spans after the route's name, such as `GET app_order_show`, and sets `http.route` to it. Everr groups requests by route template, like `/orders/{id}`, which is also what the OpenTelemetry conventions ask for. This listener puts the template in place of the name just before the instrumentation reads it, and sends it in an `x-everr-route` response header for [the browser SDK](/docs/integrations/browser-telemetry):
+## Add database spans
+
+For Doctrine DBAL, install its instrumentation and visit a route that queries the database:
+
+```sh
+composer require open-telemetry/opentelemetry-auto-doctrine
+```
+
+Expand the request trace and look for the child database span. Bound parameters keep their placeholders in `db.query.text`. Literal values in the SQL appear as written. If you use PDO directly, install `open-telemetry/opentelemetry-auto-pdo` instead. Enabling both instruments a Doctrine query twice.
+
+## Use route templates
+
+To group different order IDs under `GET /orders/{id}`, add this listener in an app with service autoconfiguration. It also sets the `x-everr-route` response header used by the [browser SDK](/docs/integrations/browser-telemetry).
+
+<details>
+<summary>Show RouteTemplate.php</summary>
 
 ```php title="src/Telemetry/RouteTemplate.php"
 <?php
@@ -130,11 +135,11 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 
-final readonly class RouteTemplate
+final class RouteTemplate
 {
     public function __construct(
-        private RouterInterface $router,
-        #[Autowire(service: 'cache.system')] private CacheInterface $cache,
+        private readonly RouterInterface $router,
+        #[Autowire(service: 'cache.system')] private readonly CacheInterface $cache,
     ) {}
 
     #[AsEventListener]
@@ -165,13 +170,20 @@ final readonly class RouteTemplate
 }
 ```
 
-`onTerminate` changes `_route` at the very end of the request, when only listeners with a lower priority still run. Requests that match no route keep the span name `GET` and get no header.
+</details>
 
-The Symfony instrumentation briefly used route templates, but went back to route names because loading the route collection on every request was too slow ([opentelemetry-php#2083](https://github.com/open-telemetry/opentelemetry-php/issues/2083)). An opt-in fix that caches templates is in review ([opentelemetry-php-contrib#755](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/755)). Once it's released, `onTerminate` is no longer needed, but keep `onResponse` for the `x-everr-route` header.
+Request two different IDs. Both traces should have the same span name and `http.route`. An unmatched URL keeps the method-only span name.
 
-### Step 4. Join Messenger jobs to the request that sent them
+## Optional Messenger setup
 
-The Symfony instrumentation creates spans when a message is dispatched, sent, and consumed, but the worker starts a new trace for every message. To join them, carry the trace context in a stamp:
+Pass the PHP setup's `OTEL_*` environment to the process manager that starts `messenger:consume` and to scheduled console commands. Restart the workers. Each recipe below answers a separate question.
+
+### Follow a message across the queue
+
+To see what happened after an HTTP request dispatched a message, carry its trace context in a Messenger stamp. Add both classes below. The default PHP serializer preserves the stamp. If you use a custom serializer, check that it round-trips the headers. Exclude the `TraceStamp` value object from service discovery if your container tries to autowire its array.
+
+<details>
+<summary>Show the stamp and its listener</summary>
 
 ```php title="src/Telemetry/TraceStamp.php"
 <?php
@@ -180,13 +192,11 @@ namespace App\Telemetry;
 
 use Symfony\Component\Messenger\Stamp\StampInterface;
 
-final readonly class TraceStamp implements StampInterface
+final class TraceStamp implements StampInterface
 {
-    public function __construct(public array $headers) {}
+    public function __construct(public readonly array $headers) {}
 }
 ```
-
-Add it when a message is sent to a transport, and restore it in the worker while the message is handled:
 
 ```php title="src/Telemetry/MessengerTraceContext.php"
 <?php
@@ -229,7 +239,8 @@ final class MessengerTraceContext
         }
     }
 
-    #[AsEventListener(priority: -4096)]
+    #[AsEventListener(event: WorkerMessageHandledEvent::class, priority: -4096)]
+    #[AsEventListener(event: WorkerMessageFailedEvent::class, priority: -4096)]
     public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
     {
         $this->scope?->detach();
@@ -238,11 +249,16 @@ final class MessengerTraceContext
 }
 ```
 
-The worker's `CONSUME` spans, and the database queries and logs inside them, then join the trace of the request that dispatched the message.
+</details>
 
-### Step 5. Add Messenger metrics
+Dispatch one message from a request, let a worker consume it, then open the request trace. The dispatch and `CONSUME` spans should share a trace ID. The [Symfony setup skill](https://github.com/everr-labs/everr/blob/main/skills/everr-setup-telemetry/rules/symfony.md#errors) also covers console command spans and attaching a final failure log to the consumer span that failed.
 
-Record the [OpenTelemetry messaging metrics](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-metrics/) from the worker's events. PHP has no background thread to export metrics, so a long-running `messenger:consume` worker would only send them when it stops. `onRunning` exports them at most once per second instead:
+### Measure deliveries, failures, and retries
+
+Add the following listener to the worker. Set `messaging.system.name` to the broker used by the transport. If multiple workers export metrics, give each a distinct `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES`.
+
+<details>
+<summary>Show MessengerMetrics.php</summary>
 
 ```php title="src/Telemetry/MessengerMetrics.php"
 <?php
@@ -273,7 +289,8 @@ final class MessengerMetrics
             ->add(1, $this->attributes($event, 'receive'));
     }
 
-    #[AsEventListener]
+    #[AsEventListener(event: WorkerMessageHandledEvent::class)]
+    #[AsEventListener(event: WorkerMessageFailedEvent::class)]
     public function onFinish(WorkerMessageHandledEvent|WorkerMessageFailedEvent $event): void
     {
         $attributes = $this->attributes($event, 'process');
@@ -321,15 +338,16 @@ final class MessengerMetrics
 }
 ```
 
-- `messaging.client.consumed.messages` counts every delivery, retries included.
-- `messaging.process.duration` records how long each delivery took. Failed deliveries carry `error.type`, the class of the exception the handler threw.
-- `symfony.messenger.retries` counts deliveries that Messenger will retry. Deliveries that failed for the last time are the failed ones that weren't retried.
+</details>
 
-If you run several workers, give each one its own `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES`, so you can tell them apart.
+`messaging.client.consumed.messages` counts deliveries, including retries. Each delivery records one `messaging.process.duration` observation. Failed attempts have an `error.type`. A message that fails once and then succeeds contributes two deliveries, one failed duration, and one `symfony.messenger.retries`.
 
-### Step 6. Count the messages waiting in each queue
+### Count queued messages
 
-A worker that stopped can't report that messages are piling up, so count them from a separate command and run it on a schedule:
+Use an independent scheduled command so you can still see the backlog when all consumers have stopped. The gauge covers transports that implement Symfony's message count interface, including a countable failure transport.
+
+<details>
+<summary>Show QueueSizeCommand.php</summary>
 
 ```php title="src/Telemetry/QueueSizeCommand.php"
 <?php
@@ -374,68 +392,43 @@ final class QueueSizeCommand extends Command
 }
 ```
 
-It reports every transport that can count its messages, including the failure transport, so the same metric shows the backlog and the messages that failed for good. Doctrine, Redis, AMQP, and Amazon SQS transports can count. Run it every minute, from cron or another scheduler that starts it as its own process; it sends the gauge when it exits:
+</details>
 
-```sh
+Run it every minute as a separate process, for example from cron:
+
+```text title="crontab"
 * * * * * cd /app && bin/console app:telemetry:queue-size
 ```
 
-## Configure the endpoint
+To verify it, pause local consumption with a message waiting, run `bin/console app:telemetry:queue-size`, and compare the latest sample per transport with `bin/console messenger:stats`:
 
-Point the SDK at your local collector or at Everr as in [the PHP guide](/docs/integrations/php#configure-the-endpoint). Two things differ for Symfony:
-
-- Symfony finishes the response before the SDK exports under FPM, so users don't wait for it, but the FPM worker does before it takes the next request.
-- To turn off one instrumentation, list it in `OTEL_PHP_DISABLED_INSTRUMENTATIONS`, such as `symfony` or `doctrine`.
+```sh
+everr local query "SELECT Attributes['messaging.destination.name'] AS transport, argMax(Value, TimeUnix) AS queued
+  FROM metrics_gauge WHERE ServiceName = 'acme-api' AND MetricName = 'symfony.messenger.queue.messages'
+    AND TimeUnix >= now() - INTERVAL 15 MINUTE GROUP BY transport"
+```
 
 ## What is sent
 
-| Record           | Example name                        | Attributes                                                                                  |
-| ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| Request span     | `GET /orders/{id}`                  | `http.route`, `http.request.method`, `http.response.status_code`, `url.path`                |
-| Database span    | `SELECT orders`                     | `db.system.name`, `db.query.text`, `db.operation.name`, `db.namespace`, `server.address`    |
-| Messenger spans  | `DISPATCH App\Message\SendInvoice`  | `symfony.messenger.message`, `symfony.messenger.transport`; also `SEND` and `CONSUME` spans |
-| Log              | Your Monolog message                | Your context keys, the trace and span IDs                                                   |
-| Error            | Log with severity `ERROR` or higher | `exception.type`, `exception.message`, `exception.stacktrace`                               |
-| Messenger metric | `messaging.process.duration`        | `messaging.destination.name`, `error.type`, `everr.messaging.message.type`                  |
-| Queue metric     | `symfony.messenger.queue.messages`  | `messaging.destination.name`                                                                |
-
-Queries with bound parameters are recorded with their placeholders, such as `WHERE id = ?`. A value written into the SQL itself is recorded as written, so bind values rather than concatenating them.
-
-## Verify
-
-1. Open a page that queries the database, a page that fails, and a page that dispatches a message, and let a worker handle it.
-2. Check that each failure arrived as one error. Replace `acme-api` with your service name:
-
-```sh
-everr local query "SELECT Timestamp, SeverityText, Body, LogAttributes.\`exception.type\` AS type, TraceId FROM logs WHERE ServiceName = 'acme-api' AND SeverityNumber >= 17 AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp DESC LIMIT 20"
-```
-
-3. Check that the job joined the request's trace:
-
-```sh
-everr local query "SELECT TraceId, groupArray(SpanName) AS spans FROM traces WHERE ServiceName = 'acme-api' AND Timestamp >= now() - INTERVAL 15 MINUTE GROUP BY TraceId HAVING countIf(SpanName LIKE 'CONSUME %') > 0 AND countIf(SpanKind = 'Server') > 0 LIMIT 5"
-```
+| Once you add                 | Look for in Everr                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------- |
+| PHP runtime setup            | Memory, GC, OPcache, and CPU in **PHP Runtime**                                        |
+| Symfony instrumentation      | HTTP server spans and outgoing HttpClient spans                                        |
+| Monolog bridge and processor | Correlated logs, one Error for a reported controller exception, and a notice for a 404 |
+| Doctrine instrumentation     | Query spans with `db.query.text` and database attributes                               |
+| Route template listener      | Server spans grouped by path template and the `x-everr-route` header                   |
+| Messenger trace stamp        | Worker spans in the dispatching request's trace                                        |
+| Messenger metrics listener   | Delivery counts, processing durations, failures, and retries                           |
+| Scheduled queue command      | Latest backlog per transport, including the failure transport                          |
 
 ## Troubleshooting
 
-### Nothing arrives
-
-Check that FPM passes the `OTEL_*` variables to PHP: a value in Symfony's `.env` files doesn't reach the SDK. See [the PHP guide's troubleshooting](/docs/integrations/php#troubleshooting) for the other causes, and for an empty **PHP Runtime** dashboard.
-
-### Every query appears twice
-
-Both the Doctrine and the PDO instrumentation are installed. Remove one, or turn it off with `OTEL_PHP_DISABLED_INSTRUMENTATIONS`.
-
-### 404s show up as errors
-
-Add the `ClientErrorLevel` processor from step 2.
-
-### Worker metrics only arrive when the worker stops
-
-Add the `onRunning` listener from step 5, which exports them while the worker runs.
+- **No request trace.** Check [PHP Runtime](/docs/integrations/php#verify-php-runtime) for the same service. If metrics arrive, verify the `auto-symfony` package is installed and `symfony` is enabled in the FPM process.
+- **Every query appears twice.** Check whether both Doctrine and PDO instrumentation are enabled. Keep the one for the layer you use.
+- **404s appear in Errors.** Check that Monolog autoconfigures `ClientErrorLevel` for the OTLP handler.
+- **Worker metrics arrive only on shutdown.** Register `MessengerMetrics::onRunning` on the worker so it flushes periodically.
 
 ## Next steps
 
-- [Browser telemetry](/docs/integrations/browser-telemetry): send page views, web vitals, and browser errors, named after the routes in `x-everr-route`
 - [Build your first dashboard](/docs/quick-start/build-your-first-dashboard)
 - [Create your first alert](/docs/quick-start/create-your-first-alert)

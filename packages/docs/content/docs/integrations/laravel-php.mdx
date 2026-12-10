@@ -1,0 +1,73 @@
+---
+title: Laravel (PHP-FPM)
+description: Trace a Laravel request, its SQL queries, and queued jobs in Everr using the official OpenTelemetry PHP instrumentation. See reported exceptions alongside the request that failed.
+signals: [traces, logs, metrics, errors]
+icon: SiLaravel
+---
+
+Open a Laravel request in Everr to see the route it matched, the queries it ran, and the logs it wrote. One Composer package adds all three. If the request dispatches a queued job, you can follow it into a worker, including across retries.
+
+## Before you start
+
+This guide is for Laravel running on PHP-FPM. For the Go or Rust runtimes, follow [Laravel Go](/docs/integrations/laravel-go) or [Laravel Rust](/docs/integrations/laravel-rust).
+
+Use a PHP version supported by your app. Version 1.11 of the [official Laravel instrumentation](https://packagist.org/packages/open-telemetry/opentelemetry-auto-laravel) supports Laravel 10 through 13 and requires PHP 8.2 or newer. The examples below were verified with Laravel 12, PHP 8.4, and instrumentation 1.11.
+
+Start with the [PHP runtime setup](/docs/integrations/php#php-runtime-setup). It ends with a check in **PHP Runtime** and a link back to **Trace a Laravel request**. If your service already appears there, continue below.
+
+## Let your agent wire it up
+
+```text
+/everr-setup-telemetry Instrument this Laravel PHP-FPM app. Verify one request, its SQL query and logs, and one reported exception in Everr. If the app has a queue, follow a job from dispatch through a worker retry.
+```
+
+## Trace a Laravel request
+
+```sh
+composer require open-telemetry/opentelemetry-auto-laravel:^1.11
+```
+
+Open an existing route that reads from the database, then find the request under your service in Everr **Traces**. For a route defined as `orders/{id}`, you should see:
+
+- A server span named `GET /orders/{id}` for both `/orders/1` and `/orders/2`. Laravel supplies the route template.
+- A child span such as `sql SELECT`. Expand `db.query.text` to see the statement. A bound value appears as a placeholder. Values written directly in SQL are visible.
+- Any application logs written during that request, linked by trace ID. To try it locally, call `Log::info('order.lookup');` inside the route using Laravel's `Log` facade.
+
+Laravel's query and log watchers supply these signals. If your app already traces these queries with PDO or forwards these logs with an OTLP Monolog handler, disable the overlapping instrumentation to avoid recording them twice. You can keep your existing file and stderr log channels. [Instrumentation source](https://github.com/opentelemetry-php/contrib-auto-laravel/tree/1.11.0/src/Watchers)
+
+## Verify a reported exception
+
+Let a development route throw an exception that Laravel reports. Open its 500 server span and copy the trace ID. Replace `acme-api` and `<trace-id>` below. With Laravel's default exception reporting, expect one Error for the 500 and zero for a fresh unmatched 404.
+
+```sh
+everr local query "SELECT count() AS errors FROM logs
+  WHERE ServiceName = 'acme-api' AND Timestamp >= now() - INTERVAL 15 MINUTE
+    AND TraceId = '<trace-id>' AND SeverityNumber >= 17
+    AND notEmpty(toString(LogAttributes.\`exception.type\`))"
+```
+
+For a caught exception that should reach Errors, use Laravel's `report($e)` once. Logging the same exception again through a second reporting path can produce a second Error.
+
+## Optional queues and Horizon
+
+Give your worker process the same SDK environment and endpoint as FPM. Variables loaded by Laravel from its application `.env` arrive too late for SDK startup. Restart the worker under its process manager so it inherits the settings.
+
+1. Dispatch a job from a development HTTP request to an asynchronous queue. Keep its request trace ID.
+2. Process it with your usual worker. For a dedicated test queue, `php artisan queue:work --queue=<queue> --stop-when-empty` drains it and flushes telemetry on exit. If you already use Horizon, have its supervisor consume the Redis queue. Use `php artisan horizon:terminate` on deployment so your process manager launches it with the updated environment.
+3. Open the request trace and look for the producer span and a consumer span such as `process queues:default`. The instrumentation carries context in the job payload. With default job tracing, a retry adds another processing span to the same trace.
+
+To check the attempts for just that dispatch:
+
+```sh
+everr local query "SELECT Timestamp, ServiceName, SpanName, StatusCode FROM traces
+  WHERE TraceId = '<trace-id>' AND SpanKind = 'Consumer' AND SpanName LIKE 'process %'
+    AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp"
+```
+
+A job that throws once and succeeds on retry has two processing spans. The first has error status. Laravel can report each thrown attempt through the worker's exception handler, and that log can carry the worker command's trace ID. To count terminal failures, use Laravel's failed jobs or Horizon. Horizon also shows throughput and wait time in its own dashboard. [Laravel Horizon](https://laravel.com/php/docs/12.x/horizon)
+
+## Troubleshooting
+
+- **Runtime metrics arrive but requests are missing.** Hit a dynamic Laravel route through FPM. Check that the deployed Composer build includes `opentelemetry-auto-laravel`, that the extension is loaded in FPM, and that `OTEL_PHP_DISABLED_INSTRUMENTATIONS` leaves Laravel enabled.
+- **A 500 has a trace but no Error.** Check that Laravel reports the exception to a log channel that accepts its level, and that `OTEL_LOGS_EXPORTER=otlp` reaches FPM. A response that just sets status 500 has no exception to report.
+- **The worker is missing from the request trace.** Check the worker's environment and test with a freshly dispatched job. Compare the trace IDs after the test worker exits. Jobs implementing the instrumentation's `TracingLinked` or `TracingIsolated` contract deliberately start their own trace.
