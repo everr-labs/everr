@@ -148,6 +148,21 @@ export type SpanEvent = {
  */
 export type SendEvent = LogEvent | SpanEvent;
 
+/** The ids and the times (epoch milliseconds) of a span that the SDK sends. */
+export type SpanTiming = {
+  traceId: string;
+  spanId: string;
+  startTime: number;
+  endTime: number;
+};
+
+/**
+ * Sends one OTLP profile with its dictionary in its own profiles request,
+ * outside the batch, with the resource and the scope of the logs and the
+ * spans. The profile skips `beforeSend`, because that hook has no profile kind.
+ */
+export type EmitProfile = (profile: object, dictionary: object) => Promise<void>;
+
 /**
  * Runs on each log record and on each span, immediately before the SDK puts the
  * item in its queue. It discards the item if it returns null. If not, it can
@@ -206,6 +221,7 @@ type Emitter = [
   exitFlush: () => void,
   emitSpan: EmitSpan,
   emitNow: EmitNow,
+  emitProfile: EmitProfile,
 ];
 
 /**
@@ -294,8 +310,9 @@ export function createEmitter(
   beforeSend?: BeforeSend,
   /** The span active at the time of the log, when there is one. */
   activeSpan?: (time?: number) => SpanContext | undefined,
-  /** Sees each item that passes the hook, before it goes in a queue or a request. */
-  observe?: (item: SendEvent) => void,
+  /** Sees each item that passes the hook, before it goes in a queue or a
+   * request. A span also gives its ids and its times. */
+  observe?: (item: SendEvent, span?: SpanTiming) => void,
 ): Emitter {
   const resource = toKeyValues(resourceAttributes);
   let queue: OtlpLogRecord[] = [];
@@ -336,10 +353,11 @@ export function createEmitter(
     unrouted = [];
   };
 
-  // One function makes the OTLP envelope for the two signals. The three keys
+  // One function makes the OTLP envelope for all the signals. The three keys
   // are different only in their names: resourceLogs, scopeLogs, and logRecords
   // for the logs, and resourceSpans and the equivalent names for the spans.
-  const build = (kind: string, listKey: string, items: unknown[]) =>
+  // A profiles request also carries its dictionary next to the resources.
+  const build = (kind: string, listKey: string, items: unknown[], dictionary?: object) =>
     JSON.stringify({
       [`resource${kind}`]: [
         {
@@ -347,6 +365,7 @@ export function createEmitter(
           [`scope${kind}`]: [{ scope, [listKey]: items }],
         },
       ],
+      dictionary,
     });
   const buildLogs = () => build("Logs", "logRecords", queue);
   const buildSpans = () => build("Spans", "spans", spanQueue);
@@ -581,7 +600,7 @@ export function createEmitter(
       links,
     });
     if (item?.kind !== "span") return;
-    observe?.(item);
+    observe?.(item, { traceId, spanId, startTime, endTime });
     const wireLinks = item.links?.map((link) => {
       const attributes = toKeyValues(link.attributes ?? {});
       return {
@@ -607,5 +626,8 @@ export function createEmitter(
     schedule();
   };
 
-  return [emit, flush, exitFlush, emitSpan, emitNow];
+  const emitProfile: EmitProfile = (profile, dictionary) =>
+    post("profiles", build("Profiles", "profiles", [profile], dictionary));
+
+  return [emit, flush, exitFlush, emitSpan, emitNow, emitProfile];
 }

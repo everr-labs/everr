@@ -2,7 +2,7 @@ import type { SpanContext } from "@opentelemetry/api";
 import { attributionAttributes } from "./attribution.js";
 import type { InstrumentationContext } from "./instrumentations/runtime.js";
 import { type NavigationListener, watchNavigation } from "./navigation.js";
-import { createEmitter, noop, type SendEvent } from "./pipeline/emitter.js";
+import { createEmitter, noop, type SendEvent, type SpanTiming } from "./pipeline/emitter.js";
 import { createEnvelope } from "./pipeline/envelope.js";
 import { createTracer } from "./pipeline/tracer.js";
 import { resolveTransport } from "./pipeline/transport.js";
@@ -62,8 +62,8 @@ export class WebSDK {
     const [rotate, current] = createSessionContext(location.href, document.referrer);
 
     let activeSpan: (time?: number) => SpanContext | undefined = () => undefined;
-    const recordListeners = new Set<(item: SendEvent) => void>();
-    const [emit, flush, exitFlush, emitSpan, emitNow] = createEmitter(
+    const recordListeners = new Set<(item: SendEvent, span?: SpanTiming) => void>();
+    const [emit, flush, exitFlush, emitSpan, emitNow, emitProfile] = createEmitter(
       ...transport,
       // The resource does not contain the viewport, and this is correct. The
       // viewport changes when the user changes the window size. Thus each
@@ -95,8 +95,8 @@ export class WebSDK {
       createEnvelope(current),
       options.beforeSend,
       (time) => activeSpan(time),
-      (item) => {
-        for (const listener of recordListeners) listener(item);
+      (item, span) => {
+        for (const listener of recordListeners) listener(item, span);
       },
     );
     // This is the only connection of the package functions to this pipeline.
@@ -129,6 +129,7 @@ export class WebSDK {
     const ctx: InstrumentationContext = {
       emit,
       emitNow,
+      emitProfile,
       tracer: sdkTracer,
       ids: () => ({ visitorId: visitorId(), sessionId: sessionId() }),
       route: () => routePattern(current().url) ?? null,

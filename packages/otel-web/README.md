@@ -37,6 +37,7 @@ Without a key or an endpoint, a production build resolves to an inert client tha
 | `interactions()` | Clicks and submits                                                             |
 | `performance()`  | Web vitals and slow-interaction spans                                          |
 | `network()`      | `fetch` and XHR as client spans                                                |
+| `profiling()`    | JS profiles of slow interactions (opt-in, Chromium only)                       |
 
 Wrap any instrumentation in `sampled(instrumentation, rate)` to capture a fraction of sessions, for example `sampled(performance(), 0.1)`.
 
@@ -45,6 +46,30 @@ Wrap any instrumentation in `sampled(instrumentation, rate)` to capture a fracti
 `network()` captures both `fetch` and XMLHttpRequest. XHR spans run from `send()` through completion, including synchronous requests. Both transports use the same request route resolver, `x-everr-route` response header, URL sanitization, and `tracePropagationTargets` option. Cross-origin propagation requires the server to allow `traceparent` in its CORS headers; reading a cross-origin route echo also requires `Access-Control-Expose-Headers: x-everr-route`.
 
 Everr owns XHR trace propagation: do not set `traceparent` yourself or use another XHR tracing library alongside `network()`. XHR appends repeated header values, which would produce an invalid trace header. HTTP 4xx/5xx responses, timeouts, and network failures mark the span as an error; intentional XHR cancellation does not. Shutdown restores the patched methods and discards unfinished XHR observations without cancelling application requests.
+
+### Profiling slow interactions
+
+`profiling()` records where the main thread spent its time during each `slow_interaction` span of `performance()`, and sends it as an OTLP profile linked to that span.
+
+```ts
+import { performance, profiling, sampled, WebSDK } from "@everr/otel-web";
+
+new WebSDK({
+  serviceName: "acme-web",
+  ingestKey: import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY,
+  instrumentations: [performance(), sampled(profiling(), 0.1)],
+});
+```
+
+It uses the JS Self-Profiling API, so it runs only in Chromium browsers, and only when the document response has this header:
+
+```http
+Document-Policy: js-profiling
+```
+
+Elsewhere it does nothing (with a console warning in `dev` when the header is missing). The profiler samples the main thread every 10 ms for the whole page life, because the SDK knows an interaction is slow only after it ends. That costs CPU time on every page, so profile a fraction of sessions with `sampled()`.
+
+Each frame keeps its line and column, so a source map can resolve minified code. A profile goes out in its own request to `/v1development/profiles` a moment after its span ends. It skips `beforeSend` and the batch. A slow interaction just before the page unloads can miss its profile.
 
 ### Event and span timestamps
 
@@ -236,7 +261,7 @@ new WebSDK({
 });
 ```
 
-`ingestKey`, `endpoint`, and `dev` are unused in this mode. Delivery stays best-effort: a throwing or rejecting `send` is swallowed exactly as a failed fetch is. Returning a promise makes `flush()` await it. The browser keepalive byte budget does not apply, so the exit flush ships the whole batch instead of truncating it.
+`signal` is `"logs"`, `"traces"`, or, with `profiling()`, `"profiles"`. `ingestKey`, `endpoint`, and `dev` are unused in this mode. Delivery stays best-effort: a throwing or rejecting `send` is swallowed exactly as a failed fetch is. Returning a promise makes `flush()` await it. The browser keepalive byte budget does not apply, so the exit flush ships the whole batch instead of truncating it.
 
 ## Server rendering
 

@@ -11,7 +11,13 @@
 // does not hide it.
 
 import type { Tracer } from "@opentelemetry/api";
-import type { AttrValue, EmitNow, SendEvent } from "../pipeline/emitter.js";
+import type {
+  AttrValue,
+  EmitNow,
+  EmitProfile,
+  SendEvent,
+  SpanTiming,
+} from "../pipeline/emitter.js";
 import type { PageContext } from "../state/session.js";
 
 /**
@@ -41,6 +47,8 @@ export interface InstrumentationContext {
    * and the SDK then does not refresh the current session.
    */
   emitNow: EmitNow;
+  /** Sends one OTLP profile, as `EmitProfile` says. */
+  emitProfile: EmitProfile;
   /**
    * The OTel tracer of the SDK. The traces pipeline sends a completed span.
    * The SDK has no context manager, and thus its rule for the active span is
@@ -80,10 +88,11 @@ export interface InstrumentationContext {
   /**
    * Adds a listener for each log record and span that the SDK sends, after the
    * `beforeSend` hook keeps it. Thus a listener sees only what leaves the page,
-   * the records that it sends itself with `emitNow` too. This function returns
-   * the function that removes the listener.
+   * the records that it sends itself with `emitNow` too. For a span, the
+   * listener also gets its ids and its times. This function returns the
+   * function that removes the listener.
    */
-  onRecord(listener: (item: SendEvent) => void): () => void;
+  onRecord(listener: (item: SendEvent, span?: SpanTiming) => void): () => void;
   /** The `dev` option of the WebSDK. */
   dev: boolean;
 }
