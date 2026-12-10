@@ -9,14 +9,6 @@ icon: SiLaravel
 
 The `everr-laravel-rust` crate adds the rest. It sends your log lines to the same endpoint, and turns every failure Laravel reports, whether a request, job, or command error or a panic, into an error that Everr groups by where it happened.
 
-<Callout type="warn" title="In development">
-  The `everr-laravel-rust` crate and the Laravel Rust setup in the `everr-setup-telemetry` skill are
-  still in development, in [everr-labs/everr#736](https://github.com/everr-labs/everr/pull/736).
-  Until they're released, `cargo add everr-laravel-rust` and the Agent setup below don't work yet.
-  Laravel's own trace export works today: enable the `opentelemetry` feature and [configure the
-  endpoint](#configure-the-endpoint).
-</Callout>
-
 ## Let your agent wire it up
 
 ```text
@@ -30,7 +22,7 @@ The Agent enables Laravel's tracing, adds `everr-laravel-rust`, and verifies the
 Enable the `opentelemetry` feature on `laravel-rust` in `Cargo.toml`. The starter app leaves it off. Keep your database feature:
 
 ```toml title="Cargo.toml"
-laravel-rust = { version = "0.1", features = ["database-postgres", "opentelemetry"] }
+laravel-rust = { version = "0.3", features = ["database-postgres", "opentelemetry"] }
 ```
 
 Add the crate:
@@ -154,7 +146,8 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 - **Your application's log lines**, as written, with the trace of the request or job they ran in. Keep secrets and personal data out of them.
 - **One error per failure**, with its type, message, location, and causes. Panics are recorded as fatal, including panics outside a request or job, such as in a spawned task. When the failure comes from a framework error, such as a database or HTTP client error, Laravel's summary (for example `database error 22P02`) replaces the error's text, which can quote query values, URLs, or response bodies.
 - **Laravel's own log lines**, with only the fields Laravel itself exports with its traces. Lines that quote message content, such as mail recipients or subjects, stay local.
-- **Warnings and errors from dependencies**, such as a database pool timeout or a reset connection. Their lower-level lines stay local, and so do SQLx's statement lines at any level, since they can quote SQL literals or payloads.
+- **Warnings and errors from dependencies**, such as a database pool timeout or a reset connection. Their lower-level lines stay local, since they can quote SQL, payloads, or other data.
+- **Request paths**, as written: Laravel records each request's path on its span (`url.path`) and in its request line, which it logs at `debug` outside local development. A path that holds a token or personal data, such as a password reset link, is sent too, so keep secrets in the request body or a header instead.
 
 ## Verify
 
