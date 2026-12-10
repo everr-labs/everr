@@ -92,6 +92,7 @@ export type BillingDependencies = {
 };
 export type BillingErrorCode =
   | "already_active"
+  | "email_not_verified"
   | "unavailable"
   | "identity_conflict"
   | "customer_missing"

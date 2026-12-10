@@ -4,12 +4,14 @@ import { Input } from "@everr/ui/components/input";
 import { Label } from "@everr/ui/components/label";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { getMcpVerificationRedirect, mcpConsentPath } from "#app/common/mcp-consent.ts";
 import { returnToSchema } from "#app/common/return-to.ts";
 import { authClient } from "#app/lib/auth-client.ts";
 import {
+  AuthPageError,
   AuthPageHeader,
   AuthProviderSeparator,
   buildAuthErrorCallbackURL,
@@ -19,23 +21,39 @@ import {
 const SignInSearchSchema = z.object({
   redirect: returnToSchema.optional(),
   email: z.string().optional(),
+  error: z.string().optional(),
 });
 
 export const Route = createFileRoute("/_welcome/_guest/auth/sign-in")({
   validateSearch: SignInSearchSchema,
+  beforeLoad: ({ context, search }) => {
+    if (context.requireEmailVerification && search.error === "email_not_verified") {
+      throw redirect({
+        to: "/auth/verify-email",
+        search: { redirect: search.redirect, source: "google" },
+        replace: true,
+      });
+    }
+  },
   component: SignIn,
 });
 
 function SignIn() {
-  const { googleSignInEnabled } = Route.useRouteContext();
+  const { googleSignInEnabled, requireEmailVerification } = Route.useRouteContext();
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
-  const { redirect: redirectTo, email: prefillEmail } = Route.useSearch();
+  const { redirect: redirectTo, email: prefillEmail, error: googleError } = Route.useSearch();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const callbackURL = redirectTo ?? "/";
+  const verificationRedirect =
+    redirectTo ??
+    (requireEmailVerification
+      ? getMcpVerificationRedirect(router.history.location.search)
+      : undefined);
+  const callbackURL = verificationRedirect ?? "/";
   const errorCallbackURL = buildAuthErrorCallbackURL("/auth/sign-in", {
-    redirect: redirectTo,
+    redirect: verificationRedirect,
     email: prefillEmail,
   });
 
@@ -55,13 +73,27 @@ function SignIn() {
         });
 
         if (result.error) {
+          if (requireEmailVerification && result.error.code === "EMAIL_NOT_VERIFIED") {
+            await navigate({
+              to: "/auth/verify-email",
+              search: { redirect: verificationRedirect },
+              state: (state) => ({ ...state, verificationEmail: value.email }),
+              replace: true,
+            });
+            return;
+          }
           setError(result.error.message ?? "Sign in failed. Please try again.");
           return;
         }
 
         // Nothing read while signed out, or by a previous session, carries over.
         queryClient.clear();
-        await navigate({ href: redirectTo ?? "/" });
+        // Better Auth already follows the OAuth provider's redirect after sign-in.
+        if (result.data?.redirect && result.data.url) return;
+        await navigate({
+          href: redirectTo ?? "/",
+          reloadDocument: requireEmailVerification && redirectTo?.startsWith(`${mcpConsentPath}?`),
+        });
       } catch {
         setError("An unexpected error occurred. Please try again.");
       } finally {
@@ -139,18 +171,17 @@ function SignIn() {
           </Link>
         </div>
 
-        {error && (
-          <p className="text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <AuthPageError
+          error={error}
+          googleError={requireEmailVerification ? googleError : undefined}
+        />
 
         <Button type="submit" className="w-full" disabled={isSubmitting} loading={isSubmitting}>
           Sign in
         </Button>
       </form>
 
-      <productUI.SignInFooter redirect={redirectTo} email={prefillEmail} />
+      <productUI.SignInFooter redirect={verificationRedirect} email={prefillEmail} />
     </>
   );
 }

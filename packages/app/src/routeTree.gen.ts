@@ -35,6 +35,7 @@ import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authen
 import { Route as routesAuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings/-organization'
 import { Route as appRoutesWelcomeSignedInAccessRequiredRouteImport } from './app/routes/_welcome/_signedIn/access-required'
 import { Route as WelcomeAuthErrorRouteImport } from './routes/_welcome/auth/error'
+import { Route as WelcomeAuthVerifyEmailRouteImport } from './routes/_welcome/auth/verify-email'
 import { Route as WelcomeInviteDotinvitationIdRouteImport } from './routes/_welcome/invite.$invitationId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiCliMeRouteImport } from './routes/api/cli/me'
@@ -237,6 +238,11 @@ const appRoutesWelcomeSignedInAccessRequiredRoute =
 const WelcomeAuthErrorRoute = WelcomeAuthErrorRouteImport.update({
   id: '/auth/error',
   path: '/auth/error',
+  getParentRoute: () => routes_welcomeRoute,
+} as any)
+const WelcomeAuthVerifyEmailRoute = WelcomeAuthVerifyEmailRouteImport.update({
+  id: '/auth/verify-email',
+  path: '/auth/verify-email',
   getParentRoute: () => routes_welcomeRoute,
 } as any)
 const WelcomeInviteDotinvitationIdRoute =
@@ -763,6 +769,7 @@ export interface FileRoutesByFullPath {
   '/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
   '/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
+  '/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -844,6 +851,7 @@ export interface FileRoutesByTo {
   '/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
   '/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
+  '/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -926,6 +934,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
   '/_welcome/_signedIn/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/_welcome/auth/error': typeof WelcomeAuthErrorRoute
+  '/_welcome/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/_welcome/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -1018,6 +1027,7 @@ export interface FileRouteTypes {
     | '/settings/organization'
     | '/access-required'
     | '/auth/error'
+    | '/auth/verify-email'
     | '/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1099,6 +1109,7 @@ export interface FileRouteTypes {
     | '/users-management'
     | '/access-required'
     | '/auth/error'
+    | '/auth/verify-email'
     | '/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1180,6 +1191,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/organization'
     | '/_welcome/_signedIn/access-required'
     | '/_welcome/auth/error'
+    | '/_welcome/auth/verify-email'
     | '/_welcome/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1451,6 +1463,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/error'
       fullPath: '/auth/error'
       preLoaderRoute: typeof WelcomeAuthErrorRouteImport
+      parentRoute: typeof routes_welcomeRoute
+    }
+    '/_welcome/auth/verify-email': {
+      id: '/_welcome/auth/verify-email'
+      path: '/auth/verify-email'
+      fullPath: '/auth/verify-email'
+      preLoaderRoute: typeof WelcomeAuthVerifyEmailRouteImport
       parentRoute: typeof routes_welcomeRoute
     }
     '/_welcome/invite/$invitationId': {
@@ -2376,6 +2395,7 @@ interface routes_welcomeRouteChildren {
   routesWelcome_signedInRoute: typeof routesWelcome_signedInRouteWithChildren
   appRoutesWelcomeSetupRoute: typeof appRoutesWelcomeSetupRoute
   WelcomeAuthErrorRoute: typeof WelcomeAuthErrorRoute
+  WelcomeAuthVerifyEmailRoute: typeof WelcomeAuthVerifyEmailRoute
   WelcomeInviteDotinvitationIdRoute: typeof WelcomeInviteDotinvitationIdRoute
 }
 
@@ -2384,6 +2404,7 @@ const routes_welcomeRouteChildren: routes_welcomeRouteChildren = {
   routesWelcome_signedInRoute: routesWelcome_signedInRouteWithChildren,
   appRoutesWelcomeSetupRoute: appRoutesWelcomeSetupRoute,
   WelcomeAuthErrorRoute: WelcomeAuthErrorRoute,
+  WelcomeAuthVerifyEmailRoute: WelcomeAuthVerifyEmailRoute,
   WelcomeInviteDotinvitationIdRoute: WelcomeInviteDotinvitationIdRoute,
 }
 

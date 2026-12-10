@@ -4,6 +4,7 @@ import { entry } from "@composition/entry";
 import { analytics } from "@composition/analytics";
 
 import { getGithubConfiguration } from "#app/integrations/github/configuration.ts";
+import { requireEmailVerification } from "#app/identity/server.ts";
 import { expectOrganization } from "#app/lib/expected-organization.ts";
 import { socialProviders } from "#app/lib/auth-providers.server.ts";
 import { mailer } from "#app/lib/mailer.server.ts";
@@ -52,6 +53,7 @@ const getRootContext = createServerFn({ method: "GET" }).handler(async () => {
   const consentValue = getCookie(CONSENT_COOKIE);
   return {
     emailEnabled: mailer !== null,
+    requireEmailVerification,
     googleSignInEnabled: Boolean(socialProviders?.google),
     githubEnabled: Boolean(getGithubConfiguration()),
     session:
@@ -96,6 +98,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           session: null,
           consent: undefined,
           emailEnabled: false,
+          requireEmailVerification: false,
           googleSignInEnabled: false,
           githubEnabled: false,
         };

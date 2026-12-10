@@ -73,6 +73,10 @@ export function OrganizationCreation({
     try {
       const result = await createOrganization({ data: parsed.data });
       if (!mounted.current) return;
+      if (result.kind === "verification_required") {
+        await router.navigate({ to: "/auth/verify-email", search: { redirect: returnTo } });
+        return;
+      }
       if (result.kind === "checkout") {
         await new Promise<void>((resolve) =>
           setTimeout(resolve, Math.max(0, start + ORGANIZATION_SETUP_MINIMUM_MS - Date.now())),

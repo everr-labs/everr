@@ -44,6 +44,7 @@ import { createOrganizationTaskList } from "./runtime";
 
 let fixture: TestDatabase;
 let auth: ReturnType<typeof createAuth>;
+let verificationToken: string | undefined;
 function createAuth(
   afterCreateOrganization?: (input: {
     organization: { id: string; metadata?: unknown };
@@ -53,7 +54,13 @@ function createAuth(
   return betterAuth({
     baseURL: "http://localhost:3000",
     secret: "organization-lifecycle-test-secret-long-enough",
-    emailAndPassword: { enabled: true },
+    emailAndPassword: { enabled: true, requireEmailVerification: Boolean(afterCreateSession) },
+    emailVerification: {
+      autoSignInAfterVerification: true,
+      async sendVerificationEmail({ token }) {
+        verificationToken = token;
+      },
+    },
     database: organizationLifecycleAdapter(fixture.db as unknown as Database),
     databaseHooks: {
       session: { create: { after: afterCreateSession } },
@@ -80,6 +87,7 @@ beforeAll(async () => {
 });
 afterAll(async () => fixture?.close());
 beforeEach(async () => {
+  verificationToken = undefined;
   clickhouseMocks.provision.mockReset();
   clickhouseMocks.deprovision.mockReset();
   await fixture.truncate();
@@ -187,6 +195,15 @@ async function signup(email = "owner@example.com") {
   return new Headers({ cookie: response.headers.get("set-cookie") ?? "" });
 }
 
+async function verifySignup() {
+  if (!verificationToken) throw new Error("Missing verification token");
+  const response = await auth.api.verifyEmail({
+    query: { token: verificationToken },
+    asResponse: true,
+  });
+  return new Headers({ cookie: response.headers.get("set-cookie") ?? "" });
+}
+
 it("protects provisioning metadata through actual create and update endpoints while preserving other metadata", async () => {
   const headers = await signup();
   const created = await auth.api.createOrganization({
@@ -279,9 +296,11 @@ function enableAutomaticOrganizations() {
   );
 }
 
-it("creates and selects an automatic Hobby organization after email signup commits", async () => {
+it("creates and selects an automatic Hobby organization after verifying an email signup", async () => {
   enableAutomaticOrganizations();
-  const headers = await signup();
+  await signup();
+  expect(await jobs()).toEqual([]);
+  const headers = await verifySignup();
   const session = await auth.api.getSession({ headers });
   const [created] = await fixture.db.select().from(organization);
   expect(created).toMatchObject({
@@ -327,18 +346,20 @@ it("keeps invited email signups without an unrelated automatic organization", as
     expiresAt: new Date(Date.now() + 60_000),
   });
   enableAutomaticOrganizations();
-  const headers = await signup("invited@example.com");
+  await signup("invited@example.com");
+  const headers = await verifySignup();
   const session = await auth.api.getSession({ headers });
   expect(session?.session.activeOrganizationId).toBeNull();
   expect(await fixture.db.select().from(organization)).toHaveLength(1);
   expect(await jobs()).toEqual([PROVISION_ORGANIZATION_TASK]);
 });
 
-it("preserves the signup session if automatic organization enqueueing fails", async () => {
+it("preserves the verified session if automatic organization enqueueing fails", async () => {
   enableAutomaticOrganizations();
   await rejectEnqueues();
   try {
-    const headers = await signup();
+    await signup();
+    const headers = await verifySignup();
     const session = await auth.api.getSession({ headers });
     expect(session?.user.email).toBe("owner@example.com");
     expect(session?.session.activeOrganizationId).toBeNull();

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { BillingError } from "../billing/types";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
@@ -54,6 +55,13 @@ beforeEach(() => vi.resetAllMocks());
 it("passes the authenticated org and user to upgrade", async () => {
   await startOrgCheckout({ data: { slug: "pro" } });
   expect(mocks.start).toHaveBeenCalledWith("org", "owner");
+});
+it("returns an unverified buyer to billing after verifying their address", async () => {
+  mocks.start.mockRejectedValueOnce(new BillingError("email_not_verified", "Verify your email."));
+  const { url } = await startOrgCheckout({ data: { slug: "pro" } });
+  const next = new URL(url, "https://app.example");
+  expect(next.pathname).toBe("/auth/verify-email");
+  expect(next.searchParams.get("redirect")).toBe("/settings/organization/billing");
 });
 it("scopes confirmation to the authenticated org and user", async () => {
   await confirmOrgCheckout({ data: { checkoutId: "checkout" } });

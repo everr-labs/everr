@@ -45,6 +45,25 @@ export function AuthProviderSeparator() {
   );
 }
 
+export function AuthPageError({
+  error,
+  googleError,
+}: {
+  error: string | null;
+  googleError?: string;
+}) {
+  if (!error && !googleError) return null;
+
+  return (
+    <p className="text-xs text-destructive" role="alert">
+      {error ??
+        (googleError === "account_not_linked"
+          ? "We couldn't link your Google account. Sign in with your Everr password first. If prompted, verify your email before trying Google again."
+          : "Google sign-in failed. Please try again.")}
+    </p>
+  );
+}
+
 export function GoogleAuthButton({
   callbackURL,
   errorCallbackURL,

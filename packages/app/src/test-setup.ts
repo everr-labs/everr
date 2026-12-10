@@ -173,6 +173,7 @@ vi.mock("#app/lib/serverFn.ts", async () => {
 // ---------------------------------------------------------------------------
 
 vi.mock("#app/identity/server.ts", () => ({
+  requireEmailVerification: false,
   auth: {
     deleteAccount: vi.fn(),
     api: {

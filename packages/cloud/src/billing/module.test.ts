@@ -29,7 +29,7 @@ const schema = { ...coreSchema, ...cloudSchema };
 const client = new PGlite();
 const database = drizzle(client, { schema });
 await client.exec(`
-CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, updated_at timestamp NOT NULL DEFAULT now());
+CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE, email_verified boolean NOT NULL DEFAULT true, updated_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL UNIQUE, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE member (id text PRIMARY KEY, organization_id text NOT NULL REFERENCES organization(id), user_id text NOT NULL REFERENCES "user"(id), role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
 CREATE TABLE org_subscription (org_id text PRIMARY KEY REFERENCES organization(id), polar_subscription_id text NOT NULL, polar_product_id text NOT NULL, status text NOT NULL, current_period_end timestamp, cancel_at_period_end boolean NOT NULL DEFAULT false, polar_modified_at timestamp NOT NULL, updated_at timestamp NOT NULL DEFAULT now());
@@ -226,6 +226,108 @@ async function paidNew() {
     },
   };
 }
+
+it("creates no checkout intent or Polar resources for an unverified owner", async () => {
+  await database
+    .update(schema.user)
+    .set({ emailVerified: false })
+    .where(eq(schema.user.id, "owner"));
+
+  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
+    code: "email_not_verified",
+  });
+
+  expect(await database.select().from(schema.proOrganizationCheckout)).toEqual([]);
+  for (const operation of Object.values(gateway)) expect(operation).not.toHaveBeenCalled();
+});
+
+it("rechecks verification before creating a Polar team after a customer lookup", async () => {
+  gateway.findCustomer.mockImplementationOnce(async () => {
+    await database
+      .update(schema.user)
+      .set({ emailVerified: false })
+      .where(eq(schema.user.id, "owner"));
+    return null;
+  });
+
+  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
+    code: "email_not_verified",
+  });
+  expect(gateway.createTeam).not.toHaveBeenCalled();
+  expect(gateway.createCheckout).not.toHaveBeenCalled();
+  expect(await database.select().from(schema.proOrganizationCheckout)).toMatchObject([
+    { ownerId: "owner", polarCustomerId: null, checkoutId: null },
+  ]);
+});
+
+it("gates an upgrade on the actor while preserving the choice of billing owner", async () => {
+  await database
+    .update(schema.user)
+    .set({ emailVerified: false })
+    .where(eq(schema.user.id, "owner"));
+
+  await expect(billing.startUpgradeCheckout("org", "owner")).rejects.toMatchObject({
+    code: "email_not_verified",
+  });
+  for (const operation of Object.values(gateway)) expect(operation).not.toHaveBeenCalled();
+
+  await expect(upgrade()).resolves.toMatchObject({ url: expect.stringContaining("/checkout/") });
+  expect(gateway.createTeam).toHaveBeenCalledExactlyOnceWith({
+    orgId: "org",
+    name: "Acme",
+    owner: expect.objectContaining({ id: "owner" }),
+  });
+  expect(gateway.createCheckout).toHaveBeenCalledOnce();
+});
+
+it("keeps a legacy paid checkout recoverable until its owner verifies", async () => {
+  const { c, event } = await paidNew();
+  await database
+    .update(schema.user)
+    .set({ emailVerified: false })
+    .where(eq(schema.user.id, "owner"));
+
+  await expect(billing.startNewOrganizationCheckout("owner", "New")).rejects.toMatchObject({
+    code: "email_not_verified",
+  });
+  await expect(
+    billing.completeNewOrganizationCheckout(c.id, "owner", createOrganization),
+  ).resolves.toEqual({
+    status: "verification_required",
+  });
+  await expect(billing.syncSubscription(event, createOrganization)).rejects.toMatchObject({
+    code: "email_not_verified",
+  });
+  expect(await database.select().from(schema.proOrganizationCheckout)).toMatchObject([
+    { checkoutId: c.id, completedAt: null },
+  ]);
+  expect(await database.select().from(schema.organization)).toHaveLength(1);
+  expect(await database.select().from(schema.member)).toHaveLength(4);
+  expect(await database.select().from(schema.organizationBilling)).toHaveLength(1);
+  expect(await database.select().from(schema.orgSubscription)).toEqual([]);
+  expect(createOrganization).not.toHaveBeenCalled();
+
+  await database
+    .update(schema.user)
+    .set({ emailVerified: true })
+    .where(eq(schema.user.id, "owner"));
+  await expect(billing.startNewOrganizationCheckout("owner", "New")).resolves.toMatchObject({
+    url: expect.stringContaining(encodeURIComponent(c.id)),
+  });
+  await billing.syncSubscription(event, createOrganization);
+  await expect(
+    billing.completeNewOrganizationCheckout(c.id, "owner", createOrganization),
+  ).resolves.toMatchObject({
+    status: "completed",
+  });
+  expect(createOrganization).toHaveBeenCalledOnce();
+  expect(gateway.createTeam).toHaveBeenCalledOnce();
+  expect(gateway.createCheckout).toHaveBeenCalledOnce();
+  expect(await database.select().from(schema.organization)).toHaveLength(2);
+  expect(await database.select().from(schema.member)).toHaveLength(5);
+  expect(await database.select().from(schema.organizationBilling)).toHaveLength(2);
+  expect(await database.select().from(schema.orgSubscription)).toHaveLength(1);
+});
 
 it("does not contact Polar for a new Hobby owner, then creates its team at the first checkout", async () => {
   await client.exec("DELETE FROM member WHERE user_id <> 'owner'");

@@ -12,13 +12,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
   googleEnabled: true,
   emailEnabled: false,
+  requireEmailVerification: false,
   session: null as {
     user: { id: string; name: string; email: string; emailVerified: boolean };
     session: { activeOrganizationId: null };
@@ -72,6 +73,7 @@ const retained = new Set([
   sharedRouteModules.signup,
   sharedRouteModules.invitation,
   sharedRouteModules.signedIn,
+  sharedRouteModules.verification,
   sourceModule("../../routes/_welcome/_signedIn/_organization.tsx"),
   sourceModule("../../routes/_welcome/_signedIn/_organization/organization-setup.tsx"),
   sourceModule("../../routes/_welcome/_signedIn/choose-organization.tsx"),
@@ -88,6 +90,7 @@ for (const path of [
         session: mocks.session,
         googleSignInEnabled: mocks.googleEnabled,
         emailEnabled: mocks.emailEnabled,
+        requireEmailVerification: mocks.requireEmailVerification,
       }),
       component: function Component() {
         const { queryClient } = Route.useRouteContext();
@@ -117,14 +120,18 @@ function signUpInvitedUser() {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   mocks.googleEnabled = true;
   mocks.emailEnabled = false;
+  mocks.requireEmailVerification = false;
   mocks.session = null;
   mocks.signup.mockReset().mockImplementation(async () => signUpInvitedUser());
   mocks.social.mockReset();
   mocks.verification.mockReset().mockResolvedValue({ error: null });
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
+
+afterEach(() => vi.useRealTimers());
 
 function invitationSignupRouter() {
   const queryClient = new QueryClient();
@@ -190,6 +197,61 @@ it.each([
     expect(screen.queryByLabelText("Organization name")).toBeNull();
   },
 );
+
+it("keeps an invited email signup signed out until verification returns it to the invitation", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  mocks.emailEnabled = true;
+  mocks.requireEmailVerification = true;
+  mocks.googleEnabled = false;
+  mocks.signup.mockResolvedValue({ data: { token: null }, error: null });
+  const router = invitationSignupRouter();
+  render(<RouterProvider router={router} />);
+
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Create account" }));
+  await user.type(await screen.findByLabelText("Name"), "Invited User");
+  await user.type(screen.getByLabelText("Password"), "test-password-123");
+  await user.click(screen.getByRole("button", { name: "Sign up" }));
+
+  expect(await screen.findByRole("heading", { name: "Verify your email" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+  expect(mocks.signup).toHaveBeenCalledWith(
+    expect.objectContaining({ callbackURL: "/invite/invitation-123" }),
+  );
+  expect(screen.getByLabelText("Email")).toHaveValue("invited@example.com");
+  expect(screen.getByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
+  expect(mocks.verification).not.toHaveBeenCalled();
+
+  act(() => {
+    vi.advanceTimersByTime(30_000);
+  });
+  await user.click(screen.getByRole("button", { name: "Send verification email" }));
+  expect(mocks.verification).toHaveBeenCalledWith({
+    email: "invited@example.com",
+    callbackURL: "/auth/verify-email?redirect=%2Finvite%2Finvitation-123&callback=true",
+  });
+  expect(await screen.findByRole("status")).toHaveTextContent("Check your inbox");
+
+  signUpInvitedUser();
+  if (!mocks.session) throw new Error("Missing invited session");
+  mocks.session.user.emailVerified = true;
+  await router.navigate({
+    href: "/auth/verify-email?redirect=%2Finvite%2Finvitation-123&callback=true",
+  });
+  expect(await screen.findByRole("button", { name: "Accept" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/invite/invitation-123");
+});
+
+it("applies the same cooldown to resending from a Cloud invitation with a legacy session", async () => {
+  mocks.emailEnabled = true;
+  mocks.requireEmailVerification = true;
+  signUpInvitedUser();
+  render(<RouterProvider router={invitationSignupRouter()} />);
+
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Send verification email" }));
+  expect(await screen.findByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
+});
 
 vi.mock("../../organization-provisioning/actions", () => ({
   completeOrganizationSetup: vi.fn().mockResolvedValue(undefined),

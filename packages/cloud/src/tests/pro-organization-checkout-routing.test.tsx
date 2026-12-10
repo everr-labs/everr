@@ -137,3 +137,28 @@ it("shows the shared setup view while payment confirmation is pending", async ()
   expect(mocks.select).not.toHaveBeenCalled();
   queryClient.clear();
 });
+
+it("keeps the paid checkout and onward destination in the verification link", async () => {
+  authenticated = true;
+  mocks.complete.mockResolvedValue({ status: "verification_required" });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const returnUrl = "/organizations/checkout/success?checkout_id=paid&returnTo=%2Flogs";
+  const router = createRouter({
+    routeTree,
+    context: { queryClient, explore: fakeExploreBackend() },
+    history: createMemoryHistory({ initialEntries: [returnUrl] }),
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+
+  const verify = await screen.findByRole("link", { name: "Verify email" });
+  const href = new URL(verify.getAttribute("href") ?? "", "https://app.example");
+  expect(href.pathname).toBe("/auth/verify-email");
+  expect(href.searchParams.get("redirect")).toBe(returnUrl);
+  expect(mocks.select).not.toHaveBeenCalled();
+  queryClient.clear();
+});

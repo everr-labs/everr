@@ -20,6 +20,7 @@ export const sharedRouteModules = {
   welcome: moduleReference("../routes/-_welcome.tsx"),
   guest: moduleReference("../routes/_welcome/_guest.tsx"),
   signup: moduleReference("../routes/_welcome/_guest/auth/sign-up.tsx"),
+  verification: moduleReference("../routes/_welcome/auth/verify-email.tsx"),
   invitation: moduleReference("../routes/_welcome/invite.$invitationId.tsx"),
   home: moduleReference(
     "../routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/index.tsx",

@@ -14,9 +14,17 @@ export function assertTeam(customer: Customer, orgId: string) {
 export function createBillingIdentity(deps: BillingDependencies, store: BillingStore) {
   const { polar, lock } = deps;
   const reconcileMembers = createBillingMembers(deps);
-  async function team(orgId: string, name: string, owner: Person, knownId?: string | null) {
+  async function team(
+    orgId: string,
+    name: string,
+    ownerId: string,
+    knownId?: string | null,
+    actorId = ownerId,
+  ) {
     let customer = knownId ? await polar.getCustomer(knownId) : await polar.findCustomer(orgId);
     if (!customer) {
+      const actor = await store.verifiedPerson(actorId);
+      const owner = actorId === ownerId ? actor : await store.person(ownerId);
       try {
         customer = await polar.createTeam({ orgId, name, owner });
       } catch (cause) {
@@ -107,7 +115,7 @@ export function createBillingIdentity(deps: BillingDependencies, store: BillingS
           "An organization owner is required to start checkout.",
         );
       const org = await store.organization(orgId);
-      const customer = await team(orgId, org.name, initialOwner, org.polarCustomerId);
+      const customer = await team(orgId, org.name, initialOwner.id, org.polarCustomerId, actorId);
       await store.linkCustomer(orgId, customer.id);
       await reconcile(orgId);
       return customer;

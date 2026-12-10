@@ -41,7 +41,9 @@ beforeAll(async () => {
 afterAll(() => fixture.close());
 beforeEach(async () => {
   await fixture.truncate();
-  await fixture.db.insert(user).values({ id: "u", name: "User", email: "user@example.test" });
+  await fixture.db
+    .insert(user)
+    .values({ id: "u", name: "User", email: "user@example.test", emailVerified: true });
   await fixture.db.insert(organization).values({
     id: "o",
     name: "Team",
@@ -203,6 +205,27 @@ function state() {
     origin,
   };
 }
+
+it("defers a new Brevo contact until email verification, including on full sync and redelivery", async () => {
+  const s = state();
+  await fixture.db.update(user).set({ emailVerified: false }).where(eq(user.id, "u"));
+  await s.invoke(USER_SYNC_TASK, { ...s.origin, eventType: "identity.user.created", userId: "u" });
+  await s.invoke(FULL_SYNC_TASK, {
+    ...s.origin,
+    eventType: "crm.full-sync.requested",
+    prune: false,
+    apply: false,
+  });
+  const fullSyncUser = s.queued.find((job) => job.task === USER_SYNC_TASK)!;
+  await s.invoke(fullSyncUser.task, fullSyncUser.body);
+  expect(s.contacts.size).toBe(0);
+
+  await fixture.db.update(user).set({ emailVerified: true }).where(eq(user.id, "u"));
+  const verified = { ...s.origin, eventType: "identity.email.verified", userId: "u" };
+  await s.invoke(USER_SYNC_TASK, verified);
+  await s.invoke(USER_SYNC_TASK, verified);
+  expect(s.contacts.get("everr:v1:user:u")?.id).toBe(1);
+});
 
 it("synchronizes current User, Company and pair repeatedly without duplicate records or link writes", async () => {
   const s = state();
@@ -526,7 +549,9 @@ it.each([false, true])(
   async (keepPrevious) => {
     const s = state();
     await s.invoke(MEMBERSHIP_SYNC_TASK);
-    await fixture.db.insert(user).values({ id: "v", name: "Other", email: "other@example.test" });
+    await fixture.db
+      .insert(user)
+      .values({ id: "v", name: "Other", email: "other@example.test", emailVerified: true });
     await fixture.db
       .insert(organization)
       .values({ id: "p", name: "New Team", slug: "new-team", createdAt: new Date() });

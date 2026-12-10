@@ -36,6 +36,7 @@ import { Route as DotDotDotDotCloudSrcRoutesWelcomeSignedInOrganizationRouteImpo
 import { Route as DotDotDotDotCloudSrcRoutesWelcomeSignedInChooseOrganizationRouteImport } from './routes/_welcome/_signedIn/choose-organization'
 import { Route as DotDotDotDotCloudSrcRoutesWelcomeSignedInCreateOrganizationRouteImport } from './routes/_welcome/_signedIn/create-organization'
 import { Route as WelcomeAuthErrorRouteImport } from './../../app/src/routes/_welcome/auth/error'
+import { Route as WelcomeAuthVerifyEmailRouteImport } from './../../app/src/routes/_welcome/auth/verify-email'
 import { Route as WelcomeInviteDotinvitationIdRouteImport } from './../../app/src/routes/_welcome/invite.$invitationId'
 import { Route as ApiAuthSplatRouteImport } from './../../app/src/routes/api/auth/$'
 import { Route as ApiCliMeRouteImport } from './../../app/src/routes/api/cli/me'
@@ -256,6 +257,11 @@ const DotDotDotDotCloudSrcRoutesWelcomeSignedInCreateOrganizationRoute =
 const WelcomeAuthErrorRoute = WelcomeAuthErrorRouteImport.update({
   id: '/auth/error',
   path: '/auth/error',
+  getParentRoute: () => routes_welcomeRoute,
+} as any)
+const WelcomeAuthVerifyEmailRoute = WelcomeAuthVerifyEmailRouteImport.update({
+  id: '/auth/verify-email',
+  path: '/auth/verify-email',
   getParentRoute: () => routes_welcomeRoute,
 } as any)
 const WelcomeInviteDotinvitationIdRoute =
@@ -850,6 +856,7 @@ export interface FileRoutesByFullPath {
   '/choose-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInChooseOrganizationRoute
   '/create-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInCreateOrganizationRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
+  '/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -938,6 +945,7 @@ export interface FileRoutesByTo {
   '/choose-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInChooseOrganizationRoute
   '/create-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInCreateOrganizationRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
+  '/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -1028,6 +1036,7 @@ export interface FileRoutesById {
   '/_welcome/_signedIn/choose-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInChooseOrganizationRoute
   '/_welcome/_signedIn/create-organization': typeof DotDotDotDotCloudSrcRoutesWelcomeSignedInCreateOrganizationRoute
   '/_welcome/auth/error': typeof WelcomeAuthErrorRoute
+  '/_welcome/auth/verify-email': typeof WelcomeAuthVerifyEmailRoute
   '/_welcome/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cli/me': typeof ApiCliMeRoute
@@ -1128,6 +1137,7 @@ export interface FileRouteTypes {
     | '/choose-organization'
     | '/create-organization'
     | '/auth/error'
+    | '/auth/verify-email'
     | '/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1216,6 +1226,7 @@ export interface FileRouteTypes {
     | '/choose-organization'
     | '/create-organization'
     | '/auth/error'
+    | '/auth/verify-email'
     | '/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1305,6 +1316,7 @@ export interface FileRouteTypes {
     | '/_welcome/_signedIn/choose-organization'
     | '/_welcome/_signedIn/create-organization'
     | '/_welcome/auth/error'
+    | '/_welcome/auth/verify-email'
     | '/_welcome/invite/$invitationId'
     | '/api/auth/$'
     | '/api/cli/me'
@@ -1591,6 +1603,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/error'
       fullPath: '/auth/error'
       preLoaderRoute: typeof WelcomeAuthErrorRouteImport
+      parentRoute: typeof routes_welcomeRoute
+    }
+    '/_welcome/auth/verify-email': {
+      id: '/_welcome/auth/verify-email'
+      path: '/auth/verify-email'
+      fullPath: '/auth/verify-email'
+      preLoaderRoute: typeof WelcomeAuthVerifyEmailRouteImport
       parentRoute: typeof routes_welcomeRoute
     }
     '/_welcome/invite/$invitationId': {
@@ -2625,6 +2644,7 @@ interface routes_welcomeRouteChildren {
   WelcomeGuestRoute: typeof WelcomeGuestRouteWithChildren
   routesWelcome_signedInRoute: typeof routesWelcome_signedInRouteWithChildren
   WelcomeAuthErrorRoute: typeof WelcomeAuthErrorRoute
+  WelcomeAuthVerifyEmailRoute: typeof WelcomeAuthVerifyEmailRoute
   WelcomeInviteDotinvitationIdRoute: typeof WelcomeInviteDotinvitationIdRoute
 }
 
@@ -2632,6 +2652,7 @@ const routes_welcomeRouteChildren: routes_welcomeRouteChildren = {
   WelcomeGuestRoute: WelcomeGuestRouteWithChildren,
   routesWelcome_signedInRoute: routesWelcome_signedInRouteWithChildren,
   WelcomeAuthErrorRoute: WelcomeAuthErrorRoute,
+  WelcomeAuthVerifyEmailRoute: WelcomeAuthVerifyEmailRoute,
   WelcomeInviteDotinvitationIdRoute: WelcomeInviteDotinvitationIdRoute,
 }
 

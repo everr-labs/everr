@@ -27,6 +27,7 @@ vi.mock("#app/integrations/github/configuration.ts", () => ({
   getGithubConfiguration: () => ({}),
 }));
 vi.mock("#app/identity/server.ts", () => ({
+  requireEmailVerification: false,
   auth: { api: { getSession: mocks.getSession } },
 }));
 vi.mock("@tanstack/react-start/server", () => ({
@@ -76,6 +77,7 @@ it("resolves the session, consent and entry state before auth guards run", async
     session,
     consent: "granted",
     emailEnabled: true,
+    requireEmailVerification: false,
     googleSignInEnabled: true,
     githubEnabled: true,
     entryState: { setupRequired: false },
@@ -99,6 +101,7 @@ it("generates the prerendered shell without looking up runtime data", async () =
     session: null,
     consent: undefined,
     emailEnabled: false,
+    requireEmailVerification: false,
     googleSignInEnabled: false,
     githubEnabled: false,
   });

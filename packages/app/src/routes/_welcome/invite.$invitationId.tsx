@@ -11,6 +11,12 @@ import {
   resolveInvitationLoader,
 } from "#app/data/invite.ts";
 import { authClient } from "#app/lib/auth-client.ts";
+import {
+  getEmailVerificationCooldown,
+  startEmailVerificationCooldown,
+  useEmailVerificationCooldown,
+  verificationEmailButtonLabel,
+} from "#app/lib/email-verification-cooldown.ts";
 import { applyAccessChange } from "#app/lib/route-access-cache.ts";
 
 export const Route = createFileRoute("/_welcome/invite/$invitationId")({
@@ -173,6 +179,8 @@ function UnauthenticatedContent({
 }
 
 function VerifyEmailContent({ email, invitationId }: { email: string; invitationId: string }) {
+  const { requireEmailVerification } = Route.useRouteContext();
+  const secondsRemaining = useEmailVerificationCooldown(requireEmailVerification ? email : "");
   const verification = useMutation({
     mutationFn: async () => {
       const result = await authClient.sendVerificationEmail({
@@ -181,6 +189,7 @@ function VerifyEmailContent({ email, invitationId }: { email: string; invitation
       });
       if (result.error)
         throw new Error(result.error.message ?? "Could not send verification email.");
+      if (requireEmailVerification) startEmailVerificationCooldown(email);
     },
   });
   return (
@@ -191,10 +200,13 @@ function VerifyEmailContent({ email, invitationId }: { email: string; invitation
       />
       <Button
         className="w-full"
-        disabled={verification.isPending}
-        onClick={() => verification.mutate()}
+        disabled={verification.isPending || secondsRemaining > 0}
+        onClick={() => {
+          if (requireEmailVerification && getEmailVerificationCooldown(email)) return;
+          verification.mutate();
+        }}
       >
-        {verification.isPending ? "Sending..." : "Send verification email"}
+        {verification.isPending ? "Sending..." : verificationEmailButtonLabel(secondsRemaining)}
       </Button>
       {verification.isSuccess && (
         <p role="status" className="text-sm text-muted-foreground text-center">

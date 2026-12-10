@@ -4,9 +4,11 @@ import { events } from "@everr/app/server/events/runtime";
 import { organizationPlanChanged } from "../billing/events";
 import { restrictOrganizationToOwner } from "@everr/app/identity/memberships";
 import { auth } from "@everr/app/identity/server";
+import { isAPIError } from "better-auth/api";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { billing } from "../billing/server";
+import { BillingError } from "../billing/types";
 import { readOrgEntitlement, userOwnsHobbyOrganization } from "../billing-data.server";
 import { type CreateOrganizationInputSchema, generateOrgSlug } from "../common/organization-name";
 import { organizationBilling } from "../db/schema";
@@ -45,38 +47,45 @@ export const organizationCommands = {
     input: z.infer<typeof CreateOrganizationInputSchema>;
   }) {
     if (!input.plan) throw new OrganizationCreationError("Choose a cloud plan.");
-    if (input.plan === "hobby") {
-      return db.transaction(async (tx) => {
-        await lockOrganizationOwnership(tx, actorId);
-        if (await userOwnsHobbyOrganization(actorId)) {
-          throw new HobbyOrganizationLimitError();
-        }
-
-        const organization = await auth.api.createOrganization({
-          body: {
-            name: input.organizationName,
-            slug: generateOrgSlug(),
-            userId: actorId,
-          },
-        });
-        if (!organization) {
-          throw new OrganizationCreationError("The organization could not be created.");
-        }
-
-        return {
-          kind: "created" as const,
-          organization: { id: organization.id, name: organization.name },
-        };
-      });
-    }
-
     try {
+      if (input.plan === "hobby") {
+        return await db.transaction(async (tx) => {
+          await lockOrganizationOwnership(tx, actorId);
+          if (await userOwnsHobbyOrganization(actorId)) {
+            throw new HobbyOrganizationLimitError();
+          }
+
+          const organization = await auth.api.createOrganization({
+            body: {
+              name: input.organizationName,
+              slug: generateOrgSlug(),
+              userId: actorId,
+            },
+          });
+          if (!organization) {
+            throw new OrganizationCreationError("The organization could not be created.");
+          }
+
+          return {
+            kind: "created" as const,
+            organization: { id: organization.id, name: organization.name },
+          };
+        });
+      }
+
       return await billing.startNewOrganizationCheckout(
         actorId,
         input.organizationName,
         input.returnTo,
       );
     } catch (error) {
+      if (
+        (error instanceof BillingError && error.code === "email_not_verified") ||
+        (isAPIError(error) && error.body?.code === "EMAIL_NOT_VERIFIED")
+      ) {
+        return { kind: "verification_required" as const };
+      }
+      if (input.plan === "hobby") throw error;
       throw new OrganizationCreationError(
         "Pro checkout could not be started. Please try again.",
         error,
@@ -84,9 +93,15 @@ export const organizationCommands = {
     }
   },
   async completeCheckout({ actorId, checkoutId }: { actorId: string; checkoutId: string }) {
-    return billing.completeNewOrganizationCheckout(checkoutId, actorId, (input) =>
-      auth.api.createOrganization(input),
-    );
+    try {
+      return await billing.completeNewOrganizationCheckout(checkoutId, actorId, (input) =>
+        auth.api.createOrganization(input),
+      );
+    } catch (error) {
+      if (isAPIError(error) && error.body?.code === "EMAIL_NOT_VERIFIED")
+        return { status: "verification_required" as const };
+      throw error;
+    }
   },
   async downgradeToHobby({ organizationId, actorId }: { organizationId: string; actorId: string }) {
     // Billing rechecks the actor's current Owner membership under its organization lock.
