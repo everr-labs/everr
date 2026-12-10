@@ -22,11 +22,11 @@ Once it's set up, you get:
 
 The recorder keeps the page in memory, aiming for the last 5 minutes and 10 MB, and drops the oldest part as the page goes on. Nothing leaves the browser until a **Clip** is sent. A Clip is a time range of that buffer:
 
-- **Error trigger:** any reported exception, including `captureError()`, sends the 60 seconds before it and the 10 seconds after it.
+- **Error trigger:** an exception from `errors()` or `captureError()` sends the 60 seconds before it and the 10 seconds after it.
 - **Network trigger:** a 5xx response or a request that gets no response, both seen by `network()`, sends the same range. A 4xx response sends nothing.
 - **Manual trigger:** your code sends a Clip with `recorder.emitClip()` or `recorder.startClip()`.
 
-A Clip starts at the last full snapshot before its range, so it can hold more. A page sends at most 5 automatic Clips, and a failure during an open one starts no new Clip. Clips that overlap share their data, so a burst of errors does not send the same seconds twice.
+A page sends at most 5 automatic Clips. Clips that overlap share their data, so a burst of errors does not send the same seconds twice.
 
 Every record the page sends after the recorder starts carries `everr.recording.stream.id`. That id joins a click, a request, an exception, or a web vital to the recording of the page, which is how Everr finds the replay for an error or a trace.
 
@@ -46,7 +46,7 @@ new WebSDK({
 });
 ```
 
-Recording runs only outside anonymized mode, so it starts when the visitor consents and you call `setAnonymized(false)`.
+Recording runs only outside anonymized mode. Call `setAnonymized(false)` when the visitor consents to start it.
 
 `sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
 
@@ -140,7 +140,7 @@ recorder.resume(); // leaving it
 
 ### Consent and sign-out
 
-Recording runs only outside anonymized mode: `setAnonymized(false)` starts it, and `setAnonymized(true)` stops it and drops what it held. `clearIdentity()` drops what the recorder held and starts a new recording with a new id.
+Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `setAnonymized(false)` starts recording. `setAnonymized(true)` stops it and drops what it recorded. `clearIdentity()` drops what it recorded and starts a new recording with a new id.
 
 ## Validate
 
@@ -165,7 +165,7 @@ everr cloud recording show --stream <stream-id> --at 2026-11-14T10:21:41.730Z
 
 ### No player on an error or trace
 
-- **The session was not sampled, or the SDK is anonymized.** Only sampled sessions record, and only outside anonymized mode. Check for `everr.recording.stream.id` on the page's other records: if it's missing, the recorder never started.
+- **The recorder never started.** It runs only in sampled sessions, outside anonymized mode. A page without `everr.recording.stream.id` on its other records was not recorded.
 - **Nothing triggered a Clip.** A 4xx response and a slow request do not send one. Send a Clip with `recorder.emitClip()` for those cases.
 - **The page sent its 5 automatic Clips already.** Later failures on the same page are not recorded.
 - **The record came before the recorder.** The first page view and the `ttfb` web vital are sent before the recorder loads, so they have no recording.
