@@ -6,7 +6,7 @@ Use this rule when investigating web-app behavior: page views, clicks, web vital
 
 - Everything except requests is a **log record** in `logs` with the event name in the `EventName` column. A log emitted during `startActiveSpan`, until `end()`, carries that span's `TraceId`, `SpanId`, and `TraceFlags`. Clicks, submits, and web vitals use the time of the event, so they join only a span that was already active then. Any log joins whichever span is active, including a span from another interaction.
 - Browser `fetch` and XHR requests are **CLIENT spans** in `traces`. Slow interactions and custom segments from the exported `tracer` are **INTERNAL spans**.
-- With `profiling()`, JS profiles of slow interactions are rows in `profiles` (see below).
+- With `profiling()`, JS profiles of slow interactions or of the spans the app names are rows in `profiles` (see below).
 - Every record (logs and spans) carries the context envelope in its attributes map, so any signal can slice by page and join by session.
 
 ## The Context Envelope (on every record)
@@ -117,7 +117,7 @@ XHR spans start at `send()` and end on completion, timeout, network failure, or 
 
 ## Profiles (in `profiles`)
 
-`profiling()` (opt-in, Chromium with `Document-Policy: js-profiling` only) sends one wall-time profile per batch of ended `slow_interaction` spans. Each row is one stack linked to one span: `TraceId` and `SpanId` equal the `slow_interaction` span, so join on both. `SampleType = 'wall'`, `Period = 10000000` (10 ms in ns); `Values` holds one period per sample and `TimestampsUnixNano` the sample times, all inside the span.
+`profiling()` (opt-in, Chromium with `Document-Policy: js-profiling` only) sends one wall-time profile per batch of ended profiled spans: `slow_interaction` by default, or the names in `profiling({ spans })`. Each row is one stack linked to one span: `TraceId` and `SpanId` equal the profiled span, so join on both. `SampleType = 'wall'`, `Period = 10000000` (10 ms in ns); `Values` holds one period per sample and `TimestampsUnixNano` the sample times, all inside the span.
 
 | Column          | Content                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------- |
@@ -126,7 +126,9 @@ XHR spans start at `send()` and end on completion, timeout, network failure, or 
 | `LineNumbers`   | 1-based line of the function start                                                        |
 | `Addresses`     | 1-based column of the function start. Use it with the line to resolve a minified frame    |
 
-A one-frame stack `(program)` with an empty file is time inside the span outside JS (style, layout, paint, browser work). Profiles skip `beforeSend` and carry the resource attributes, but not the context envelope.
+A one-frame stack `(program)` with an empty file is time inside the span outside main-thread JS (style, layout, paint, browser work, or work in a Web Worker: only the main thread is sampled). Profiles skip `beforeSend` and carry the resource attributes, but not the context envelope.
+
+The profiler starts with the SDK, so a span that starts earlier (for example at navigation start) has no samples before SDK start. A sample inside two profiled spans links to the shorter span when both end in the same task. When they end apart, the sample is in the profile of each, so the same `TimestampsUnixNano` value can appear under two spans: dedupe on it before you sum time across spans.
 
 ## Example Queries
 
