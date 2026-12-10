@@ -6,65 +6,86 @@ layout: home
 icon: House
 ---
 
-import { Bot, Code, FileCode, Laptop, Siren, Unplug, Workflow } from "lucide-react";
+import {
+  Bot,
+  Code,
+  FileCode,
+  Laptop,
+  Siren,
+  Sparkles,
+  Telescope,
+  Unplug,
+  Workflow,
+} from "lucide-react";
+
+<Lead>
 
 Most observability tools are built for organizations that can afford dedicated telemetry engineers and weeks of setup. Everyone else ships blind until something breaks.
 
 We believe observability should be a first-class citizen in every project, from the first commit. At Everr, our mission is to make it a baseline for software at every level and deliver value from day one: no days of setup, no team to run it.
 
+</Lead>
+
 ## How it works
 
-<Steps>
-<Step>
-
-### Instrument
-
-Your coding agent adds OpenTelemetry to your app with the Everr skills and checks the data against a local collector before you push. Or wire it up by hand: Everr speaks OTLP.
-
-</Step>
-<Step>
-
-### Explore
-
-Traces, logs, and metrics land in one place, linked by trace. Query them in SQL from the CLI or the browser, locally while you develop and in Everr Cloud or your own installation in production.
-
-</Step>
-<Step>
-
-### Act
-
-Dashboards, alerts, and runbooks are files in your repo, reviewed in a pull request and published with `everr apply`. Alerts reach Slack, Discord, Telegram, or any webhook, with the runbook attached.
-
-</Step>
-</Steps>
+<Flow>
+  <FlowStep
+    step={1}
+    accent="blue"
+    icon={<Sparkles />}
+    title="Instrument"
+    command="everr skills install --all"
+  >
+    Your coding agent adds OpenTelemetry to your app with the Everr skills and checks the data
+    against a local collector before you push. Or wire it up by hand: Everr speaks OTLP.
+  </FlowStep>
+  <FlowStep
+    step={2}
+    accent="green"
+    icon={<Telescope />}
+    title="Explore"
+    command={'everr local query "<SQL>"'}
+  >
+    Traces, logs, and metrics land in one place, linked by trace. Query them in SQL from the CLI or
+    the browser, locally while you develop and in Everr Cloud or your own installation in
+    production.
+  </FlowStep>
+  <FlowStep step={3} accent="peach" icon={<Siren />} title="Act" command="everr apply ./everr">
+    Dashboards, alerts, and runbooks are files in your repo, reviewed in a pull request and
+    published with `everr apply`. Alerts reach Slack, Discord, Telegram, or any webhook, with the
+    runbook attached.
+  </FlowStep>
+</Flow>
 
 ## Our pillars
 
-<Cards>
-  <Card icon={<Unplug />} title="Open" href="/docs/whats-opentelemetry">
+<Pillars>
+  <Pillar icon={<Unplug />} accent="blue" title="Open" href="/docs/whats-opentelemetry">
     We love open standards and avoid vendor lock-in. We push OpenTelemetry to its limits, releasing
     additional open-source features when needed.
-  </Card>
-  <Card icon={<Bot />} title="AI-native" href="/docs/coding-agents/skills">
+  </Pillar>
+  <Pillar icon={<Bot />} accent="mauve" title="AI-native" href="/docs/coding-agents/skills">
     Skills are specialized capabilities that help AI agents handle observability tasks, such as
     instrumenting code, querying metrics, and investigating bugs.
-  </Card>
-  <Card icon={<Laptop />} title="Local telemetry" href="/docs/quick-start/instrument-your-app">
+  </Pillar>
+  <Pillar
+    icon={<Laptop />}
+    accent="green"
+    title="Local telemetry"
+    href="/docs/quick-start/instrument-your-app"
+  >
     Everr can run a local collector and browser UI, so you and your coding assistant can validate
     ongoing development with telemetry before pushing to production.
-  </Card>
-  <Card
+  </Pillar>
+  <Pillar
     icon={<Code />}
+    accent="peach"
     title="Configured as code"
     href="/docs/resources-as-code/observability-as-code"
   >
     Dashboards, alerts, and runbooks are files in your repo, queried in SQL.
-  </Card>
-</Cards>
-
-## Browse the docs
-
-<SectionPanels />
+  </Pillar>
+</Pillars>
 
 ## Features
 
@@ -112,6 +133,10 @@ Dashboards, alerts, and runbooks are files in your repo, reviewed in a pull requ
     ]}
   />
 </FeatureGrid>
+
+## Browse the docs
+
+<SectionPanels />
 
 ## Integrations
 

@@ -18,12 +18,8 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 # Stage 2: build
 FROM deps AS build
-# Public (origin-bound, ingest-only) browser key baked into the client bundle by
-# Vite at build time. Optional: when unset, browser error tracking stays off.
-ARG VITE_EVERR_PUBLIC_INGEST_KEY
-ENV VITE_EVERR_PUBLIC_INGEST_KEY=$VITE_EVERR_PUBLIC_INGEST_KEY
-# The build version, reported as `service.version` by the browser
-# bundle (inlined by Vite) and by the server (set in the runner stage).
+# The build version: the browser bundle's local cache key (inlined by Vite) and
+# the server's `service.version` (set in the runner stage).
 ARG SERVICE_VERSION
 ENV VITE_SERVICE_VERSION=$SERVICE_VERSION
 COPY packages/otel-errors ./packages/otel-errors

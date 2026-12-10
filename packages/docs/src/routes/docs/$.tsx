@@ -13,11 +13,12 @@ import {
 } from "fumadocs-ui/layouts/notebook/page";
 import { Suspense } from "react";
 import { z } from "zod";
-import { HomeTreeContext } from "@/components/docs/home";
+import { DocsHero, HomeTreeContext } from "@/components/docs/home";
 import { getDocsMdxComponents } from "@/components/docs/mdx";
 import { PageMeta } from "@/components/docs/page-meta";
 import { ShellPanel } from "@/components/docs/sidebar";
 import { type TutorialStep, TutorialSteps } from "@/components/docs/tutorial-steps";
+import { SITE_URL } from "@/constants";
 import { docsOptions } from "@/lib/layout.shared";
 import { seoHead } from "@/lib/page-head";
 import { source } from "@/lib/source";
@@ -30,14 +31,22 @@ export const Route = createFileRoute("/docs/$")({
     await clientLoader.preload(data.path);
     return data;
   },
-  head: ({ loaderData }) =>
-    loaderData
-      ? seoHead({
-          path: loaderData.url,
-          title: loaderData.isIndex ? "Everr Docs" : `${loaderData.title} - Everr Docs`,
-          description: loaderData.description,
-        })
-      : {},
+  head: ({ loaderData }) => {
+    if (!loaderData) return {};
+    const head = seoHead({
+      path: loaderData.url,
+      title: loaderData.isIndex ? "Everr Docs" : `${loaderData.title} - Everr Docs`,
+      description: loaderData.description,
+      image: `${SITE_URL}/api/og${loaderData.url}`,
+    });
+    return {
+      ...head,
+      meta: [
+        ...head.meta,
+        { property: "og:image:alt", content: loaderData.description ?? loaderData.title },
+      ],
+    };
+  },
 });
 
 const serverLoader = createServerFn({
@@ -80,15 +89,15 @@ const clientLoader = browserCollections.docs.createClientLoader({
     const components = getDocsMdxComponents();
     const { layout } = frontmatter;
 
-    // The docs home reads like any page: title, lead, body and table of contents
+    // The docs home is a landing: a hero, then the page full width, without a table of contents
     if (layout === "home") {
       return (
-        <DocsPage toc={toc} footer={{ enabled: false }}>
-          <DocsTitle>{frontmatter.heading ?? frontmatter.title}</DocsTitle>
-          <DocsDescription className="mb-0 border-b pb-6">
-            {frontmatter.description}
-          </DocsDescription>
-          <DocsBody>
+        <DocsPage full toc={[]} footer={{ enabled: false }} breadcrumb={{ enabled: false }}>
+          <DocsHero
+            title={frontmatter.heading ?? frontmatter.title}
+            description={frontmatter.description}
+          />
+          <DocsBody className="[&_h2]:mt-16 [&_h2]:text-2xl [&_h2]:tracking-tight">
             <MDX components={components} />
           </DocsBody>
         </DocsPage>

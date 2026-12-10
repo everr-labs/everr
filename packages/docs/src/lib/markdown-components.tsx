@@ -65,6 +65,15 @@ async function FeatureCard({
   return block(`## ${title}${badge ? ` (${badge})` : ""}\n\n${description}\n\n${list}`);
 }
 
+async function FlowStep({
+  title,
+  command,
+  children,
+}: Children & { title: string; command: string }) {
+  asMarkdown();
+  return block(`### ${title}\n\n${await text(children)}\n\n\`\`\`sh\n${command}\n\`\`\``);
+}
+
 function IntegrationGrid() {
   asMarkdown();
   return block(
@@ -111,7 +120,12 @@ function markdownComponents(tree: PageTree.Root) {
     Cards,
     FeatureCard,
     FeatureGrid: Passthrough,
+    Flow: Passthrough,
+    FlowStep,
     IntegrationGrid,
+    Lead: Passthrough,
+    Pillar: Card,
+    Pillars: Cards,
     SectionPanels,
     SignalFlow,
     Step,

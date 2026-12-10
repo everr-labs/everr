@@ -17,6 +17,20 @@ export function sectionAccent(url: string) {
   return (section && SECTION_ACCENTS[section]) ?? DEFAULT_ACCENT;
 }
 
+// The same accents as colours, for the share images, which render outside the page's CSS
+const SECTION_COLORS: Record<string, string> = {
+  integrations: "#cba6f7",
+  "self-hosting": "#94e2d5",
+  reference: "#fab387",
+};
+const DEFAULT_COLOR = "#89b4fa";
+
+/** The accent colour of the section a docs URL belongs to */
+export function sectionColor(url: string) {
+  const section = url.split("/")[2];
+  return (section && SECTION_COLORS[section]) ?? DEFAULT_COLOR;
+}
+
 /** The `$id` of the Docs section, the folder the source wraps the top-level pages in */
 export const DOCS_SECTION_ID = "docs";
 

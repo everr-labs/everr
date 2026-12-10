@@ -1,6 +1,7 @@
 import { productClient } from "@composition/client";
 import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
 import { entry } from "@composition/entry";
+import { analytics } from "@composition/analytics";
 
 import { getGithubConfiguration } from "#app/integrations/github/configuration.ts";
 import { expectOrganization } from "#app/lib/expected-organization.ts";
@@ -12,10 +13,6 @@ import {
   routeAccessQuery,
 } from "#app/lib/route-access-cache.ts";
 import { getSession } from "#app/lib/session.server.ts";
-// This import has an effect at load. It starts the error capture of the browser
-// when the client build loads. It does nothing during the SSR and when the app
-// has no configuration. Refer to telemetry/client.
-import "#app/telemetry/client.ts";
 import favicon from "@everr/ui/assets/favicon.svg?url";
 import { Toaster } from "@everr/ui/components/sonner";
 import { TooltipProvider } from "@everr/ui/components/tooltip";
@@ -37,7 +34,6 @@ import { createIsomorphicFn, createServerFn } from "@tanstack/react-start";
 import { getCookie, getRequestHeaders } from "@tanstack/react-start/server";
 import appCss from "#app/styles/app.css?url";
 import { CONSENT_COOKIE, isConsentDecision } from "#app/telemetry/consent.ts";
-import { ConsentGate } from "#app/telemetry/consent-gate.tsx";
 import { NavigationProgress } from "#app/components/navigation-progress.tsx";
 import type { RouterContext } from "../router";
 
@@ -141,6 +137,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: Component,
 });
 
+const { ConsentGate } = analytics;
+
 function Component() {
   // Selected one by one: `beforeLoad` returns a new context every navigation,
   // which re-rendered everything here (the toaster, the devtools).
@@ -169,9 +167,13 @@ function Component() {
     <TooltipProvider>
       <QueryClientProvider client={queryClient}>
         <NavigationProgress />
-        <ConsentGate initialConsent={consent}>
+        {ConsentGate ? (
+          <ConsentGate initialConsent={consent}>
+            <Outlet />
+          </ConsentGate>
+        ) : (
           <Outlet />
-        </ConsentGate>
+        )}
         <TanStackDevtools
           config={{ position: "bottom-right" }}
           plugins={[

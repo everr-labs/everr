@@ -2,7 +2,7 @@
 title: Browser telemetry
 description: Send OpenTelemetry from a web page to Everr with a public, origin-bound key. Hand the wiring to your agent, or set it up yourself.
 signals: [traces, logs, metrics, errors]
-icon: Globe
+icon: SiJavascript
 ---
 
 Everr accepts OpenTelemetry (OTLP) straight from the browser. Because anything in a web page is visible to every visitor, browser ingestion uses a **public key**: safe to ship in page source because it only works from the origins you allowlist, and it can do nothing but send telemetry.
@@ -50,6 +50,8 @@ new WebSDK({
 ```
 
 Capture is opt-in. The SDK records only what the listed `instrumentations` produce.
+
+To replay what users saw around an error or a failed request, add `recording()`. See [Session replay](/docs/session-replay/record-and-replay-sessions).
 
 ## Anonymized by default
 

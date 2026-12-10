@@ -1,10 +1,6 @@
-import { Spinner } from "@everr/ui/components/spinner";
 import { Badge } from "@everr/ui/components/badge";
 import { RetryError } from "@everr/ui/components/retry-error";
-import {
-  virtuosoInitialItemCount,
-  virtuosoScrollAreaComponents,
-} from "@everr/ui/components/scroll-area";
+import { virtuosoInitialItemCount } from "@everr/ui/components/scroll-area";
 import { raggedWidth, Skeleton, SkeletonLine } from "@everr/ui/components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@everr/ui/components/tooltip";
 import { formatDuration } from "@everr/ui/lib/formatting";
@@ -19,9 +15,9 @@ import { Check, Copy } from "lucide-react";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import type { TraceSummary } from "../data/types";
-import { showingAll } from "../../filters/ui/no-results";
 import { RefreshError } from "../../filters/ui/refresh-error";
 import { focusRingRow, RowFocusRing } from "../../shell/row-focus-ring";
+import { pagedListComponents, type PagedListContext } from "../../shell/paged-list-footer";
 import { useOwnScrollPosition } from "../../shell/use-own-scroll-position";
 import { DurationBar } from "./duration-bar";
 import { serviceColor } from "./shared/service-color";
@@ -77,10 +73,6 @@ export function TraceResultsList({
 
   const ownScroll = useOwnScrollPosition();
 
-  const endReached = useCallback(() => {
-    if (hasMore && !isLoadingMore) onLoadMore();
-  }, [hasMore, isLoadingMore, onLoadMore]);
-
   const itemContent = useCallback(
     (_index: number, row: TraceSummary) => (
       <TraceRow
@@ -92,17 +84,6 @@ export function TraceResultsList({
       />
     ),
     [maxDuration, renderTraceLink, withDay, lastOpenedTraceId],
-  );
-
-  const components = useMemo(
-    () => ({
-      ...virtuosoScrollAreaComponents,
-      // oxlint-disable-next-line react/no-unstable-nested-components -- Preserve the existing footer component lifetime when pagination values change.
-      Footer: () => (
-        <ResultsFooter count={rows.length} hasMore={hasMore} isLoadingMore={isLoadingMore} />
-      ),
-    }),
-    [rows.length, hasMore, isLoadingMore],
   );
 
   if (isPending) return <ResultsSkeleton withDay={withDay} />;
@@ -123,17 +104,17 @@ export function TraceResultsList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ResultsHeader withDay={withDay} />
-      {isError && <RefreshError noun="traces" error={error} onRetry={refetch} />}
-      <Virtuoso
+      {isError && <RefreshError noun="traces" onRetry={refetch} />}
+      <Virtuoso<TraceSummary, PagedListContext>
         className="min-h-0 flex-1"
         scrollerRef={ownScroll}
         data={rows}
         initialItemCount={virtuosoInitialItemCount(rows.length)}
         increaseViewportBy={VIRTUOSO_OVERSCAN}
-        endReached={endReached}
         computeItemKey={(_, row) => row.traceId}
         itemContent={itemContent}
-        components={components}
+        components={pagedListComponents}
+        context={{ noun: "trace", count: rows.length, hasMore, isLoadingMore, isError, onLoadMore }}
       />
     </div>
   );
@@ -314,31 +295,6 @@ function TraceIdBadge({ traceId }: { traceId: string }) {
         {copied ? "Copied!" : <span className="font-mono">{traceId}</span>}
       </TooltipContent>
     </Tooltip>
-  );
-}
-
-function ResultsFooter({
-  count,
-  hasMore,
-  isLoadingMore,
-}: {
-  count: number;
-  hasMore: boolean;
-  isLoadingMore: boolean;
-}) {
-  return (
-    <div className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs">
-      {isLoadingMore ? (
-        <span className="flex items-center gap-2">
-          <Spinner className="size-3" />
-          Loading more traces
-        </span>
-      ) : hasMore ? (
-        <span>Showing {count.toLocaleString()} traces</span>
-      ) : (
-        <span>{showingAll(count, "trace")}</span>
-      )}
-    </div>
   );
 }
 

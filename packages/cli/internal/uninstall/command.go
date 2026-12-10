@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/everr-labs/everr/packages/cli/internal/cmdutil"
 	"github.com/everr-labs/everr/packages/cli/internal/homebrew"
 	"github.com/everr-labs/everr/packages/cli/internal/local"
 	"github.com/everr-labs/everr/packages/cli/internal/session"
@@ -16,15 +15,13 @@ import (
 )
 
 func NewCommand() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove local Everr state and globally installed skills",
 		RunE: func(c *cobra.Command, _ []string) error {
 			return run(c.OutOrStdout(), c.InOrStdin())
 		},
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
-	return cmd
 }
 
 func run(out io.Writer, in io.Reader) error {

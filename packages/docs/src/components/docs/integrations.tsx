@@ -1,10 +1,13 @@
 import {
+  SiCloudflareworkers,
   SiGithubactions,
   SiJavascript,
   SiLaravel,
   SiNodedotjs,
   SiOpentelemetry,
+  SiSupabase,
   SiTanstack,
+  SiVercel,
 } from "@icons-pack/react-simple-icons";
 import { cn } from "@everr/ui/lib/utils";
 import Link from "fumadocs-core/link";
@@ -20,16 +23,40 @@ type Integration = {
 
 export const INTEGRATIONS: Integration[] = [
   {
-    name: "Browser",
+    name: "Browser telemetry",
     summary: "Web vitals, errors, and analytics with @everr/otel-web",
     Logo: SiJavascript,
     href: "/docs/integrations/browser-telemetry",
+  },
+  {
+    name: "Laravel Go",
+    summary: "Traces, logs, grouped errors, and profiles",
+    Logo: SiLaravel,
+    href: "/docs/integrations/laravel-go",
   },
   {
     name: "Laravel Rust",
     summary: "Traces, logs, and grouped errors",
     Logo: SiLaravel,
     href: "/docs/integrations/laravel-rust",
+  },
+  {
+    name: "Cloudflare Workers",
+    summary: "Traces and logs with Cloudflare's OTLP export",
+    Logo: SiCloudflareworkers,
+    href: "/docs/integrations/cloudflare-workers",
+  },
+  {
+    name: "Vercel",
+    summary: "Traces with a Vercel Trace Drain",
+    Logo: SiVercel,
+    href: "/docs/integrations/vercel",
+  },
+  {
+    name: "Supabase",
+    summary: "Logs with a Supabase log drain",
+    Logo: SiSupabase,
+    href: "/docs/integrations/supabase",
   },
   {
     name: "Any OpenTelemetry SDK",
@@ -50,7 +77,12 @@ export const INTEGRATIONS: Integration[] = [
     href: "/docs/integrations/github-actions",
   },
   { name: "Node.js", summary: "Profiles and uncaught errors", Logo: SiNodedotjs },
-  { name: "TanStack Start", summary: "Server routes and server functions", Logo: SiTanstack },
+  {
+    name: "TanStack Start",
+    summary: "Route templates and server functions, server and browser",
+    Logo: SiTanstack,
+    href: "/docs/integrations/tanstack-start",
+  },
 ];
 
 export function IntegrationGrid({ className }: { className?: string }) {

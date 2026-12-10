@@ -1,15 +1,11 @@
-import { Spinner } from "@everr/ui/components/spinner";
 import { RetryError } from "@everr/ui/components/retry-error";
-import {
-  virtuosoInitialItemCount,
-  virtuosoScrollAreaComponents,
-} from "@everr/ui/components/scroll-area";
+import { virtuosoInitialItemCount } from "@everr/ui/components/scroll-area";
 import { raggedWidth, Skeleton, SkeletonLine } from "@everr/ui/components/skeleton";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { Virtuoso } from "react-virtuoso";
 import type { ErrorIssueSummary } from "../data/types";
-import { showingAll } from "../../filters/ui/no-results";
 import { RefreshError } from "../../filters/ui/refresh-error";
+import { pagedListComponents, type PagedListContext } from "../../shell/paged-list-footer";
 import { useOwnScrollPosition } from "../../shell/use-own-scroll-position";
 import { ErrorIssueRow, type RenderErrorIssueLink } from "./error-issue-row";
 import { errorTrendPeak } from "./error-trend";
@@ -44,10 +40,6 @@ export function ErrorIssueList({
 }) {
   const ownScroll = useOwnScrollPosition();
 
-  const endReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) onLoadMore();
-  }, [hasNextPage, isFetchingNextPage, onLoadMore]);
-
   // One scale for every trend in the list, so a shade means the same count in
   // each row. It grows as more pages load.
   const trendPeak = useMemo(() => errorTrendPeak(issues.map((issue) => issue.trend)), [issues]);
@@ -62,28 +54,6 @@ export function ErrorIssueList({
       />
     ),
     [renderIssueLink, trendPeak, lastOpenedFingerprint],
-  );
-
-  const components = useMemo(
-    () => ({
-      ...virtuosoScrollAreaComponents,
-      // oxlint-disable-next-line react/no-unstable-nested-components -- Preserve the existing footer component lifetime when pagination values change.
-      Footer: () => (
-        <div className="text-muted-foreground flex h-10 items-center justify-center px-3 text-xs">
-          {isFetchingNextPage ? (
-            <span className="flex items-center gap-2">
-              <Spinner className="size-3" />
-              Loading more errors
-            </span>
-          ) : hasNextPage ? (
-            <span>Showing {issues.length.toLocaleString()} errors</span>
-          ) : (
-            <span>{showingAll(issues.length, "error")}</span>
-          )}
-        </div>
-      ),
-    }),
-    [isFetchingNextPage, hasNextPage, issues.length],
   );
 
   if (isPending) return <ListSkeleton />;
@@ -102,15 +72,22 @@ export function ErrorIssueList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ListHeader />
-      {isError && <RefreshError noun="errors" error={error} onRetry={onRetry} />}
-      <Virtuoso
+      {isError && <RefreshError noun="errors" onRetry={onRetry} />}
+      <Virtuoso<ErrorIssueSummary, PagedListContext>
         className="min-h-0 min-w-0 flex-1"
         scrollerRef={ownScroll}
         data={issues}
         initialItemCount={virtuosoInitialItemCount(issues.length)}
         increaseViewportBy={VIRTUOSO_OVERSCAN}
-        endReached={endReached}
-        components={components}
+        components={pagedListComponents}
+        context={{
+          noun: "error",
+          count: issues.length,
+          hasMore: hasNextPage,
+          isLoadingMore: isFetchingNextPage,
+          isError,
+          onLoadMore,
+        }}
         computeItemKey={(_, issue) => issue.fingerprint}
         itemContent={itemContent}
       />

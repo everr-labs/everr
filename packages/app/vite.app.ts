@@ -53,6 +53,7 @@ export const installationComposition: AppComposition = {
 };
 
 const compositionNames = [
+  "analytics",
   "storage",
   "identity",
   "runtime",

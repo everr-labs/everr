@@ -270,7 +270,7 @@ export default {
               {
                 from: {
                   file: {
-                    path: "packages/{app,cloud}/src/app/composition/**/{client,ui,layouts,navigation,pages,dashboards}.{ts,tsx}",
+                    path: "packages/{app,cloud}/src/app/composition/**/{analytics,client,ui,layouts,navigation,pages,dashboards}.{ts,tsx}",
                   },
                 },
                 disallow: {

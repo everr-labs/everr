@@ -73,6 +73,6 @@ Preconditions:
 - Both capability switches start off in this build; `Create key` is disabled until one is on. If the switch click did not land, `find role button click --name "Create key"` fails on a disabled button; check `api-keys-02-form.png`.
 - `api-keys-03-issued.*` contains the real key. It only works against this run's database, which `web-cleanup` deletes, but do not paste it anywhere.
 - Using the key for OTLP ingest is `web-seed` in `web-explore.md` (it reads the key saved as `secret`); the public key is used by `web-sdk-page` (`web-browser-sdk.md`, saved as `public`). `everr apply` with the key is not covered.
-- The consent banner covers `New public key`, so `find role button click` refuses with `is covered by`. Focus it and press Enter (the recipe). In the dialog, Enter in `Allowed origins` adds a new line instead of submitting, so submit with `find role button click --name "Create public key"` (the dialog sits above the banner).
+- In Cloud, the consent banner covers `New public key`, so `find role button click` refuses with `is covered by`. Focus it and press Enter (the recipe). In the dialog, Enter in `Allowed origins` adds a new line instead of submitting, so submit with `find role button click --name "Create public key"` (the dialog sits above the banner).
 - Allowed origins are exact `scheme://host:port`. The SDK page is served on `127.0.0.1`, not `localhost`; a `localhost` origin fails the CORS preflight.
 - Labels in the table come from the key name; use a unique `VERIFY_KEY_NAME` so an earlier key can't satisfy the check.
