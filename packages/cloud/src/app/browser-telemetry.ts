@@ -7,7 +7,7 @@ import {
   performance,
   WebSDK,
 } from "@everr/otel-web";
-import { recorder, recording } from "@everr/otel-web/recording";
+import { recording } from "@everr/otel-web/recording";
 import { readConsent } from "@everr/app/telemetry/consent";
 import { resolveBrowserTelemetryConfig } from "./browser-telemetry-config";
 
@@ -29,9 +29,9 @@ import { resolveBrowserTelemetryConfig } from "./browser-telemetry-config";
 // client with setAnonymized(). Refer to `@everr/app/telemetry/consent-gate`.
 // This module only selects the initial mode.
 //
-// The session recording is analytics, so it records only with consent. Without
-// consent it stays paused, and consent-gate.tsx resumes or pauses it when the
-// decision changes. The recorder masks all text and inputs by default.
+// The session recording is analytics, so it records only with consent. It runs
+// only outside anonymized mode, thus a change of the consent starts or ends it
+// through setAnonymized(). The recorder masks all text and inputs by default.
 //
 // The WebSDK does nothing on the server. Without a key, and not in the
 // development mode, it makes no network request. In the development mode it
@@ -44,7 +44,6 @@ const browserTelemetry = resolveBrowserTelemetryConfig({
 });
 
 const consented = readConsent() === "granted";
-if (!consented) recorder.pause();
 
 new WebSDK({
   anonymized: !consented,

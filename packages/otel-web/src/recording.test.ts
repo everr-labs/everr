@@ -80,6 +80,62 @@ describe("loading and sampling", () => {
     expect(t.sent).toEqual([]);
   });
 
+  describe("in anonymized mode", () => {
+    const anonymized = { sdkOptions: { anonymized: true } };
+
+    it("does not load the chunk and starts no Stream", async () => {
+      const startStream = vi.fn();
+      vi.doMock("./recording/recorder.js", () => ({ startStream }));
+      const t = await start({}, anonymized);
+      t.sdk.logger.info("anonymous");
+      t.rec.recorder.emitClip();
+      expect(startStream).not.toHaveBeenCalled();
+      expect(t.rec.recorder.startClip().isRecording()).toBe(false);
+      expect(t.segments()).toEqual([]);
+      const [log] = await t.logs();
+      expect(log.attrs).not.toHaveProperty("everr.recording.stream.id");
+    });
+
+    it("starts a Stream on setAnonymized(false)", async () => {
+      const t = await start({ maskAllText: false }, anonymized);
+      t.sdk.logger.info("before consent");
+      t.sdk.setAnonymized(false);
+      await vi.dynamicImportSettled();
+      t.sdk.logger.info("after consent");
+      t.rec.recorder.emitClip();
+      const [before, after] = await t.logs();
+      expect(before.attrs).not.toHaveProperty("everr.recording.stream.id");
+      expect(after.attrs["everr.recording.stream.id"]).toEqual(expect.any(String));
+      const segments = t.segments();
+      expect(segments[0].attrs["everr.recording.stream.id"]).toBe(
+        after.attrs["everr.recording.stream.id"],
+      );
+      expect(types(segments.flatMap((s) => s.events)).slice(0, 2)).toEqual([META, FULL_SNAPSHOT]);
+    });
+
+    it("starts no Stream when the mode changes back before the chunk loads", async () => {
+      const t = await start({}, { ...anonymized, settle: false });
+      t.sdk.setAnonymized(false);
+      t.sdk.setAnonymized(true);
+      await vi.dynamicImportSettled();
+      t.rec.recorder.emitClip();
+      expect(t.rec.recorder.startClip().isRecording()).toBe(false);
+      expect(t.segments()).toEqual([]);
+    });
+
+    it("starts no Stream on clearIdentity()", async () => {
+      const t = await start({}, anonymized);
+      t.sdk.clearIdentity();
+      await vi.dynamicImportSettled();
+      t.sdk.logger.info("after");
+      t.rec.recorder.emitClip();
+      expect(t.rec.recorder.startClip().isRecording()).toBe(false);
+      expect(t.segments()).toEqual([]);
+      const [log] = await t.logs();
+      expect(log.attrs).not.toHaveProperty("everr.recording.stream.id");
+    });
+  });
+
   it("decides by the hash of the Session id, the same in each reload and tab", async () => {
     const kept = sessionWhere(true, 0.5);
     const dropped = sessionWhere(false, 0.5);
@@ -117,6 +173,7 @@ describe("loading and sampling", () => {
     const first = await start();
     const other = new first.sdk.WebSDK({
       serviceName: "second",
+      anonymized: false,
       send: (signal, body) => void first.sent.push({ signal, body }),
       instrumentations: [first.rec.recording()],
     });
@@ -129,6 +186,7 @@ describe("loading and sampling", () => {
 
     const later = new first.sdk.WebSDK({
       serviceName: "later",
+      anonymized: false,
       send: (signal, body) => void first.sent.push({ signal, body }),
       instrumentations: [first.rec.recording()],
     });
@@ -789,17 +847,11 @@ describe("the Stream and the Session", () => {
   });
 
   describe.each([
-    [
-      "clearIdentity()",
-      (sdk: typeof Sdk) => {
-        sdk.clearIdentity();
-        sdk.setAnonymized(true);
-      },
-    ],
+    ["clearIdentity()", (sdk: typeof Sdk) => sdk.clearIdentity()],
     ["setAnonymized(true)", (sdk: typeof Sdk) => sdk.setAnonymized(true)],
   ])("on %s", (_, refuse) => {
-    it("ends the Stream, sends nothing more of it, and starts a new one", async () => {
-      const t = await start({ maskAllText: false }, { sdkOptions: { anonymized: false } });
+    it("ends the Stream and sends nothing more of it", async () => {
+      const t = await start({ maskAllText: false });
       t.sdk.logger.info("before");
       const [before] = await t.logs();
       // An open Clip that has sent its first Segment and holds two later events.
@@ -810,8 +862,6 @@ describe("the Stream and the Session", () => {
       await mutations();
       vi.advanceTimersByTime(1_000);
       const sent = t.sent.length;
-      const count = t.segments().length;
-      const calledAt = Date.now();
 
       refuse(t.sdk);
       expect(open.isRecording()).toBe(false);
@@ -819,7 +869,6 @@ describe("the Stream and the Session", () => {
       box().textContent = "fourth screen";
       await mutations();
       t.sdk.logger.info("after");
-      t.rec.recorder.emitClip();
       // Past the flush interval and the cap of the Clip that was open.
       vi.advanceTimersByTime(60_000);
       await t.client.flush();
@@ -831,23 +880,57 @@ describe("the Stream and the Session", () => {
       expect(later).not.toContain(before.attrs["session.id"]);
       expect(later).not.toContain(before.attrs["everr.recording.stream.id"]);
       expect(later).not.toContain("second screen");
-      const after = (await t.logs()).at(-1)!;
-      const segments = t.segments().slice(count);
-      // The Segment that opens the Clip and the empty one that closes it.
-      expect(segments.map((s) => s.body).slice(1)).toEqual(["[]"]);
-      expect(segments).toHaveLength(2);
-      expect(segments[0].attrs).toMatchObject({
-        "session.id": after.attrs["session.id"],
-        "everr.recording.stream.id": after.attrs["everr.recording.stream.id"],
-        "everr.recording.segment.index": "0",
-      });
-      expect(types(segments[0].events).slice(0, 2)).toEqual([META, FULL_SNAPSHOT]);
-      expect(segments[0].events[0].timestamp).toBe(calledAt);
-      expect(JSON.stringify(segments[0].events)).toContain("fourth screen");
-      expect(segments[0].attrs["everr.recording.clip.id"]).not.toBe(open.id);
-      // The new Stream reads no id at the call, so the refused store stays empty.
-      expect(localStorage.length).toBe(0);
+      expect(later).not.toContain("third screen");
     });
+  });
+
+  it("starts a new Stream on clearIdentity()", async () => {
+    const t = await start({ maskAllText: false });
+    t.sdk.logger.info("before");
+    const [before] = await t.logs();
+    const open = t.rec.recorder.startClip({ last: 60_000, next: 30_000 });
+    const count = t.segments().length;
+    const calledAt = Date.now();
+
+    t.sdk.clearIdentity();
+    open.end();
+    box().textContent = "fourth screen";
+    await mutations();
+    t.sdk.logger.info("after");
+    t.rec.recorder.emitClip();
+    vi.advanceTimersByTime(60_000);
+
+    const after = (await t.logs()).at(-1)!;
+    const segments = t.segments().slice(count);
+    // The Segment that opens the Clip and the empty one that closes it.
+    expect(segments.map((s) => s.body).slice(1)).toEqual(["[]"]);
+    expect(segments).toHaveLength(2);
+    expect(segments[0].attrs).toMatchObject({
+      "session.id": after.attrs["session.id"],
+      "everr.recording.stream.id": after.attrs["everr.recording.stream.id"],
+      "everr.recording.segment.index": "0",
+    });
+    expect(after.attrs["everr.recording.stream.id"]).not.toBe(
+      before.attrs["everr.recording.stream.id"],
+    );
+    expect(types(segments[0].events).slice(0, 2)).toEqual([META, FULL_SNAPSHOT]);
+    expect(segments[0].events[0].timestamp).toBe(calledAt);
+    expect(JSON.stringify(segments[0].events)).toContain("fourth screen");
+    expect(segments[0].attrs["everr.recording.clip.id"]).not.toBe(open.id);
+  });
+
+  it("starts no Stream on setAnonymized(true)", async () => {
+    const t = await start({ maskAllText: false });
+    t.sdk.setAnonymized(true);
+    box().textContent = "after";
+    await mutations();
+    t.sdk.logger.info("after");
+    t.rec.recorder.emitClip();
+    expect(t.rec.recorder.startClip().isRecording()).toBe(false);
+    expect(t.segments()).toEqual([]);
+    const [log] = await t.logs();
+    expect(log.attrs).not.toHaveProperty("everr.recording.stream.id");
+    expect(localStorage.length).toBe(0);
   });
 
   it("sends nothing after clearIdentity(), for a Clip that opened and holds unsent events", async () => {
