@@ -11,9 +11,10 @@ type Sample = {
 
 /**
  * Encodes the samples of `traces` that fall inside a span window as one OTLP
- * wall profile and its dictionary. Each sample links to the first window that
- * contains it. A sample outside every window is dropped, and a sample without
- * a stack is non-JS time: it becomes the one-frame stack `(program)`.
+ * wall profile and its dictionary. Each sample links to the shortest window that
+ * contains it, so a span inside a longer span keeps its own samples. A sample
+ * outside every window is dropped, and a sample without a stack is non-JS time:
+ * it becomes the one-frame stack `(program)`.
  *
  * A frame keeps its 1-based column in `Location.address` as well as in
  * `Line.column`, because the ClickHouse exporter stores the address and drops
@@ -79,7 +80,14 @@ export function encodeProfile(
       if (timestamp <= last) continue;
       last = timestamp;
       const time = performance.timeOrigin + timestamp;
-      const linkIndex = windows.findIndex((w) => time >= w.startTime && time <= w.endTime) + 1;
+      let linkIndex = 0;
+      let shortest = Infinity;
+      windows.forEach(({ startTime, endTime }, i) => {
+        if (time >= startTime && time <= endTime && endTime - startTime < shortest) {
+          shortest = endTime - startTime;
+          linkIndex = i + 1;
+        }
+      });
       if (!linkIndex) continue;
       const stackIndex =
         stackId === undefined

@@ -58,11 +58,14 @@ function start(...instrumentations: Instrumentation[]) {
   });
 }
 
-const slowInteraction = (startTime: number, endTime: number) => {
-  const span = ctx?.tracer.startSpan("slow_interaction", { startTime });
+const endedSpan = (name: string, startTime: number, endTime: number) => {
+  const span = ctx?.tracer.startSpan(name, { startTime });
   span?.end(endTime);
   return span?.spanContext();
 };
+
+const slowInteraction = (startTime: number, endTime: number) =>
+  endedSpan("slow_interaction", startTime, endTime);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -205,6 +208,88 @@ describe("profiling()", () => {
       { traceId: first?.traceId, spanId: first?.spanId },
       { traceId: second?.traceId, spanId: second?.spanId },
     ]);
+  });
+
+  it("profiles a span that the app names in `spans`", async () => {
+    vi.stubGlobal("Profiler", FakeProfiler);
+    start(profiling({ spans: ["linearlite.filter"] }));
+    const t = Math.round(origin()) + 1_000;
+    FakeProfiler.all[0].trace = minifiedTrace([{ at: t + 10, js: true }]);
+
+    const filter = endedSpan("linearlite.filter", t, t + 300);
+    await settle();
+
+    expect(rows(profiles()[0]).map((row: { link: unknown }) => row.link)).toEqual([
+      { traceId: filter?.traceId, spanId: filter?.spanId },
+    ]);
+  });
+
+  it("ignores a span that the app names when `spans` is not set", async () => {
+    vi.stubGlobal("Profiler", FakeProfiler);
+    start(profiling());
+    const t = Math.round(origin()) + 1_000;
+    FakeProfiler.all[0].trace = minifiedTrace([{ at: t + 10, js: true }]);
+
+    endedSpan("linearlite.filter", t, t + 300);
+    await settle();
+
+    expect(profiles()).toEqual([]);
+  });
+
+  it("links a sample inside overlapping windows to the innermost one", async () => {
+    vi.stubGlobal("Profiler", FakeProfiler);
+    start(profiling({ spans: ["linearlite.load", "linearlite.filter"] }));
+    const t = Math.round(origin()) + 1_000;
+    FakeProfiler.all[0].trace = minifiedTrace([
+      { at: t + 100, js: true },
+      { at: t + 300, js: true },
+      { at: t + 600, js: true },
+    ]);
+
+    // The outer span is the first window of the harvest.
+    const load = endedSpan("linearlite.load", t, t + 1_000);
+    const filter = endedSpan("linearlite.filter", t + 200, t + 400);
+    await settle();
+
+    const [sentProfile, ...rest] = profiles();
+    expect(rest).toEqual([]);
+    expect(
+      rows(sentProfile).map((row: { link: unknown; timestamps: string[] }) => [
+        row.link,
+        row.timestamps,
+      ]),
+    ).toEqual([
+      [{ traceId: load?.traceId, spanId: load?.spanId }, [nanos(t + 100), nanos(t + 600)]],
+      [{ traceId: filter?.traceId, spanId: filter?.spanId }, [nanos(t + 300)]],
+    ]);
+  });
+
+  it("keeps the early samples of a span that stays open across several harvests", async () => {
+    vi.stubGlobal("Profiler", FakeProfiler);
+    start(profiling({ spans: ["linearlite.load", "linearlite.filter"] }));
+    const t = Math.round(origin()) + 1_000;
+    const [first] = FakeProfiler.all;
+    first.trace = minifiedTrace([
+      { at: t + 10, js: true },
+      { at: t + 150, js: true },
+    ]);
+    endedSpan("linearlite.filter", t + 100, t + 200);
+    await settle();
+    FakeProfiler.all[1].trace = minifiedTrace([{ at: t + 350, js: true }]);
+    endedSpan("linearlite.filter", t + 300, t + 400);
+    await settle();
+    FakeProfiler.all[2].trace = minifiedTrace([{ at: t + 600, js: true }]);
+
+    const load = endedSpan("linearlite.load", t, t + 1_000);
+    await settle();
+
+    const loadProfile = profiles()[2];
+    expect(
+      rows(loadProfile)
+        .filter((row: { link: { spanId: string } }) => row.link.spanId === load?.spanId)
+        .flatMap((row: { timestamps: string[] }) => row.timestamps)
+        .sort(),
+    ).toEqual([nanos(t + 10), nanos(t + 150), nanos(t + 350), nanos(t + 600)]);
   });
 
   it("keeps the samples of a window that spans a full buffer", async () => {
