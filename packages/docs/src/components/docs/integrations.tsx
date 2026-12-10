@@ -5,7 +5,9 @@ import {
   SiLaravel,
   SiNodedotjs,
   SiOpentelemetry,
+  SiPhp,
   SiSupabase,
+  SiSymfony,
   SiTanstack,
   SiVercel,
 } from "@icons-pack/react-simple-icons";
@@ -27,6 +29,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Web vitals, errors, and analytics with @everr/otel-web",
     Logo: SiJavascript,
     href: "/docs/integrations/browser-telemetry",
+  },
+  {
+    name: "Laravel (PHP-FPM)",
+    summary: "Request traces, SQL queries, reported exceptions, and queue workers",
+    Logo: SiLaravel,
+    href: "/docs/integrations/laravel-php",
   },
   {
     name: "Laravel Go",
@@ -82,6 +90,18 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Route templates and server functions, server and browser",
     Logo: SiTanstack,
     href: "/docs/integrations/tanstack-start",
+  },
+  {
+    name: "PHP",
+    summary: "Requests, PDO queries, logs, and runtime metrics on PHP-FPM",
+    Logo: SiPhp,
+    href: "/docs/integrations/php",
+  },
+  {
+    name: "Symfony",
+    summary: "Route templates, Messenger jobs, and queue metrics on PHP-FPM",
+    Logo: SiSymfony,
+    href: "/docs/integrations/symfony",
   },
 ];
 
