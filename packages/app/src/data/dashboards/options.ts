@@ -42,11 +42,6 @@ const dashboardListSchema = z.array(
 
 const telemetryCapabilitiesSchema = z.array(z.string());
 
-const panelResultSchema = z.object({
-  rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))),
-  timeRange: z.object({ from: z.string(), to: z.string() }).optional(),
-});
-
 const variableOptionsSchema = z.object({ options: z.array(z.string()), truncated: z.boolean() });
 
 // Cap how many panel queries run at once so a dashboard (or a grid of card
@@ -91,9 +86,7 @@ export const telemetryCapabilitiesOptions = (from: string, to: string) =>
 
 export const panelQueryOptions = (
   source: PanelQuerySource,
-  /** The range the page shows, such as `now-1h` to `now`. */
-  pageRange: TimeRange,
-  /** `pageRange`, resolved at the instant every panel shares. */
+  /** The range the page shows, resolved at the instant every panel shares. */
   range: TimeRange,
   /** The page's refresh count, so a refresh refetches a range that resolves the same. */
   epoch: number,
@@ -136,12 +129,6 @@ export const panelQueryOptions = (
     // A panel that scrolls out of view and back must not refetch. A refresh
     // moves the instant the range is read at, which gives it a new key.
     ...REFRESH_KEYED,
-    // The next visit reads the range at a new instant, so the result is kept
-    // under the range the page shows: the visit starts from the last one.
-    persister: localCache.persisterAs(
-      ["panel-query", source, pageRange, alignToStep, variables ?? null, variableMeta ?? null],
-      panelResultSchema,
-    ),
   });
 
 export const variableOptionsQueryOptions = (query: string, from?: string, to?: string) =>

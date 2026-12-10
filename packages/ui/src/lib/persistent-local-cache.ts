@@ -6,7 +6,10 @@
 
 import { createQueryPersister } from "@opfs-lsm/tanstack-query";
 
-export const localCache = createQueryPersister({ name: "everr-query-cache" });
+export const localCache = createQueryPersister({
+  name: "everr-query-cache",
+  maxAgeMs: 30 * 24 * 60 * 60 * 1000,
+});
 
 // Stored results outlive deploys: each query's schema decides whether one
 // still fits. Bump this only for a change no schema can see, such as a field
