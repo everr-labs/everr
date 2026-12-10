@@ -176,7 +176,7 @@ Request two different IDs. Both traces should have the same span name and `http.
 
 ## Optional Messenger setup
 
-Pass the PHP setup's `OTEL_*` environment to the process manager that starts `messenger:consume` and to scheduled console commands. Restart the workers. Each recipe below answers a separate question.
+Pass the PHP setup's `OTEL_*` environment to the process manager that starts `messenger:consume` and to any console commands you instrument. Restart the workers. Each recipe below answers a separate question.
 
 ### Follow a message across the queue
 
@@ -344,66 +344,74 @@ final class MessengerMetrics
 
 ### Count queued messages
 
-Use an independent scheduled command so you can still see the backlog when all consumers have stopped. The gauge covers transports that implement Symfony's message count interface, including a countable failure transport.
+Have an existing `messenger:consume` worker sample the transports. After processing a message or returning from an empty poll, Messenger dispatches `WorkerRunningEvent`. The listener below uses that event to read queue depth at most once per minute and send it to Everr, even on an idle polling worker. It works independently of the delivery metrics listener.
 
 <details>
-<summary>Show QueueSizeCommand.php</summary>
+<summary>Show QueueDepth.php</summary>
 
-```php title="src/Telemetry/QueueSizeCommand.php"
+```php title="src/Telemetry/QueueDepth.php"
 <?php
 
 namespace App\Telemetry;
 
 use OpenTelemetry\API\Globals;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
-#[AsCommand(name: 'app:telemetry:queue-size')]
-final class QueueSizeCommand extends Command
+final class QueueDepth
 {
-    public function __construct(
-        #[Autowire(service: 'messenger.receiver_locator')] private ServiceProviderInterface $receivers,
-    ) {
-        parent::__construct();
-    }
+    private int $nextSample = 0;
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    public function __construct(
+        #[AutowireLocator('messenger.receiver', indexAttribute: 'alias')]
+        private ServiceProviderInterface $receivers,
+        private LoggerInterface $logger,
+    ) {}
+
+    #[AsEventListener]
+    public function onRunning(WorkerRunningEvent $event): void
     {
-        $gauge = Globals::meterProvider()->getMeter('app.messenger')
+        $now = hrtime(true);
+        if ($now < $this->nextSample) {
+            return;
+        }
+        $this->nextSample = $now + 60_000_000_000;
+
+        $provider = Globals::meterProvider();
+        $gauge = $provider->getMeter('app.messenger')
             ->createGauge('symfony.messenger.queue.messages', '{message}');
         foreach (array_keys($this->receivers->getProvidedServices()) as $name) {
-            // The locator lists each transport twice: under its name and as messenger.transport.<name>.
-            if (str_starts_with($name, 'messenger.transport.') && $this->receivers->has(substr($name, 20))) {
-                continue;
-            }
-            $receiver = $this->receivers->get($name);
-            if ($receiver instanceof MessageCountAwareInterface) {
-                $gauge->record($receiver->getMessageCount(), ['messaging.destination.name' => $name]);
+            try {
+                $receiver = $this->receivers->get($name);
+                if ($receiver instanceof MessageCountAwareInterface) {
+                    $gauge->record($receiver->getMessageCount(), ['messaging.destination.name' => $name]);
+                }
+            } catch (\Exception $e) {
+                $this->logger->warning('Queue depth unavailable for '.$name, ['exception' => $e]);
             }
         }
 
-        return Command::SUCCESS;
+        if (method_exists($provider, 'forceFlush')) {
+            $provider->forceFlush();
+        }
     }
 }
 ```
 
 </details>
 
-Run it every minute as a separate process, for example from cron:
+The listener uses the same count API as `messenger:stats` for each transport that supports it, including the failure transport. The count can be approximate depending on the broker. Each worker with this listener polls the same transports. In a large fleet, enable it on one existing worker replica to limit broker reads. With several reporters, use the latest sample per transport.
 
-```text title="crontab"
-* * * * * cd /app && bin/console app:telemetry:queue-size
-```
+**When workers stop**, the last sample ages. A long handler or a blocking receive also delays the next sample. If you need backlog alerts while all workers are down or scaled to zero, use independent broker metrics or an external poller.
 
-To verify it, pause local consumption with a message waiting, run `bin/console app:telemetry:queue-size`, and compare the latest sample per transport with `bin/console messenger:stats`:
+To verify, restart the worker with the listener, let it drain a test queue, and leave it polling for a minute. Compare the latest counts with `bin/console messenger:stats` while the queues are stable. Check `sampled_at` alongside the count:
 
 ```sh
-everr local query "SELECT Attributes['messaging.destination.name'] AS transport, argMax(Value, TimeUnix) AS queued
+everr local query "SELECT Attributes['messaging.destination.name'] AS transport, argMax(Value, TimeUnix) AS queued, max(TimeUnix) AS sampled_at
   FROM metrics_gauge WHERE ServiceName = 'acme-api' AND MetricName = 'symfony.messenger.queue.messages'
     AND TimeUnix >= now() - INTERVAL 15 MINUTE GROUP BY transport"
 ```
@@ -419,7 +427,7 @@ everr local query "SELECT Attributes['messaging.destination.name'] AS transport,
 | Route template listener      | Server spans grouped by path template and the `x-everr-route` header                   |
 | Messenger trace stamp        | Worker spans in the dispatching request's trace                                        |
 | Messenger metrics listener   | Delivery counts, processing durations, failures, and retries                           |
-| Scheduled queue command      | Latest backlog per transport, including the failure transport                          |
+| Worker queue depth listener  | Latest backlog per transport, including the failure transport                          |
 
 ## Troubleshooting
 

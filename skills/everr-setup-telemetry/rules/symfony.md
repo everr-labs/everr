@@ -414,7 +414,7 @@ final class MessengerMetrics
 
 ## Queue Size
 
-Count waiting messages from a scheduled command, not from the worker, so a stopped worker still shows a growing backlog:
+Use an existing Messenger worker by default. Sample count-aware receivers from `WorkerRunningEvent` after processing and on empty polls. Throttle reads per worker and flush after sampling so queue depth also works on its own.
 
 ```php
 <?php
@@ -422,45 +422,56 @@ Count waiting messages from a scheduled command, not from the worker, so a stopp
 namespace App\Telemetry;
 
 use OpenTelemetry\API\Globals;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
-#[AsCommand(name: 'app:telemetry:queue-size')]
-final class QueueSizeCommand extends Command
+final class QueueDepth
 {
-    public function __construct(
-        #[Autowire(service: 'messenger.receiver_locator')] private ServiceProviderInterface $receivers,
-    ) {
-        parent::__construct();
-    }
+    private int $nextSample = 0;
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    public function __construct(
+        #[AutowireLocator('messenger.receiver', indexAttribute: 'alias')]
+        private ServiceProviderInterface $receivers,
+        private LoggerInterface $logger,
+    ) {}
+
+    #[AsEventListener]
+    public function onRunning(WorkerRunningEvent $event): void
     {
-        $gauge = Globals::meterProvider()->getMeter('app.messenger')
+        $now = hrtime(true);
+        if ($now < $this->nextSample) {
+            return;
+        }
+        $this->nextSample = $now + 60_000_000_000;
+
+        $provider = Globals::meterProvider();
+        $gauge = $provider->getMeter('app.messenger')
             ->createGauge('symfony.messenger.queue.messages', '{message}');
         foreach (array_keys($this->receivers->getProvidedServices()) as $name) {
-            // The locator lists each transport twice: under its name and as messenger.transport.<name>.
-            if (str_starts_with($name, 'messenger.transport.') && $this->receivers->has(substr($name, 20))) {
-                continue;
-            }
-            $receiver = $this->receivers->get($name);
-            if ($receiver instanceof MessageCountAwareInterface) {
-                $gauge->record($receiver->getMessageCount(), ['messaging.destination.name' => $name]);
+            try {
+                $receiver = $this->receivers->get($name);
+                if ($receiver instanceof MessageCountAwareInterface) {
+                    $gauge->record($receiver->getMessageCount(), ['messaging.destination.name' => $name]);
+                }
+            } catch (\Exception $e) {
+                $this->logger->warning('Queue depth unavailable for '.$name, ['exception' => $e]);
             }
         }
 
-        return Command::SUCCESS;
+        if (method_exists($provider, 'forceFlush')) {
+            $provider->forceFlush();
+        }
     }
 }
 ```
 
-- The synchronous gauge exports when the command exits. Schedule it as its own process (cron, a Kubernetes CronJob, the platform scheduler), every minute. Under Symfony Scheduler it runs inside a long-lived worker instead and exports only through the `onRunning` flush, so validate that setup separately.
-- It covers the failure transport, so the same metric shows the backlog and the messages that failed for good.
+- The locator indexes receivers by transport alias, including countable failure transports. Each worker polls all of them. For large fleets, enable the listener on one existing replica. When several replicas report, use the most recent gauge per destination and retain its timestamp.
+- Validate a nonempty queue, a drained queue (an explicit zero), and the failure transport against `messenger:stats`. Failed reads should leave a missing observation and allow processing to continue.
+- Samples pause during long handlers or blocking receives and stop when all reporting workers exit. If the requirement includes observing backlog at zero workers, use an independent broker metric or scheduled poller.
 
 ## Validation
 
