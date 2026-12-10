@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { buildFlameTree } from "./flame-tree";
 import { profileFlamegraph } from "./flame-layout";
 
-const frame = (name: string) => ({ name, file: "main.go", line: 0 });
+const frame = (name: string) => ({ name, file: "main.go", line: 0, column: 0 });
 
 describe("profileFlamegraph", () => {
   const tree = buildFlameTree([

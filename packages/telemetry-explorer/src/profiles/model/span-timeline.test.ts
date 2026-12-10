@@ -8,8 +8,8 @@ const MS = 1_000_000;
 function stack(leaf: string, offsetsMs: number[]): ProfileTimelineStack {
   return {
     frames: [
-      { name: "main", file: "", line: 0 },
-      { name: leaf, file: "", line: 0 },
+      { name: "main", file: "", line: 0, column: 0 },
+      { name: leaf, file: "", line: 0, column: 0 },
     ],
     value: offsetsMs.length,
     timestampsNs: offsetsMs.map((ms) => String(START + BigInt(ms * MS))),

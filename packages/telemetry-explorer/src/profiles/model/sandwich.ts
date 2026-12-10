@@ -2,11 +2,10 @@ import {
   buildFlameTree,
   type FlameTree,
   frameKey,
+  type FunctionRef,
   type ProfileFrame,
   type ProfileStack,
 } from "./flame-tree";
-
-export type FunctionRef = { name: string; file: string };
 
 export type Sandwich = {
   /** Rooted at the function; each level down is one caller further out. */
@@ -34,7 +33,7 @@ export function buildSandwich(stacks: readonly ProfileStack[], fn: FunctionRef):
     callerStacks.push({ frames: stack.frames.slice(0, index).reverse(), value: stack.value });
     calleeStacks.push({ frames: stack.frames.slice(index + 1), value: stack.value });
   }
-  const root: ProfileFrame = { ...fn, line: line ?? 0 };
+  const root: ProfileFrame = { ...fn, line: line ?? 0, column: fn.column ?? 0 };
   return {
     callers: buildFlameTree(callerStacks, root),
     callees: buildFlameTree(calleeStacks, root),

@@ -14,6 +14,8 @@ import {
   buildFlameTree,
   type FlameNode,
   findNodeByPath,
+  frameLocation,
+  functionRef,
   functionStats,
   nodePath,
   stacksUnder,
@@ -159,7 +161,7 @@ export function useZoomableProfile(
         sourceUrl={sourceUrlOf(node.key)}
         onZoom={() => zoomTo(nodePath(node))}
         onResetZoom={() => zoomTo([])}
-        onTogglePin={() => highlight.togglePin({ key: node.key, name: node.name, file: node.file })}
+        onTogglePin={() => highlight.togglePin({ key: node.key, ...functionRef(node) })}
         onShowCallers={onShowCallers}
       />
     ),
@@ -182,11 +184,11 @@ export function FrameDetails({
   unit,
   total,
 }: {
-  frame: Pick<FlameNode, "name" | "file" | "line" | "total" | "self">;
+  frame: Pick<FlameNode, "name" | "file" | "line" | "column" | "total" | "self">;
   unit: string;
   total: number;
 }) {
-  const location = frame.file ? (frame.line > 0 ? `${frame.file}:${frame.line}` : frame.file) : "";
+  const location = frameLocation(frame);
   const note = runtimeFrameNote(frame.name);
   return (
     <>

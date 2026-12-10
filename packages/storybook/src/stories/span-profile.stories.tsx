@@ -8,7 +8,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 const SPAN_START_NS = 1_767_261_600_000_000_000n;
 const PERIOD_NS = 10_000_000;
 
-const frame = (name: string, file = "") => ({ name, file, line: 0 });
+const frame = (name: string, file = "") => ({ name, file, line: 0, column: 0 });
 const base = [frame("(anonymous)"), frame("handleCheckout", "src/checkout.ts")];
 
 // A 400 ms checkout span: JSON parsing, then hashing, then a database write.

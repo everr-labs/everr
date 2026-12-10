@@ -3,7 +3,7 @@ import { baselineRange, diffColor, diffFlameTrees, diffFunctionStats } from "./d
 import { buildFlameTree, findNodeByPath, functionStats, type ProfileStack } from "./flame-tree";
 
 function stack(names: string[], value: number): ProfileStack {
-  return { frames: names.map((name) => ({ name, file: "", line: 0 })), value };
+  return { frames: names.map((name) => ({ name, file: "", line: 0, column: 0 })), value };
 }
 
 const baselineStacks = [stack(["main", "parse"], 50), stack(["main", "render"], 50)];

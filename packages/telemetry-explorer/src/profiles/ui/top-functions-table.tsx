@@ -2,8 +2,12 @@ import { cn } from "@everr/ui/lib/utils";
 import { ArrowDown, ExternalLink, Layers } from "lucide-react";
 import { useMemo, useState } from "react";
 import { type FunctionDiff, formatShareDelta } from "../model/diff";
-import type { FunctionStat } from "../model/flame-tree";
-import type { FunctionRef } from "../model/sandwich";
+import {
+  type FunctionRef,
+  type FunctionStat,
+  frameLocation,
+  functionRef,
+} from "../model/flame-tree";
 import { formatPercent, formatProfileValue } from "../model/format";
 import { runtimeFrameNote } from "../model/runtime-frames";
 import { frameColor } from "./frame-color";
@@ -159,7 +163,7 @@ function FunctionCell({
   onActivate,
   onShowCallers,
   sourceUrlOf,
-}: { row: { key: string; name: string; file: string } } & RowActions) {
+}: { row: FunctionStat | FunctionDiff } & RowActions) {
   const sourceUrl = sourceUrlOf(row.key);
   return (
     <td className="px-3 py-1 font-mono">
@@ -167,11 +171,11 @@ function FunctionCell({
         <button
           type="button"
           className="hover:text-foreground flex min-w-0 flex-1 items-center text-left hover:underline"
-          title={[row.name, row.file, runtimeFrameNote(row.name), activateHint]
+          title={[row.name, frameLocation(row), runtimeFrameNote(row.name), activateHint]
             .filter(Boolean)
             .join("\n")}
           aria-pressed={row.key === activeKey}
-          onClick={() => onActivate({ key: row.key, name: row.name, file: row.file })}
+          onClick={() => onActivate({ key: row.key, ...functionRef(row) })}
         >
           <span
             aria-hidden
@@ -186,7 +190,7 @@ function FunctionCell({
             className="text-muted-foreground hover:text-foreground shrink-0"
             aria-label={`Show callers and callees of ${row.name}`}
             title="Callers and callees"
-            onClick={() => onShowCallers({ name: row.name, file: row.file })}
+            onClick={() => onShowCallers(functionRef(row))}
           >
             <Layers className="size-3" />
           </button>
