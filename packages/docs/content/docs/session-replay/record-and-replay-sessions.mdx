@@ -41,11 +41,14 @@ import { recording } from "@everr/otel-web/recording";
 new WebSDK({
   serviceName: "acme-web",
   ingestKey: "<your-public-key>",
+  anonymized: false,
   instrumentations: [errors(), network(), pageviews(), sampled(recording(), 0.2)],
 });
 ```
 
-`sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. While anonymized, each page load gets a new decision. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
+Recording runs only outside anonymized mode. If your app starts anonymized, call `setAnonymized(false)` after consent.
+
+`sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
 
 ## Step 2. Record the flows you care about (optional)
 
@@ -137,18 +140,7 @@ recorder.resume(); // leaving it
 
 ### Consent and sign-out
 
-Recording follows the SDK's [identity modes](/docs/integrations/browser-telemetry#anonymized-by-default). `clearIdentity()` drops what the recorder held and starts a new recording with a new id, so nothing recorded before the call joins anything recorded after it. `setAnonymized(true)` does the same, but only when it switches the mode from `false` to `true`. The SDK starts anonymized, so calling it while already anonymized does nothing.
-
-Anonymized mode does not turn recording off. To record only after consent, pause at startup and resume when the visitor agrees. A pause called before the recorder loads still holds. A pause keeps what was already recorded, so call `clearIdentity()` on withdrawal to drop it:
-
-```ts
-if (!hasConsent()) recorder.pause();
-onConsentGranted(() => recorder.resume());
-onConsentWithdrawn(() => {
-  recorder.pause();
-  clearIdentity();
-});
-```
+Recording runs only outside anonymized mode: `setAnonymized(false)` starts it, and `setAnonymized(true)` stops it and drops what it held. `clearIdentity()` drops what the recorder held and starts a new recording with a new id.
 
 ## Validate
 
@@ -173,7 +165,7 @@ everr cloud recording show --stream <stream-id> --at 2026-11-14T10:21:41.730Z
 
 ### No player on an error or trace
 
-- **The session was not sampled.** Only sampled sessions record. Check for `everr.recording.stream.id` on the page's other records: if it's missing, the recorder never started.
+- **The session was not sampled, or the SDK is anonymized.** Only sampled sessions record, and only outside anonymized mode. Check for `everr.recording.stream.id` on the page's other records: if it's missing, the recorder never started.
 - **Nothing triggered a Clip.** A 4xx response and a slow request do not send one. Send a Clip with `recorder.emitClip()` for those cases.
 - **The page sent its 5 automatic Clips already.** Later failures on the same page are not recorded.
 - **The record came before the recorder.** The first page view and the `ttfb` web vital are sent before the recorder loads, so they have no recording.
