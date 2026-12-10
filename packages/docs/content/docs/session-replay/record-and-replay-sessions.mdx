@@ -41,12 +41,12 @@ import { recording } from "@everr/otel-web/recording";
 new WebSDK({
   serviceName: "acme-web",
   ingestKey: "<your-public-key>",
-  anonymized: false,
+  anonymized: !hasConsent(),
   instrumentations: [errors(), network(), pageviews(), sampled(recording(), 0.2)],
 });
 ```
 
-Recording runs only outside anonymized mode. If your app starts anonymized, call `setAnonymized(false)` after consent.
+Recording runs only outside anonymized mode, so it starts when the visitor consents and you call `setAnonymized(false)`.
 
 `sampled(recording(), 0.2)` records 20% of sessions. The decision is made once per session and holds for the whole page. The recorder (built on [rrweb](https://github.com/rrweb-io/rrweb)) is a separate chunk, and only a sampled session downloads it, so the other 80% pay nothing for it. Use `recording()` without `sampled()` to record every session.
 
