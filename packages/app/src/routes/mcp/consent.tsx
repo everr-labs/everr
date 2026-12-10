@@ -2,9 +2,10 @@ import { Spinner } from "@everr/ui/components/spinner";
 import { Button } from "@everr/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@everr/ui/components/popover";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { Check, Globe, Laptop, ShieldCheck, Terminal, TriangleAlert } from "lucide-react";
 import { useState } from "react";
+import { mcpConsentPath } from "#app/common/mcp-consent.ts";
 import { setActiveMcpOrganization, submitMcpConsent } from "#app/data/mcp/oauth.ts";
 import { authClient } from "#app/lib/auth-client.ts";
 import { describeRedirectUri, type RedirectDestination } from "#app/lib/mcp-redirect-uri.ts";
@@ -33,8 +34,35 @@ export const Route = createFileRoute("/mcp/consent")({
       activeOrganizationId: session.data?.session.activeOrganizationId ?? null,
     };
   },
-  component: Consent,
+  component: ConsentPage,
 });
+
+function ConsentPage() {
+  const { requireEmailVerification, session } = Route.useRouteContext();
+  const router = useRouter();
+  if (requireEmailVerification && session && !session.user.emailVerified) {
+    return (
+      <OAuthShell
+        title="Verify your email"
+        description="Verify your email to authorize this MCP client."
+      >
+        <Button
+          className="w-full"
+          nativeButton={false}
+          render={
+            <Link
+              to="/auth/verify-email"
+              search={{ redirect: mcpConsentPath + router.history.location.search }}
+            />
+          }
+        >
+          Verify email
+        </Button>
+      </OAuthShell>
+    );
+  }
+  return <Consent />;
+}
 
 function Consent() {
   const { organizations, activeOrganizationId } = Route.useLoaderData();

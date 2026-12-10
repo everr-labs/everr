@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   signup: vi.fn(),
   social: vi.fn(),
   verification: vi.fn(),
+  creationOptions: vi.fn(async () => ({ canCreateHobby: true })),
   refetch: () => Promise.resolve(),
 }));
 // jsdom has no canvas renderer; keep the real welcome layout mounted.
@@ -46,7 +47,7 @@ vi.mock("@everr/app/identity/client", () => ({
   },
 }));
 vi.mock("../../data/organizations", () => ({
-  getOrganizationCreationOptions: async () => ({ canCreateHobby: true }),
+  getOrganizationCreationOptions: mocks.creationOptions,
 }));
 vi.mock("@everr/app/data/invite", async () => {
   const resolver = await import("@everr/app/data/invite-resolver");
@@ -77,6 +78,7 @@ const retained = new Set([
   sourceModule("../../routes/_welcome/_signedIn/_organization.tsx"),
   sourceModule("../../routes/_welcome/_signedIn/_organization/organization-setup.tsx"),
   sourceModule("../../routes/_welcome/_signedIn/choose-organization.tsx"),
+  sourceModule("../../routes/_welcome/_signedIn/create-organization.tsx"),
 ]);
 for (const path of [
   ...productRouteFiles,
@@ -128,17 +130,18 @@ beforeEach(() => {
   mocks.signup.mockReset().mockImplementation(async () => signUpInvitedUser());
   mocks.social.mockReset();
   mocks.verification.mockReset().mockResolvedValue({ error: null });
+  mocks.creationOptions.mockClear();
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
 
 afterEach(() => vi.useRealTimers());
 
-function invitationSignupRouter() {
+function invitationSignupRouter(initialEntry = "/invite/invitation-123") {
   const queryClient = new QueryClient();
   return createRouter({
     routeTree,
     history: createMemoryHistory({
-      initialEntries: ["/invite/invitation-123"],
+      initialEntries: [initialEntry],
     }),
     context: { queryClient, explore: fakeExploreBackend() },
   });
@@ -251,6 +254,57 @@ it("applies the same cooldown to resending from a Cloud invitation with a legacy
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Send verification email" }));
   expect(await screen.findByRole("button", { name: "Send again in 30 seconds" })).toBeDisabled();
+});
+
+it("verifies before loading the workspace creation form and returns to it with a safe destination", async () => {
+  mocks.requireEmailVerification = true;
+  signUpInvitedUser();
+  const router = invitationSignupRouter("/create-organization?returnTo=%2F%2Fexample.com");
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByRole("heading", { name: "Verify your email" })).toBeVisible();
+  expect(screen.queryByLabelText("Organization name")).toBeNull();
+  expect(mocks.creationOptions).not.toHaveBeenCalled();
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Send verification email" }));
+  expect(mocks.verification).toHaveBeenCalledWith({
+    email: "invited@example.com",
+    callbackURL: "/auth/verify-email?createOrganization=true&callback=true",
+  });
+  if (!mocks.session) throw new Error("Missing session");
+  mocks.session.user.emailVerified = true;
+  await router.navigate({ href: "/auth/verify-email?createOrganization=true&callback=true" });
+
+  expect(await screen.findByLabelText("Organization name")).toBeVisible();
+  expect(router.state.location.pathname).toBe("/create-organization");
+  expect(router.state.location.search.returnTo).toBe("/");
+});
+
+it("asks an unverified user in the empty organization picker to verify before showing the form", async () => {
+  mocks.requireEmailVerification = true;
+  signUpInvitedUser();
+  const returnTo = "/logs?service=api#results";
+  const router = invitationSignupRouter(
+    `/choose-organization?returnTo=${encodeURIComponent(returnTo)}`,
+  );
+  render(<RouterProvider router={router} />);
+
+  await screen.findByText(/You're not part of an organization/);
+  expect(screen.queryByLabelText("Organization name")).toBeNull();
+  expect(mocks.creationOptions).not.toHaveBeenCalled();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("link", { name: "Create organization" }));
+  expect(await screen.findByRole("heading", { name: "Verify your email" })).toBeVisible();
+  expect(router.state.location.search.redirect).toBe(returnTo);
+
+  if (!mocks.session) throw new Error("Missing session");
+  mocks.session.user.emailVerified = true;
+  await router.navigate({
+    href: `/auth/verify-email?redirect=${encodeURIComponent(returnTo)}&createOrganization=true&callback=true`,
+  });
+  expect(await screen.findByLabelText("Organization name")).toBeVisible();
+  expect(router.state.location.search.returnTo).toBe(returnTo);
 });
 
 vi.mock("../../organization-provisioning/actions", () => ({

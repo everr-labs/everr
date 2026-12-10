@@ -1,7 +1,9 @@
+import { getOrganizationCreationVerification } from "@everr/app/common/email-verification";
 import { type Database, db } from "@everr/app/db/client";
 import { invitation, member, session as sessionTable, user } from "@everr/app/db/schema";
 import { exceptionAttributes, serverLogger } from "@everr/app/telemetry/logger";
 import type { GenericEndpointContext } from "better-auth";
+import { getOAuthState } from "better-auth/api";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { deriveOrgName, generateOrgSlug } from "./common/organization-name";
 import { proOrganizationCheckout } from "./db/schema";
@@ -33,6 +35,16 @@ export function createAutomaticOrganizationSessionHook(
   ) => {
     if (session.activeOrganizationId) return;
     try {
+      // Verification started from the creation form must leave the plan choice to the user.
+      const callback =
+        context?.path === "/verify-email" ? context.query?.callbackURL : context?.body?.callbackURL;
+      if (getOrganizationCreationVerification(callback)) return;
+      if (
+        context?.path?.startsWith("/callback/") &&
+        getOrganizationCreationVerification((await getOAuthState())?.callbackURL)
+      )
+        return;
+
       let createdOrganizationId: string | undefined;
       const activeOrganizationId = await ensureAutomaticOrganization(
         session.userId,

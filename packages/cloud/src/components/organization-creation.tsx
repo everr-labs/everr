@@ -74,7 +74,10 @@ export function OrganizationCreation({
       const result = await createOrganization({ data: parsed.data });
       if (!mounted.current) return;
       if (result.kind === "verification_required") {
-        await router.navigate({ to: "/auth/verify-email", search: { redirect: returnTo } });
+        await router.navigate({
+          to: "/auth/verify-email",
+          search: { redirect: returnTo, createOrganization: true },
+        });
         return;
       }
       if (result.kind === "checkout") {

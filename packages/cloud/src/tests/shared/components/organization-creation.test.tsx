@@ -92,6 +92,16 @@ it("holds a healthy creation for 2.5 seconds, then enters the requested page wit
     replace: true,
   });
 });
+it("returns a stale creation form to verification with the explicit creation destination", async () => {
+  mocks.create.mockResolvedValue({ kind: "verification_required" });
+  show();
+  await confirmName();
+  expect(mocks.router.navigate).toHaveBeenCalledWith({
+    to: "/auth/verify-email",
+    search: { redirect: "/logs", createOrganization: true },
+  });
+  expect(mocks.select).not.toHaveBeenCalled();
+});
 it("fetches the new organization's dashboard data instead of reusing the previous organization's fresh cache", async () => {
   const client = show();
   const queryKey = ["panel-query", "usage"];

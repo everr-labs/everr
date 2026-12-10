@@ -144,6 +144,28 @@ it("keeps the OAuth provider's redirect after a verified password sign-in", asyn
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it("keeps explicit creation when a verification callback needs a new password sign-in", async () => {
+  const callbackURL = "/auth/verify-email?redirect=%2Flogs&createOrganization=true&callback=true";
+  mocks.signIn.mockResolvedValue({ error: { code: "EMAIL_NOT_VERIFIED" } });
+  const { router } = renderAuth(callbackURL);
+  const user = userEvent.setup();
+
+  await user.type(await screen.findByLabelText("Email"), member.email);
+  await user.type(screen.getByLabelText("Password"), "test-password-123");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(mocks.signIn).toHaveBeenCalledWith({
+    email: member.email,
+    password: "test-password-123",
+    callbackURL,
+  });
+  expect(await screen.findByRole("heading", { name: "Verify your email" })).toBeVisible();
+  expect(router.state.location.search).toMatchObject({
+    redirect: "/logs",
+    createOrganization: true,
+  });
+});
+
 it("keeps repeated signed parameters in the consent document URL", async () => {
   const { router } = renderAuth(consent, { ...member, emailVerified: true });
 

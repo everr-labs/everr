@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { getOrganizationCreationVerification } from "#app/common/email-verification.ts";
 import { returnToSchema } from "#app/common/return-to.ts";
 import { canOpenSignup } from "#app/data/signup.ts";
 import { authClient } from "#app/lib/auth-client.ts";
@@ -31,7 +32,11 @@ export const Route = createFileRoute("/_welcome/_guest/auth/sign-up")({
     if (context.requireEmailVerification && search.error === "email_not_verified") {
       throw redirect({
         to: "/auth/verify-email",
-        search: { redirect: search.redirect, source: "google" },
+        search: {
+          redirect: search.redirect,
+          source: "google",
+          ...getOrganizationCreationVerification(search.redirect),
+        },
         replace: true,
       });
     }
@@ -82,7 +87,7 @@ function SignUp() {
           startEmailVerificationCooldown(value.email);
           await navigate({
             to: "/auth/verify-email",
-            search: { redirect: redirectTo },
+            search: { redirect: redirectTo, ...getOrganizationCreationVerification(redirectTo) },
             state: (state) => ({ ...state, verificationEmail: value.email }),
             replace: true,
           });

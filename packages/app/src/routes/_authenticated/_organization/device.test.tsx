@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { redirect } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -18,7 +19,8 @@ const mocks = vi.hoisted(() => ({
   denyDevice: vi.fn(),
 }));
 
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  redirect: (await importOriginal<{ redirect: typeof redirect }>()).redirect,
   createFileRoute: () => (options: Record<string, unknown>) => ({
     options,
     useLoaderData: () => mocks.loaderData,
@@ -28,11 +30,15 @@ vi.mock("#app/data/auth.ts", () => ({
   getActiveOrganization: vi.fn(),
   getOrganizations: vi.fn(),
 }));
+vi.mock("#app/data/organization-access.ts", () => ({
+  getActiveOrganizationAccess: vi.fn(),
+}));
 vi.mock("#app/lib/device-auth.ts", () => ({
   approveDevice: mocks.approveDevice,
   denyDevice: mocks.denyDevice,
 }));
 
+import { Route as AuthenticatedRoute } from "../../-_authenticated";
 import { Route } from "./device";
 
 beforeEach(() => {
@@ -53,6 +59,35 @@ function renderPage() {
     </QueryClientProvider>,
   );
 }
+
+it("returns a legacy Cloud session to its device code after verification, even with no workspace", () => {
+  const load = AuthenticatedRoute.options.beforeLoad!;
+  const context = {
+    requireEmailVerification: true,
+    session: {
+      user: { emailVerified: false },
+      session: { activeOrganizationId: null },
+    },
+  };
+  const href = "/device?user_code=ABCD1234";
+  const navigate = (pathname: string, requiresEmailVerification = true) =>
+    load({
+      context: { ...context, requireEmailVerification: requiresEmailVerification },
+      location: { pathname, href: pathname === "/device" ? href : pathname },
+    } as Parameters<typeof load>[0]);
+
+  expect(() => navigate("/device")).toThrow(
+    expect.objectContaining({
+      options: expect.objectContaining({
+        to: "/auth/verify-email",
+        search: { redirect: href },
+        replace: true,
+      }),
+    }),
+  );
+  expect(navigate("/device/status")).toEqual({ session: context.session });
+  expect(navigate("/device", false)).toEqual({ session: context.session });
+});
 
 it("approves the device with the selected organization, retrying after an activation error", async () => {
   mocks.approveDevice.mockResolvedValueOnce({

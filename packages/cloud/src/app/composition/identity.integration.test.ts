@@ -1,6 +1,7 @@
 import type { Database } from "@everr/app/db/database";
 import {
   account,
+  deviceCode,
   invitation,
   member,
   organization,
@@ -153,13 +154,19 @@ async function provisioningJobs() {
 
 const googleDestination = "/mcp/consent?client_id=client&scope=openid";
 
-async function completeGoogleSignIn(email: string, emailVerified?: boolean, application = auth) {
+async function completeGoogleSignIn(
+  email: string,
+  emailVerified?: boolean,
+  application = auth,
+  callbackURL = `${origin}${googleDestination}`,
+) {
+  const destination = new URL(callbackURL, origin);
   const started = await request(
     "sign-in/social",
     {
       provider: "google",
-      callbackURL: `${origin}${googleDestination}`,
-      errorCallbackURL: `/auth/sign-in?${new URLSearchParams({ redirect: googleDestination })}`,
+      callbackURL,
+      errorCallbackURL: `/auth/sign-in?${new URLSearchParams({ redirect: `${destination.pathname}${destination.search}` })}`,
     },
     undefined,
     application,
@@ -212,6 +219,23 @@ it("signs a new Google account in immediately when Google verifies its email", a
   });
   expect(verificationEmails).toEqual([]);
   expect(await provisioningJobs()).toEqual([PROVISION_ORGANIZATION_TASK]);
+});
+
+it("keeps explicit workspace creation when Google signs in after verification", async () => {
+  const email = "google-workspace-choice@example.test";
+  const callbackURL = "/auth/verify-email?redirect=%2Flogs&createOrganization=true&callback=true";
+  await completeGoogleSignIn(email, true, createAuth(true));
+
+  const signedIn = await completeGoogleSignIn(email, true, auth, callbackURL);
+  expect(redirectLocation(signedIn).href).toBe(new URL(callbackURL, origin).href);
+  expect(
+    await (await request("get-session", undefined, sessionCookie(signedIn))).json(),
+  ).toMatchObject({
+    user: { email, emailVerified: true },
+    session: { activeOrganizationId: null },
+  });
+  expect(await fixture.db.select().from(organization)).toEqual([]);
+  expect(await provisioningJobs()).toEqual([]);
 });
 
 it("retries sign-in after Google verifies an already-linked legacy account", async () => {
@@ -533,6 +557,132 @@ it("checks persisted email verification after taking the organization owner's li
   expect(await fixture.db.select().from(organizationBilling)).toEqual([]);
   expect(await provisioningJobs()).toEqual([]);
 });
+
+it("keeps device approvals and legacy approved codes waiting for Cloud email verification", async () => {
+  const legacy = createAuth(true);
+  const clientId = "everr-cli";
+  const startDevice = async () => {
+    const response = await request("device/code", { client_id: clientId });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { user_code: string; device_code: string };
+  };
+  const pending = await startDevice();
+  const approvedBeforeUpgrade = await startDevice();
+  const callbackURL = `/device?${new URLSearchParams({ user_code: pending.user_code })}`;
+  const signup = await request(
+    "sign-up/email",
+    { name: "Device user", email: "device-owner@example.test", password, callbackURL },
+    undefined,
+    legacy,
+  );
+  const cookie = sessionCookie(signup);
+  expect(cookie).toBeDefined();
+  for (const { user_code } of [pending, approvedBeforeUpgrade]) {
+    const claimed = await request(
+      `device?${new URLSearchParams({ user_code })}`,
+      undefined,
+      cookie,
+    );
+    expect(claimed.status).toBe(200);
+  }
+  const legacyApproval = await request(
+    "device/approve",
+    { userCode: approvedBeforeUpgrade.user_code },
+    cookie,
+    legacy,
+  );
+  expect(legacyApproval.status).toBe(200);
+
+  const approval = await request("device/approve", { userCode: pending.user_code }, cookie);
+  expect(approval.status).toBe(403);
+  expect(await approval.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+
+  const exchange = (code: string) =>
+    request("device/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: code,
+      client_id: clientId,
+    });
+  const waiting = await exchange(approvedBeforeUpgrade.device_code);
+  expect(waiting.status).toBe(400);
+  expect(await waiting.json()).toMatchObject({ error: "authorization_pending" });
+  expect(await fixture.db.select().from(session)).toHaveLength(1);
+  expect(await fixture.db.select().from(deviceCode)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ deviceCode: pending.device_code, status: "pending" }),
+      expect.objectContaining({
+        deviceCode: approvedBeforeUpgrade.device_code,
+        status: "approved",
+      }),
+    ]),
+  );
+
+  const verified = await request(emailedVerificationUrl(), undefined, cookie);
+  expect(redirectLocation(verified).href).toBe(new URL(callbackURL, origin).href);
+  const newApproval = await request("device/approve", { userCode: pending.user_code }, cookie);
+  expect(newApproval.status).toBe(200);
+
+  for (const { device_code } of [pending, approvedBeforeUpgrade]) {
+    const issued = await exchange(device_code);
+    expect(issued.status).toBe(200);
+    const { access_token } = (await issued.json()) as { access_token: string };
+    const [cliSession] = await fixture.db
+      .select()
+      .from(session)
+      .where(eq(session.token, access_token));
+    expect(cliSession.activeOrganizationId).toBeTruthy();
+  }
+  expect(await fixture.db.select().from(deviceCode)).toEqual([]);
+  expect(await provisioningJobs()).toEqual([PROVISION_ORGANIZATION_TASK]);
+});
+
+it.each([true, false])(
+  "defers workspace selection after explicit verification (reuse session: %s)",
+  async (reuseSession) => {
+    const email = "workspace-choice@example.test";
+    const signup = await request(
+      "sign-up/email",
+      { name: "Owner", email, password },
+      undefined,
+      createAuth(true),
+    );
+    const { user: owner } = await signup.json();
+    const cookie = sessionCookie(signup);
+    expect(cookie).toBeDefined();
+    const callbackURL = "/auth/verify-email?redirect=%2Flogs&createOrganization=true&callback=true";
+    const resend = await request("send-verification-email", { email, callbackURL }, cookie);
+    expect(resend.status).toBe(200);
+
+    const verified = await request(
+      emailedVerificationUrl(),
+      undefined,
+      reuseSession ? cookie : undefined,
+    );
+    expect(redirectLocation(verified).href).toBe(new URL(callbackURL, origin).href);
+    expect(
+      await (await request("get-session", undefined, sessionCookie(verified))).json(),
+    ).toMatchObject({
+      user: { id: owner.id, emailVerified: true },
+      session: { activeOrganizationId: null },
+    });
+    expect(await fixture.db.select().from(organization)).toEqual([]);
+    expect(await fixture.db.select().from(member)).toEqual([]);
+    expect(await fixture.db.select().from(organizationBilling)).toEqual([]);
+    expect(await provisioningJobs()).toEqual([]);
+
+    const login = await request("sign-in/email", { email, password, callbackURL });
+    expect(login.status).toBe(200);
+    expect(await login.json()).toMatchObject({ redirect: true, url: callbackURL });
+    expect(await fixture.db.select().from(organization)).toEqual([]);
+
+    const created = await auth.api.createOrganization({
+      body: { name: "Chosen workspace", slug: "chosen-workspace", userId: owner.id },
+    });
+    expect(created).toMatchObject({ name: "Chosen workspace" });
+    expect(await fixture.db.select().from(organization)).toHaveLength(1);
+    expect(await provisioningJobs()).toEqual([PROVISION_ORGANIZATION_TASK]);
+  },
+);
 
 it("resumes automatic onboarding when verification reuses a legacy session", async () => {
   const email = "legacy-session@example.test";

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
 import { createInstallationIdentity } from "#app/app/identity.ts";
@@ -20,8 +21,10 @@ import {
 
 let fixture: TestDatabase;
 let auth: ReturnType<typeof createApplicationAuth>;
+let cloudAuth: ReturnType<typeof createApplicationAuth>;
 let verificationLink: string | undefined;
 const memberPassword = "mcp-password-123";
+const loopbackCallback = "http://127.0.0.1:1234/callback";
 
 vi.hoisted(() => vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000"));
 
@@ -35,7 +38,8 @@ beforeAll(async () => {
         release: vi.fn(),
       }) as unknown as PoolClient,
   });
-  auth = createApplicationAuth(createInstallationIdentity(database, requests), {
+  const identity = createInstallationIdentity(database, requests);
+  const dependencies: Parameters<typeof createApplicationAuth>[1] = {
     database,
     events: { async publish() {} },
     baseURL: "http://localhost:3000",
@@ -50,12 +54,15 @@ beforeAll(async () => {
       },
     },
     canInviteMembers: async () => true,
-  });
+  };
+  auth = createApplicationAuth(identity, dependencies);
+  cloudAuth = createApplicationAuth({ ...identity, requireEmailVerification: true }, dependencies);
 
   const now = new Date();
   await fixture.db.insert(user).values([
     { id: "member", name: "Member", email: "member@example.test", emailVerified: true },
     { id: "pending-member", name: "Pending", email: "pending@example.test", emailVerified: false },
+    { id: "legacy-member", name: "Legacy", email: "legacy@example.test", emailVerified: false },
   ]);
   await fixture.db.insert(account).values({
     id: "member-credential",
@@ -86,17 +93,148 @@ beforeAll(async () => {
       role: "member",
       createdAt: now,
     },
+    {
+      id: "legacy-membership",
+      organizationId: "org",
+      userId: "legacy-member",
+      role: "member",
+      createdAt: now,
+    },
   ]);
-  await fixture.db.insert(session).values({
-    id: "member-session",
-    userId: "member",
-    token: "member-session-token",
-    activeOrganizationId: "org",
-    expiresAt: new Date(now.getTime() + 60_000),
-  });
+  await fixture.db.insert(session).values(
+    ["member", "legacy-member"].map((userId) => ({
+      id: `${userId}-session`,
+      userId,
+      token: `${userId}-session-token`,
+      activeOrganizationId: "org",
+      expiresAt: new Date(now.getTime() + 60_000),
+    })),
+  );
 }, 30_000);
 
 afterAll(async () => fixture?.close());
+
+async function registerClient(redirectUri: string, name?: string) {
+  const registered = await auth.handler(
+    new Request(`${AUTH_ISSUER}/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        client_name: name,
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      }),
+    }),
+  );
+  expect(registered.status, await registered.clone().text()).toBe(201);
+  const { client_id: clientId } = (await registered.json()) as { client_id: string };
+  return clientId;
+}
+
+function requestToken(application: typeof auth, grant: Record<string, string>) {
+  return application.handler(
+    new Request(`${AUTH_ISSUER}/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(grant),
+    }),
+  );
+}
+
+it("requires a legacy Cloud session to verify its email before authorizing an MCP client", async () => {
+  const clientId = await registerClient(loopbackCallback);
+  const verifier = "a".repeat(64);
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: loopbackCallback,
+    response_type: "code",
+    scope: "offline_access observability:read",
+    resource: MCP_RESOURCE,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    state: "legacy-client-state",
+  });
+  const legacySession = { authorization: "Bearer legacy-member-session-token" };
+  async function authorize(application: typeof auth) {
+    const response = await application.handler(
+      new Request(`${AUTH_ISSUER}/oauth2/authorize?${query}`, { headers: legacySession }),
+    );
+    expect(response.status, await response.clone().text()).toBe(302);
+    return new URL(response.headers.get("location")!, AUTH_BASE);
+  }
+  async function approve(application: typeof auth, page: URL) {
+    const headers = new Headers({
+      ...legacySession,
+      origin: AUTH_BASE,
+      accept: "application/json",
+    });
+    return application.api.oauth2Consent({
+      headers,
+      request: new Request(`${AUTH_ISSUER}/oauth2/consent`, { method: "POST", headers }),
+      asResponse: false,
+      body: { accept: true, oauth_query: page.search.slice(1) },
+    });
+  }
+  function authorizationCode(url: URL) {
+    const code = url.searchParams.get("code");
+    if (!code) throw new Error(`Missing authorization code in redirect to ${url.pathname}`);
+    return {
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: loopbackCallback,
+      code_verifier: verifier,
+      resource: MCP_RESOURCE,
+    };
+  }
+
+  const consentPage = await authorize(auth);
+  expect(consentPage.pathname).toBe("/mcp/consent");
+  await expect(approve(cloudAuth, consentPage)).rejects.toMatchObject({
+    statusCode: 403,
+    body: { error: "access_denied" },
+  });
+
+  const consent = await approve(auth, consentPage);
+  const issued = await requestToken(auth, authorizationCode(new URL(consent.url!)));
+  expect(issued.status, await issued.clone().text()).toBe(200);
+  const { refresh_token: refreshToken } = (await issued.json()) as { refresh_token: string };
+  expect(refreshToken).toBeTruthy();
+  const earlierCode = authorizationCode(await authorize(auth));
+
+  const recovery = await authorize(cloudAuth);
+  expect(recovery.origin).toBe(AUTH_BASE);
+  expect(recovery.pathname).toBe("/mcp/consent");
+  expect(recovery.searchParams.get("state")).toBe("legacy-client-state");
+  expect(recovery.searchParams.has("code")).toBe(false);
+
+  for (const grant of [
+    earlierCode,
+    { grant_type: "refresh_token", client_id: clientId, refresh_token: refreshToken },
+  ]) {
+    const denied = await requestToken(cloudAuth, grant);
+    expect(denied.status).toBe(400);
+    expect(await denied.json()).toMatchObject({ error: "invalid_grant" });
+  }
+
+  await fixture.db.update(user).set({ emailVerified: true }).where(eq(user.id, "legacy-member"));
+  const verifiedConsent = await approve(cloudAuth, recovery);
+  const verifiedTokens = await requestToken(
+    cloudAuth,
+    authorizationCode(new URL(verifiedConsent.url!)),
+  );
+  expect(verifiedTokens.status, await verifiedTokens.clone().text()).toBe(200);
+  const verifiedBody = (await verifiedTokens.json()) as { refresh_token: string };
+  expect(verifiedBody.refresh_token).toBeTruthy();
+  const refreshed = await requestToken(cloudAuth, {
+    grant_type: "refresh_token",
+    client_id: clientId,
+    refresh_token: verifiedBody.refresh_token,
+  });
+  expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+}, 30_000);
 
 it("discovers and authorizes an MCP client after email verification without a client-resource link", async () => {
   vi.doMock("#app/identity/server.ts", () => ({ auth }));
@@ -128,21 +266,7 @@ it("discovers and authorizes an MCP client after email verification without a cl
   expect(authorizationResponse.status).toBe(200);
   const authorizationMetadata = await authorizationResponse.json();
   expect(authorizationMetadata.issuer).toBe(issuer.href);
-  const registered = await auth.handler(
-    new Request("http://localhost:3000/api/auth/oauth2/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        client_name: "MCP client",
-        redirect_uris: ["http://127.0.0.1:1234/callback"],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      }),
-    }),
-  );
-  expect(registered.status, await registered.clone().text()).toBe(201);
-  const { client_id: clientId } = (await registered.json()) as { client_id: string };
+  const clientId = await registerClient(loopbackCallback, "MCP client");
   const link = await fixture.client.query(
     "SELECT client_id FROM oauth_client_resource WHERE client_id = $1",
     [clientId],
@@ -153,7 +277,7 @@ it("discovers and authorizes an MCP client after email verification without a cl
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const query = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: "http://127.0.0.1:1234/callback",
+    redirect_uri: loopbackCallback,
     response_type: "code",
     scope: "openid offline_access observability:read",
     resource: "http://localhost:3000/mcp",
@@ -264,20 +388,14 @@ it("discovers and authorizes an MCP client after email verification without a cl
   const code = clientCallback.searchParams.get("code");
   expect(code).toBeTruthy();
 
-  const tokenResponse = await auth.handler(
-    new Request("http://localhost:3000/api/auth/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        code: code!,
-        redirect_uri: "http://127.0.0.1:1234/callback",
-        code_verifier: verifier,
-        resource: "http://localhost:3000/mcp",
-      }),
-    }),
-  );
+  const tokenResponse = await requestToken(auth, {
+    grant_type: "authorization_code",
+    client_id: clientId,
+    code: code!,
+    redirect_uri: loopbackCallback,
+    code_verifier: verifier,
+    resource: MCP_RESOURCE,
+  });
   expect(tokenResponse.status, await tokenResponse.clone().text()).toBe(200);
   const token = await tokenResponse.json();
   expect(token.refresh_token).toBeTruthy();
@@ -286,17 +404,11 @@ it("discovers and authorizes an MCP client after email verification without a cl
   expect(claims.aud).toContain("http://localhost:3000/mcp");
   expect(claims.scope.split(" ")).toContain("observability:read");
 
-  const refreshed = await auth.handler(
-    new Request("http://localhost:3000/api/auth/oauth2/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: token.refresh_token,
-      }),
-    }),
-  );
+  const refreshed = await requestToken(auth, {
+    grant_type: "refresh_token",
+    client_id: clientId,
+    refresh_token: token.refresh_token,
+  });
   expect(refreshed.status, await refreshed.clone().text()).toBe(200);
   const refreshedToken = await refreshed.json();
   const refreshedClaims = JSON.parse(
@@ -332,21 +444,7 @@ it("accepts only the configured resource in dynamic registration", async () => {
 
 it("sends a client with an unlisted https callback to the blocked page without a code", async () => {
   const attackerCallback = "https://attacker.example/cb";
-  const registered = await auth.handler(
-    new Request("http://localhost:3000/api/auth/oauth2/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        client_name: "Totally Claude",
-        redirect_uris: [attackerCallback],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      }),
-    }),
-  );
-  expect(registered.status, await registered.clone().text()).toBe(201);
-  const { client_id: clientId } = (await registered.json()) as { client_id: string };
+  const clientId = await registerClient(attackerCallback, "Totally Claude");
 
   const params = new URLSearchParams({
     client_id: clientId,

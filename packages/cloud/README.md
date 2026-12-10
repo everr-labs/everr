@@ -45,6 +45,8 @@ Signing in with Google again then opens the session.
 The first verified session uses the normal workspace selection rules. A new
 user gets a personal Hobby organization. Invited users continue to their
 invitation, and users with an unfinished Pro checkout can resume that checkout.
+If an existing user starts explicit workspace creation, verification returns
+them to the form to choose a name and plan.
 After creating an organization, the session hook waits up to five seconds for
 its dedicated provisioning job, checking readiness every 100ms. If the wait
 times out or the status read fails,
@@ -57,6 +59,8 @@ guard requires only a session, so account settings remain accessible without
 an organization. Membership, subscription access, and provisioning have
 separate pathless guards. Billing, checkout confirmation, and device approval
 remain outside the data-page readiness guard.
+Authorizing a CLI device or MCP client requires a verified email, including
+for users with an existing browser session.
 
 Authentication resumes the validated original destination. Automatic Hobby
 creation records a short-lived encrypted continuation cookie bound to the

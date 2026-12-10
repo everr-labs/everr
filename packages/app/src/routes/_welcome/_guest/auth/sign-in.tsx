@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { getOrganizationCreationVerification } from "#app/common/email-verification.ts";
 import { getMcpVerificationRedirect, mcpConsentPath } from "#app/common/mcp-consent.ts";
 import { returnToSchema } from "#app/common/return-to.ts";
 import { authClient } from "#app/lib/auth-client.ts";
@@ -30,7 +31,11 @@ export const Route = createFileRoute("/_welcome/_guest/auth/sign-in")({
     if (context.requireEmailVerification && search.error === "email_not_verified") {
       throw redirect({
         to: "/auth/verify-email",
-        search: { redirect: search.redirect, source: "google" },
+        search: {
+          redirect: search.redirect,
+          source: "google",
+          ...getOrganizationCreationVerification(search.redirect),
+        },
         replace: true,
       });
     }
@@ -52,6 +57,9 @@ function SignIn() {
       ? getMcpVerificationRedirect(router.history.location.search)
       : undefined);
   const callbackURL = verificationRedirect ?? "/";
+  const organizationCreationVerification = requireEmailVerification
+    ? getOrganizationCreationVerification(redirectTo)
+    : undefined;
   const errorCallbackURL = buildAuthErrorCallbackURL("/auth/sign-in", {
     redirect: verificationRedirect,
     email: prefillEmail,
@@ -70,13 +78,14 @@ function SignIn() {
         const result = await authClient.signIn.email({
           email: value.email,
           password: value.password,
+          ...(organizationCreationVerification && { callbackURL }),
         });
 
         if (result.error) {
           if (requireEmailVerification && result.error.code === "EMAIL_NOT_VERIFIED") {
             await navigate({
               to: "/auth/verify-email",
-              search: { redirect: verificationRedirect },
+              search: { redirect: verificationRedirect, ...organizationCreationVerification },
               state: (state) => ({ ...state, verificationEmail: value.email }),
               replace: true,
             });

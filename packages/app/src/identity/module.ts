@@ -5,12 +5,7 @@ import { apiKey } from "@better-auth/api-key";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
-import {
-  bearer,
-  deviceAuthorization,
-  jwt,
-  organization as organizationPlugin,
-} from "better-auth/plugins";
+import { bearer, jwt, organization as organizationPlugin } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 import {
   adminAc,
@@ -44,6 +39,7 @@ import { membershipMutationPlugin, membershipOrganizationHooks } from "#app/iden
 import { selectSoleOrganization } from "#app/lib/auto-org.ts";
 import { mcpResourceForBaseURL } from "#app/lib/mcp-resource.ts";
 import {
+  cliDeviceAuthorization,
   cliDeviceOrganizationPlugin,
   getCapturedDeviceOrganizationId,
   runWithDeviceOrgCapture,
@@ -250,6 +246,15 @@ export function createApplicationAuth(
   const commitTasks = requireEmailVerification
     ? new AsyncLocalStorage<Array<() => Promise<void>>>()
     : undefined;
+  const isDeviceUserEmailVerified = requireEmailVerification
+    ? async (userId: string) => {
+        const [user] = await db
+          .select({ emailVerified: userTable.emailVerified })
+          .from(userTable)
+          .where(eq(userTable.id, userId));
+        return user?.emailVerified ?? false;
+      }
+    : undefined;
   const auth = betterAuth({
     baseURL,
     secret,
@@ -371,6 +376,7 @@ export function createApplicationAuth(
     plugins: [
       invitationVisibilityPlugin(),
       cliDeviceOrganizationPlugin({
+        isEmailVerified: isDeviceUserEmailVerified,
         onError: (stage, error) => {
           serverLogger.error(`cli_device_organization.${stage}.failed`, exceptionAttributes(error));
         },
@@ -451,7 +457,7 @@ export function createApplicationAuth(
           },
         },
       }),
-      deviceAuthorization(),
+      cliDeviceAuthorization(isDeviceUserEmailVerified),
       apiKey(API_KEY_CONFIGS),
       apiKeyServerOnlyWritesPlugin(),
       bearer(),
@@ -485,13 +491,16 @@ export function createApplicationAuth(
         clientRegistrationAllowedResources: mcpResources,
         scopes: ["openid", "profile", "email", "offline_access", "observability:read"],
         postLogin: {
-          // `page` + `shouldRedirect` are required by the type, but we never
-          // divert to a separate picker: the active org is shown and switchable on
-          // the consent screen (see routes/mcp/consent.tsx), and it's bound here.
-          // `page` is therefore unused; kept as a real route to avoid a dangling ref.
+          // A legacy Cloud session visits the consent screen to verify its
+          // email, even when this client already has consent.
           page: "/mcp/consent",
-          shouldRedirect: async () => false,
-          consentReferenceId: async ({ session, scopes }) => {
+          shouldRedirect: async ({ user }) => requireEmailVerification && !user.emailVerified,
+          consentReferenceId: async ({ user, session, scopes }) => {
+            if (requireEmailVerification && !user.emailVerified)
+              throw new APIError("FORBIDDEN", {
+                error: "access_denied",
+                error_description: "Verify your email address before authorizing this client.",
+              });
             const orgId = selectedOrgId(session.activeOrganizationId);
             if (scopes.includes("observability:read") && !orgId) {
               throw new APIError("BAD_REQUEST", {
@@ -502,6 +511,18 @@ export function createApplicationAuth(
             return orgId;
           },
         },
+        // The provider reloads the grant's user before this hook, including
+        // for codes issued before rollout and refreshes without a browser session.
+        customTokenResponseFields: requireEmailVerification
+          ? async ({ user, grantType }) => {
+              if (grantType !== "client_credentials" && !user?.emailVerified)
+                throw new APIError("BAD_REQUEST", {
+                  error: "invalid_grant",
+                  error_description: "Verify your email address before requesting new tokens.",
+                });
+              return {};
+            }
+          : undefined,
         customAccessTokenClaims: async ({ referenceId }) => ({
           org_id: referenceId,
         }),
