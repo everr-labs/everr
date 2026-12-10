@@ -38,30 +38,6 @@ const MetricNamesSchema = z.array(
   z.object({ name: z.string(), type: MetricTypeSchema, isMonotonic: z.boolean() }),
 );
 
-const BucketMergeNoteSchema = z.object({
-  merge: z.enum(["shared", "interpolated"]),
-  layouts: z.number(),
-});
-
-const MetricSeriesResultSchema = z.object({
-  stepSeconds: z.number(),
-  buckets: z.array(z.string()),
-  series: z.array(
-    z.object({ labels: z.array(z.string()), values: z.array(z.number().nullable()) }),
-  ),
-  totalSeries: z.number(),
-  heatmap: z
-    .object({
-      bounds: z.array(z.number()),
-      counts: z.array(z.array(z.number())),
-      merged: BucketMergeNoteSchema.optional(),
-    })
-    .optional(),
-  stepFromExport: z.boolean().optional(),
-  highestOf: z.number().optional(),
-  merged: BucketMergeNoteSchema.optional(),
-});
-
 const NO_SERIES: MetricSeriesResult = { stepSeconds: 60, buckets: [], series: [], totalSeries: 0 };
 
 export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricCatalogInput) {
@@ -150,12 +126,6 @@ export function metricSeriesOptions(
         return clock.fromExport ? { ...result, stepFromExport: true } : result;
       }),
     ...REFRESH_KEYED,
-    // The clock's bucket and epoch move on every visit; the chart is its
-    // query and step.
-    persister: localCache.persisterAs(
-      ["metrics", "series", input, clock.step, clock.fromExport],
-      MetricSeriesResultSchema,
-    ),
   });
 }
 
@@ -182,7 +152,6 @@ export function metricSummaryQuantilesOptions(
       inViewerTimeRange(input.timeRange, [], (timeRange) =>
         repo.summaryQuantiles({ ...input, timeRange }),
       ),
-    persister: localCache.persister(z.array(z.number())),
   });
 }
 

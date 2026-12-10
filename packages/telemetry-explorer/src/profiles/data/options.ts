@@ -1,21 +1,9 @@
-import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { dataQueryOptions } from "@everr/ui/lib/query-options";
 import { withViewerTimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
-import { z } from "zod";
 import type { ProfilesRepositoryLike } from "./repository";
 import type { ProfileFilterInput, ProfileSpanTimelineInput } from "./schemas";
 import type { SampleTypeOption } from "./types";
-
-const SampleTypesSchema = z.array(z.object({ sampleType: z.string(), sampleUnit: z.string() }));
-
-const HistogramSchema = z.array(
-  z.object({ timestamp: z.string(), endTimestamp: z.string(), value: z.number() }),
-);
-
-const VersionsSchema = z.array(
-  z.object({ version: z.string(), firstSeen: z.string(), lastSeen: z.string() }),
-);
 
 // The keys keep the range as the URL has it; each fetch resolves it to exact
 // timestamps in the viewer's zone, so a page refresh moves a relative range on.
@@ -42,7 +30,6 @@ export function profileSampleTypesOptions({ repo, filters }: FilterInput) {
     queryKey: ["profiles", "sample-types", filters] as const,
     queryFn: () => repo.listSampleTypes(withViewerTimeRange(filters)),
     placeholderData: keepPreviousData,
-    persister: localCache.persister(SampleTypesSchema),
   });
 }
 
@@ -70,7 +57,6 @@ export function profileHistogramOptions({
     queryFn: () => repo.histogram(withViewerTimeRange({ ...filters, ...picked(sampleType) })),
     enabled: enabled && sampleType !== undefined,
     placeholderData: keepPreviousData,
-    persister: localCache.persister(HistogramSchema),
   });
 }
 
@@ -100,7 +86,6 @@ export function profileVersionsOptions({
     queryFn: () => repo.listVersions(withViewerTimeRange(filters)),
     enabled,
     placeholderData: keepPreviousData,
-    persister: localCache.persister(VersionsSchema),
   });
 }
 

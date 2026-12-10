@@ -1,8 +1,7 @@
 // The persistent local cache: the last result a query fetched, kept in this
 // browser so the next visit shows it while the real request runs. A query opts
-// in with `persister: localCache.persister(Schema)`, or
-// `localCache.persisterAs(key, Schema)` when its own key changes on every
-// visit. The schema checks a stored result when it is read back.
+// in with `persister: localCache.persister(Schema)`. The schema checks a
+// stored result when it is read back.
 
 import { createQueryPersister } from "@opfs-lsm/tanstack-query";
 
