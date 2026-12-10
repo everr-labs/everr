@@ -131,3 +131,15 @@ it("removes the database of earlier releases when a page is first scoped", async
     expect(names).not.toContain("everr-persistent-local-cache");
   });
 });
+
+it("scopes a page when the browser refuses to delete the database of earlier releases", async () => {
+  const refuse = vi.spyOn(indexedDB, "deleteDatabase").mockImplementation(() => {
+    throw new DOMException("Storage is blocked", "SecurityError");
+  });
+  vi.resetModules();
+  const fresh = await import("./persistent-local-cache");
+
+  expect(() => fresh.scopeLocalCache(page)).not.toThrow();
+  expect(refuse).toHaveBeenCalled();
+  refuse.mockRestore();
+});

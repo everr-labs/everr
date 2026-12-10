@@ -34,8 +34,11 @@ export function scopeLocalCache(
   localCache.scope(
     page && { version: CACHE_VERSION, owner: [page.userId, page.organizationId, timeZone] },
   );
-  if (page && !legacyDeleted && typeof indexedDB !== "undefined") {
+  if (page && !legacyDeleted) {
     legacyDeleted = true;
-    indexedDB.deleteDatabase(LEGACY_DB);
+    // A browser that blocks storage throws here; the cache itself copes.
+    try {
+      if (typeof indexedDB !== "undefined") indexedDB.deleteDatabase(LEGACY_DB);
+    } catch {}
   }
 }
