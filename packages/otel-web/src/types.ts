@@ -94,8 +94,8 @@ export type WebSDKOptions = {
    * `"span"`.
    *
    * The attributes contain the envelope of the SDK. Thus the hook sees
-   * `url.full` and the identity keys on all the signals, and a policy on an
-   * attribute has one place:
+   * `url.full`, the route, and the identity keys on all the signals, and a
+   * policy on an attribute has one place:
    *
    * ```ts
    * new WebSDK({
@@ -108,10 +108,9 @@ export type WebSDKOptions = {
    * })
    * ```
    *
-   * The hook does not see `everr.route.pattern`. The SDK adds it after the hook,
-   * when it sends the batch, from the page of the item, even when the hook
-   * removes `everr.page_view.id`. A hook that sets `everr.route.pattern`
-   * overrides it, and a hook that sets it to `null` drops it.
+   * A record that has no route when the hook runs, because the resolver does
+   * not know its page yet, gets `everr.route.pattern` when the SDK sends it.
+   * Set it to `null` in the hook to keep it off.
    *
    * The SDK removes no data on its own, and thus this hook is the one place to
    * apply the policy of your application. It also operates on the server entry,

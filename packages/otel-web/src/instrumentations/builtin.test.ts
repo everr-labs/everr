@@ -227,11 +227,11 @@ describe("network()", () => {
     expect(vi.isMockFunction(fetch)).toBe(true);
   });
 
-  it("gives a request span the route of its page, never of the request URL", async () => {
+  it("gives an early request span the route of its page, never of the request URL", async () => {
     const page = vi.fn((url: string) => (new URL(url).pathname === "/" ? "/home" : "/wrong"));
-    setRouteResolver({ page });
     start({ instrumentations: [network()] });
     await appFetch(`${location.origin}/api/posts/123`);
+    setRouteResolver({ page });
     await client?.flush();
     const [span] = batches.flatMap((b) => b.spans);
     expect(attrs(span)["url.full"]).toBe(`${location.origin}/api/posts/123`);

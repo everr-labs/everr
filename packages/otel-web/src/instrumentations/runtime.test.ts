@@ -103,7 +103,7 @@ describe("instrumentation runtime", () => {
     expect(a["url.path"]).toBe("/overridden");
   });
 
-  it("exposes exactly the nine context members", () => {
+  it("exposes exactly the ten context members", () => {
     let ctx: InstrumentationContext | undefined;
     start({
       instrumentations: [
@@ -121,28 +121,45 @@ describe("instrumentation runtime", () => {
       "onNavigation",
       "onRecord",
       "page",
+      "route",
       "tracer",
     ]);
     expect(ctx?.dev).toBe(true);
   });
 
-  it("serves ids() from the live client state", async () => {
+  it("serves ids() and route() from the live client state", async () => {
+    setRouteResolver({ page: () => "/blog/$slug" });
     let ids: { visitorId: string | undefined; sessionId: string } | undefined;
+    let route: string | null | undefined;
     start({
       anonymized: false,
       instrumentations: [
         (ctx) => {
           ids = ctx.ids();
+          route = ctx.route();
           ctx.emit("everr.test.reader");
         },
       ],
     });
     expect(ids?.visitorId).toMatch(UNIQUE_ID);
     expect(ids?.sessionId).toMatch(UNIQUE_ID);
+    expect(route).toBe("/blog/$slug");
     const a = attrs((await records())[0]);
     expect(a["everr.visitor.id"]).toBe(ids?.visitorId);
     expect(a["session.id"]).toBe(ids?.sessionId);
     localStorage.clear();
+  });
+
+  it("route() is null when no resolver is registered", () => {
+    let route: string | null = "unset" as string | null;
+    start({
+      instrumentations: [
+        (ctx) => {
+          route = ctx.route();
+        },
+      ],
+    });
+    expect(route).toBeNull();
   });
 
   it("ships tracer spans through the traces pipeline with the envelope", async () => {

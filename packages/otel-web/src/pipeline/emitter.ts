@@ -138,11 +138,9 @@ export type SpanEvent = {
  * One item that the SDK is going to send. The `kind` field selects the type.
  *
  * The attributes are the full set that goes on the wire in the two conditions:
- * the envelope of the SDK (the session, the visitor, `url.full`) below the
- * attributes of the signal. `everr.route.pattern` is absent: the SDK adds it
- * after the hook, when it sends the batch, from the page of the record. A hook
- * that sets it overrides it, and a hook that sets it to null drops it. Thus
- * one hook can apply a policy on an attribute to all the signals.
+ * the envelope of the SDK (the session, the visitor, `url.full`, the route)
+ * below the attributes of the signal. Thus one hook can apply a policy on an
+ * attribute to all the signals.
  *
  * The ids and the times are absent, because a hook does not change the identity
  * of a record or the time of a record. Log correlation is written after the
@@ -310,36 +308,32 @@ export function createEmitter(
     return { ...envelope(typeof session === "string" ? session : undefined), ...attributes };
   };
 
-  // The route is derived here and nowhere else, when the record leaves the
-  // queue. Thus the SDK can start before the host's router, and a resolver that
-  // learns a pattern late still routes each record that is not sent yet. The
-  // input is the page of the record (`everr.page_view.id`), not its `url.full`:
-  // a network client span carries the request URL there, and a hook can rewrite
-  // it. The URL of that page is read at capture, before the hook, because a hook
-  // can drop the page id. It waits here, off the wire, and goes with the record.
-  const routeUrls = new WeakMap<object, string>();
-  const watchPage = (
-    record: object,
-    url: string | undefined,
-    attributes: Record<string, AttrValue | null | undefined>,
-  ): void => {
-    // A key that is present, even as null, is a decision of the host.
-    if (url && !(ROUTE in attributes)) routeUrls.set(record, url);
-  };
-  const pageUrlOf = (attributes: Record<string, AttrValue | null | undefined>) => {
+  // A record can leave the capture with no route: the SDK usually starts
+  // before the host's router exists (the initial page view above all), and a
+  // resolver can learn a pattern after the record of its page. Such a record
+  // keeps the URL of its page here and gets its route when it leaves the
+  // queue. The URL is the page of `everr.page_view.id`, read before the hook:
+  // a network span carries the request URL in `url.full`, and a hook can
+  // rewrite it. A route that the hook removes or sets to null stays off.
+  let unrouted: [KeyValue[], string][] = [];
+  const unroutedPage = (attributes: Record<string, AttrValue | null | undefined>) => {
     const id = attributes["everr.page_view.id"];
-    return typeof id === "string" ? pageUrl(id) : undefined;
+    return attributes[ROUTE] === undefined && typeof id === "string" ? pageUrl(id) : undefined;
   };
-  const addRoute = (record: { attributes: KeyValue[] }): void => {
-    const url = routeUrls.get(record);
-    if (!url) return;
-    routeUrls.delete(record);
-    const route = routePattern(url);
-    if (route) record.attributes.push({ key: ROUTE, value: { stringValue: route } });
+  const wire = (
+    attributes: Record<string, AttrValue | null | undefined>,
+    url: string | undefined,
+  ): KeyValue[] => {
+    const values = toKeyValues(attributes);
+    if (url && attributes[ROUTE] === undefined) unrouted.push([values, url]);
+    return values;
   };
-  const addRoutes = (): void => {
-    queue.forEach(addRoute);
-    spanQueue.forEach(addRoute);
+  const routeUnrouted = (): void => {
+    for (const [values, url] of unrouted) {
+      const route = routePattern(url);
+      if (route) values.push({ key: ROUTE, value: { stringValue: route } });
+    }
+    unrouted = [];
   };
 
   // One function makes the OTLP envelope for the two signals. The three keys
@@ -407,9 +401,10 @@ export function createEmitter(
     // oxlint-disable-next-line typescript/consistent-type-assertions -- Timestamp wire fields are strings; preserve their direct BigInt conversion.
     items.sort((a, b) => Number(BigInt(a[key] as string) - BigInt(b[key] as string)));
 
-  const drain = (keepalive?: boolean): Promise<void> => {
+  const flush = (keepalive?: boolean): Promise<void> => {
     clearTimeout(timer);
     timer = undefined;
+    routeUnrouted();
     // Array.sort is stable, so records with the same timestamp keep their
     // capture order. The exit path truncates before this sort, preserving its
     // rule that records emitted by hide handlers stay in the constrained batch.
@@ -425,11 +420,6 @@ export function createEmitter(
       spanQueue = [];
     }
     return posts.length === 1 ? posts[0] : Promise.all(posts).then(noop, noop);
-  };
-
-  const flush = (keepalive?: boolean): Promise<void> => {
-    addRoutes();
-    return drain(keepalive);
   };
 
   const exitFlush = (): void => {
@@ -448,8 +438,8 @@ export function createEmitter(
     // The code does not do this when the host sends the data. The limit is a
     // constraint of fetch only. Thus the code discards no record.
     //
-    // The routes go in first, so the truncation measures them.
-    addRoutes();
+    // The late routes go in first, so the truncation measures them.
+    routeUnrouted();
     if (truncateAtExit) {
       spanQueue = spanQueue.slice(
         firstFitting(spanQueue, bytes(build("Spans", "spans", [])), EXIT_BUDGET / 4),
@@ -459,7 +449,7 @@ export function createEmitter(
         firstFitting(queue, bytes(build("Logs", "logRecords", [])), EXIT_BUDGET - spanBytes),
       );
     }
-    void drain(true);
+    void flush(true);
   };
 
   // The common batch code for the two queues. The SDK can send a record while
@@ -499,7 +489,7 @@ export function createEmitter(
     span: SpanContext | undefined,
   ): OtlpLogRecord | undefined => {
     const merged = withEnvelope(attributes);
-    const url = pageUrlOf(merged);
+    const url = unroutedPage(merged);
     const item = applyBeforeSend({
       kind: "log",
       eventName,
@@ -512,16 +502,14 @@ export function createEmitter(
     // at run time.
     if (item?.kind !== "log") return;
     observe?.(item);
-    const record: OtlpLogRecord = {
+    return {
       timeUnixNano: timestamp,
       severityNumber: item.severityNumber,
       eventName: item.eventName,
       body: toAnyValue(item.body),
-      attributes: toKeyValues(item.attributes),
+      attributes: wire(item.attributes, url),
       ...(span ? { traceId: span.traceId, spanId: span.spanId, flags: span.traceFlags } : {}),
     };
-    watchPage(record, url, item.attributes);
-    return record;
   };
 
   const emit: Emit = (
@@ -553,7 +541,6 @@ export function createEmitter(
     // The hook sees the event name as the body; the payload goes on the wire.
     const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined);
     if (!record) return;
-    addRoute(record);
     record.body = toAnyValue(body);
     const payload = build("Logs", "logRecords", [record]);
     return [
@@ -583,7 +570,7 @@ export function createEmitter(
     // for the spans of the network instrumentation, and for the spans of its
     // own instrumentations.
     const merged = withEnvelope(attributes);
-    const url = pageUrlOf(merged);
+    const url = unroutedPage(merged);
     const item = applyBeforeSend({
       kind: "span",
       name,
@@ -602,7 +589,7 @@ export function createEmitter(
         ...(attributes.length ? { attributes } : {}),
       };
     });
-    const span: OtlpSpan = {
+    spanQueue.push({
       traceId,
       spanId,
       parentSpanId,
@@ -610,13 +597,11 @@ export function createEmitter(
       kind,
       startTimeUnixNano: unixNano(startTime),
       endTimeUnixNano: unixNano(endTime),
-      attributes: toKeyValues(item.attributes),
+      attributes: wire(item.attributes, url),
       // UNSET is absent. JSON also removes a value of undefined.
       status: item.status,
       ...(wireLinks?.length ? { links: wireLinks } : {}),
-    };
-    watchPage(span, url, item.attributes);
-    spanQueue.push(span);
+    });
     schedule();
   };
 

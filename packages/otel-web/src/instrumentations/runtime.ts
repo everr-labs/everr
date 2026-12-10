@@ -53,6 +53,9 @@ export interface InstrumentationContext {
   tracer: Tracer;
   /** The current visitor id and session id. The code reads them at each call. */
   ids(): { visitorId: string | undefined; sessionId: string };
+  /** The route pattern of the current page. It is null when the code finds
+   * none. */
+  route(): string | null;
   /**
    * The context of the current page: the pageview id, the url, the path, and
    * the referrer. It is the same data that the envelope writes. The code makes

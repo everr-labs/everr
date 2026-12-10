@@ -8,6 +8,7 @@ import { createTracer } from "./pipeline/tracer.js";
 import { resolveTransport } from "./pipeline/transport.js";
 import { SDK_NAME, SDK_VERSION } from "./pipeline/version.js";
 import { bindEmit } from "./state/emit.js";
+import { routePattern } from "./state/route.js";
 import {
   createSessionContext,
   persistSession,
@@ -111,8 +112,8 @@ export class WebSDK {
     // shutdown() function below stops each of them in the opposite sequence,
     // before the pipeline disconnects.
     //
-    // One context serves all the instrumentations. The ids and the page
-    // read the current module data directly. The listener lists are
+    // One context serves all the instrumentations. The ids, the route, and the
+    // page read the current module data directly. The listener lists are
     // dynamic: each dispatch reads the full list. Thus a subscription from
     // each instrumentation goes into the same dispatch.
     const navigationListeners = new Set<NavigationListener>();
@@ -130,6 +131,7 @@ export class WebSDK {
       emitNow,
       tracer: sdkTracer,
       ids: () => ({ visitorId: visitorId(), sessionId: sessionId() }),
+      route: () => routePattern(current().url) ?? null,
       page: current,
       onNavigation: subscribe(navigationListeners),
       onHide: subscribe(hideListeners),

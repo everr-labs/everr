@@ -158,7 +158,7 @@ describe("init (anonymized)", () => {
     expect(attrs(spa)["everr.route.pattern"]).toBe("/other");
   });
 
-  it("keeps a route set in beforeSend or setAttributes, and hides the route from beforeSend", async () => {
+  it("keeps a route set in beforeSend or setAttributes, and shows the route to beforeSend", async () => {
     const seen: boolean[] = [];
     start({
       beforeSend: (item) => {
@@ -175,7 +175,7 @@ describe("init (anonymized)", () => {
     logger.info("ambient");
     setAttributes({ "everr.route.pattern": null });
     const all = await records();
-    expect(seen).toEqual([false]);
+    expect(seen).toEqual([true]);
     expect(all.map((r) => attrs(r)["everr.route.pattern"])).toEqual([
       "/resolved",
       "/from-hook",
