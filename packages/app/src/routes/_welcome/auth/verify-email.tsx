@@ -32,17 +32,28 @@ const verificationSearch = z.object({
   source: z.literal("google").optional().catch(undefined),
 });
 
-function verifiedDestination(destination?: string, createOrganization?: true) {
-  const returnTo = destination ?? "/";
+type VerificationSearch = z.infer<typeof verificationSearch>;
+
+function verifiedDestination({ redirect, createOrganization }: VerificationSearch) {
+  const returnTo = redirect ?? "/";
   return createOrganization
     ? `/create-organization?${new URLSearchParams({ returnTo })}`
     : returnTo;
 }
 
-function signInDestination(destination?: string, createOrganization?: true) {
+function signInDestination({ redirect, createOrganization }: VerificationSearch) {
   return createOrganization
-    ? buildEmailVerificationPath(destination, { createOrganization })
-    : destination;
+    ? buildEmailVerificationPath(redirect, { createOrganization })
+    : redirect;
+}
+
+function verificationInstructions({ error, createOrganization }: VerificationSearch) {
+  if (error === "TOKEN_EXPIRED")
+    return "This verification link has expired. Request a new one below.";
+  if (error) return "This verification link is invalid. Request a new one below.";
+  if (createOrganization)
+    return "Verify your email before choosing a name and plan for your organization.";
+  return "Check your inbox for a verification link, or request a new one below.";
 }
 
 export const Route = createFileRoute("/_welcome/auth/verify-email")({
@@ -54,7 +65,7 @@ export const Route = createFileRoute("/_welcome/auth/verify-email")({
     if (search.error) return;
     if (context.session?.user.emailVerified) {
       throw redirect({
-        href: verifiedDestination(search.redirect, search.createOrganization),
+        href: verifiedDestination(search),
         reloadDocument:
           !search.createOrganization && search.redirect?.startsWith(`${mcpConsentPath}?`),
         replace: true,
@@ -64,7 +75,7 @@ export const Route = createFileRoute("/_welcome/auth/verify-email")({
     if (search.callback && !context.session) {
       throw redirect({
         to: "/auth/sign-in",
-        search: { redirect: signInDestination(search.redirect, search.createOrganization) },
+        search: { redirect: signInDestination(search) },
         replace: true,
       });
     }
@@ -74,7 +85,7 @@ export const Route = createFileRoute("/_welcome/auth/verify-email")({
 });
 
 function VerifyEmail() {
-  const { redirect: destination, error, source, createOrganization } = Route.useSearch();
+  const search = Route.useSearch();
   const { session } = Route.useRouteContext();
   const prefillEmail = useLocation({
     select: ({ state }) =>
@@ -83,15 +94,6 @@ function VerifyEmail() {
         : undefined,
   });
   const initialEmail = session?.user.email ?? prefillEmail ?? "";
-
-  const subtitle =
-    error === "TOKEN_EXPIRED"
-      ? "This verification link has expired. Request a new one below."
-      : error
-        ? "This verification link is invalid. Request a new one below."
-        : createOrganization
-          ? "Verify your email before choosing a name and plan for your organization."
-          : "Check your inbox for a verification link, or request a new one below.";
 
   return (
     <main className="flex flex-1 items-center justify-center px-6 py-6 lg:min-h-dvh lg:py-16">
@@ -105,23 +107,22 @@ function VerifyEmail() {
             <Button
               className="w-full"
               nativeButton={false}
-              render={<a href={verifiedDestination(destination, createOrganization)}>Continue</a>}
+              render={<a href={verifiedDestination(search)}>Continue</a>}
             />
           </>
         ) : (
           <>
-            <AuthPageHeader title="Verify your email" subtitle={subtitle} />
+            <AuthPageHeader title="Verify your email" subtitle={verificationInstructions(search)} />
             <VerificationForm
               key={initialEmail}
               initialEmail={initialEmail}
               readOnly={!!session}
-              destination={destination}
-              createOrganization={createOrganization}
+              callbackURL={buildEmailVerificationPath(search.redirect, search)}
             />
 
             {!session && (
               <p className="text-center text-sm text-muted-foreground">
-                {source === "google" && !error && (
+                {search.source === "google" && !search.error && (
                   <span className="mb-2 block">
                     If Google already verified your email and no link arrives, sign in with Google
                     again.
@@ -129,7 +130,7 @@ function VerifyEmail() {
                 )}
                 <Link
                   to="/auth/sign-in"
-                  search={{ redirect: signInDestination(destination, createOrganization) }}
+                  search={{ redirect: signInDestination(search) }}
                   className="font-medium text-foreground hover:underline"
                 >
                   Back to sign in
@@ -146,13 +147,11 @@ function VerifyEmail() {
 function VerificationForm({
   initialEmail,
   readOnly,
-  destination,
-  createOrganization,
+  callbackURL,
 }: {
   initialEmail: string;
   readOnly: boolean;
-  destination?: string;
-  createOrganization?: true;
+  callbackURL: string;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const secondsRemaining = useEmailVerificationCooldown(email);
@@ -160,7 +159,7 @@ function VerificationForm({
     mutationFn: async (address: string) => {
       const result = await authClient.sendVerificationEmail({
         email: address,
-        callbackURL: buildEmailVerificationPath(destination, { createOrganization }),
+        callbackURL,
       });
       if (result.error) throw new Error("Could not send a verification link. Try again shortly.");
       startEmailVerificationCooldown(address);

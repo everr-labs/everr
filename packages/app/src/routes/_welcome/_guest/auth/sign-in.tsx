@@ -4,12 +4,10 @@ import { Input } from "@everr/ui/components/input";
 import { Label } from "@everr/ui/components/label";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { z } from "zod";
 import { getOrganizationCreationVerification } from "#app/common/email-verification.ts";
 import { getMcpVerificationRedirect, mcpConsentPath } from "#app/common/mcp-consent.ts";
-import { returnToSchema } from "#app/common/return-to.ts";
 import { authClient } from "#app/lib/auth-client.ts";
 import {
   AuthPageError,
@@ -18,28 +16,11 @@ import {
   buildAuthErrorCallbackURL,
   GoogleAuthButton,
 } from "../-components/auth-page";
-
-const SignInSearchSchema = z.object({
-  redirect: returnToSchema.optional(),
-  email: z.string().optional(),
-  error: z.string().optional(),
-});
+import { authSearchSchema, redirectUnverifiedGoogleUser } from "./-auth-search";
 
 export const Route = createFileRoute("/_welcome/_guest/auth/sign-in")({
-  validateSearch: SignInSearchSchema,
-  beforeLoad: ({ context, search }) => {
-    if (context.requireEmailVerification && search.error === "email_not_verified") {
-      throw redirect({
-        to: "/auth/verify-email",
-        search: {
-          redirect: search.redirect,
-          source: "google",
-          ...getOrganizationCreationVerification(search.redirect),
-        },
-        replace: true,
-      });
-    }
-  },
+  validateSearch: authSearchSchema,
+  beforeLoad: redirectUnverifiedGoogleUser,
   component: SignIn,
 });
 
@@ -85,7 +66,7 @@ function SignIn() {
           if (requireEmailVerification && result.error.code === "EMAIL_NOT_VERIFIED") {
             await navigate({
               to: "/auth/verify-email",
-              search: { redirect: verificationRedirect, ...organizationCreationVerification },
+              search: organizationCreationVerification ?? { redirect: verificationRedirect },
               state: (state) => ({ ...state, verificationEmail: value.email }),
               replace: true,
             });

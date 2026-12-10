@@ -246,14 +246,15 @@ export function createApplicationAuth(
   const commitTasks = requireEmailVerification
     ? new AsyncLocalStorage<Array<() => Promise<void>>>()
     : undefined;
+  async function findUserVerification(userId: string) {
+    const [user] = await db
+      .select({ emailVerified: userTable.emailVerified })
+      .from(userTable)
+      .where(eq(userTable.id, userId));
+    return user;
+  }
   const isDeviceUserEmailVerified = requireEmailVerification
-    ? async (userId: string) => {
-        const [user] = await db
-          .select({ emailVerified: userTable.emailVerified })
-          .from(userTable)
-          .where(eq(userTable.id, userId));
-        return user?.emailVerified ?? false;
-      }
+    ? async (userId: string) => (await findUserVerification(userId))?.emailVerified ?? false
     : undefined;
   const auth = betterAuth({
     baseURL,
@@ -406,10 +407,7 @@ export function createApplicationAuth(
           beforeCreateOrganization: async (input) => {
             await provider.lockUserLifecycle(input.user.id);
             // Read the owner again under the lock to see their current status.
-            const [user] = await db
-              .select({ emailVerified: userTable.emailVerified })
-              .from(userTable)
-              .where(eq(userTable.id, input.user.id));
+            const user = await findUserVerification(input.user.id);
             if (!user)
               throw new APIError("UNAUTHORIZED", {
                 message: "Unauthenticated",

@@ -34,6 +34,31 @@ class HobbyDowngradeUnavailableError extends Error {
   name = "HobbyDowngradeUnavailableError";
 }
 
+function createHobbyOrganization(actorId: string, name: string) {
+  return db.transaction(async (tx) => {
+    await lockOrganizationOwnership(tx, actorId);
+    if (await userOwnsHobbyOrganization(actorId)) {
+      throw new HobbyOrganizationLimitError();
+    }
+
+    const organization = await auth.api.createOrganization({
+      body: {
+        name,
+        slug: generateOrgSlug(),
+        userId: actorId,
+      },
+    });
+    if (!organization) {
+      throw new OrganizationCreationError("The organization could not be created.");
+    }
+
+    return {
+      kind: "created" as const,
+      organization: { id: organization.id, name: organization.name },
+    };
+  });
+}
+
 /** Cloud organization changes own eligibility, lock ordering, and persistence. */
 export const organizationCommands = {
   async creationOptions(actorId: string) {
@@ -49,28 +74,7 @@ export const organizationCommands = {
     if (!input.plan) throw new OrganizationCreationError("Choose a cloud plan.");
     try {
       if (input.plan === "hobby") {
-        return await db.transaction(async (tx) => {
-          await lockOrganizationOwnership(tx, actorId);
-          if (await userOwnsHobbyOrganization(actorId)) {
-            throw new HobbyOrganizationLimitError();
-          }
-
-          const organization = await auth.api.createOrganization({
-            body: {
-              name: input.organizationName,
-              slug: generateOrgSlug(),
-              userId: actorId,
-            },
-          });
-          if (!organization) {
-            throw new OrganizationCreationError("The organization could not be created.");
-          }
-
-          return {
-            kind: "created" as const,
-            organization: { id: organization.id, name: organization.name },
-          };
-        });
+        return await createHobbyOrganization(actorId, input.organizationName);
       }
 
       return await billing.startNewOrganizationCheckout(
