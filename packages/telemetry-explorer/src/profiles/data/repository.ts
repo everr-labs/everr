@@ -40,6 +40,13 @@ import { buildProfileWhere, profileAttributeColumn } from "./where";
 const SAMPLE_WEIGHT_SQL =
   "if(empty(Values), toInt64(length(TimestampsUnixNano)), arraySum(Values))";
 
+// StackHash covers only function and file names, so minified browser functions
+// that share a name (`e`, anonymous) hash alike. A browser frame's file is its
+// script URL and its address is its column; this key adds that position for
+// browser frames only, so other profilers group exactly as StackHash does.
+const SCRIPT_POSITIONS_SQL =
+  "arrayMap((f, l, a) -> if(match(f, '^https?://'), (l, a), (0, toUInt64(0))), FileNames, LineNumbers, Addresses)";
+
 /**
  * Snapshot types describe what is live at one instant, not what happened over
  * the profile's window, so their weights average across profiles instead of
@@ -107,7 +114,7 @@ export class ProfilesRepository {
   async stacks(input: ProfileStacksInput): Promise<ProfileStacks> {
     const where = buildProfileWhere(input);
     const snapshot = isSnapshotSampleType(input.sampleType);
-    // Aggregating per StackHash before the limit keeps the response bounded no
+    // Aggregating per stack before the limit keeps the response bounded no
     // matter how many samples fall in the window; the window functions report
     // what the limit cut off.
     const rows = await this.client.execute<StackRowRaw>(
@@ -125,6 +132,7 @@ export class ProfilesRepository {
       stacks AS (
         SELECT
           StackHash                        AS stackHash,
+          ${SCRIPT_POSITIONS_SQL}          AS positions,
           any(FunctionNames)               AS functionNames,
           any(FileNames)                   AS fileNames,
           any(LineNumbers)                 AS lineNumbers,
@@ -135,7 +143,7 @@ export class ProfilesRepository {
           sum(${SAMPLE_WEIGHT_SQL})        AS weight
         FROM ${this.tableName}
         WHERE ${where.clause}
-        GROUP BY StackHash
+        GROUP BY StackHash, positions
         HAVING weight > 0
       )
       SELECT
@@ -151,7 +159,7 @@ export class ProfilesRepository {
         count() OVER ()                      AS stackCount,
         snapshots
       FROM stacks
-      ORDER BY weight DESC, stackHash
+      ORDER BY weight DESC, stackHash, positions
       LIMIT {limit:UInt32}
     `,
       {
@@ -323,6 +331,7 @@ export class ProfilesRepository {
           LineNumbers,
           MappingFileNames,
           Addresses,
+          ${SCRIPT_POSITIONS_SQL} AS positions,
           if(PeriodUnit = 'nanoseconds', Period, 0) AS period,
           arrayJoin(TimestampsUnixNano) AS ts
         FROM ${this.tableName}
@@ -341,8 +350,8 @@ export class ProfilesRepository {
         arrayMap(t -> toString(t), arraySort(groupArray(ts))) AS timestampsNs,
         max(period)                              AS periodNs
       FROM samples
-      GROUP BY stackHash
-      ORDER BY count() DESC, stackHash
+      GROUP BY stackHash, positions
+      ORDER BY count() DESC, stackHash, positions
     `,
       {
         ...where.params,

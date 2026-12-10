@@ -3,13 +3,14 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 import type { ProfilesRepositoryLike } from "../data/repository";
 import type { ProfileSpanTimeline } from "../data/types";
+import { rowToStack } from "../model/flame-tree";
 import { SpanProfile } from "./span-profile";
 
 const SPAN_START = 1_794_352_829_000_000_000n;
 const hashStack = {
   frames: [
-    { name: "handleCheckout", file: "", line: 0 },
-    { name: "createHash", file: "", line: 0 },
+    { name: "handleCheckout", file: "", line: 0, column: 0 },
+    { name: "createHash", file: "", line: 0, column: 0 },
   ],
   value: 20_000_000,
 };
@@ -97,5 +98,32 @@ describe("SpanProfile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop highlighting createHash" }));
     expect(row).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: /Stop highlighting/ })).not.toBeInTheDocument();
+  });
+
+  it("lists minified functions that share a name apart, by line and column", async () => {
+    const bundle = "https://shop.example/assets/index-3f9a.js";
+    // As the table stores them: leaf first, the column in the address.
+    const minified = (leafColumnHex: string, value: number) =>
+      rowToStack({
+        functionNames: ["e", "t"],
+        fileNames: [bundle, bundle],
+        lineNumbers: [1, 1],
+        mappingFileNames: [],
+        addresses: [leafColumnHex, "02"],
+        value,
+      });
+    renderSpanProfile({
+      ...repo(["wall"], NO_TIMESTAMPS),
+      stacks: async () => ({
+        stacks: [minified("0190", 5), minified("0B", 3)],
+        totalValue: 8,
+        stackCount: 2,
+      }),
+    });
+    const rows = await screen.findAllByRole("button", { name: "e" });
+    expect(rows.map((row) => row.title.split("\n")[1])).toEqual([
+      `${bundle}:1:400`,
+      `${bundle}:1:11`,
+    ]);
   });
 });

@@ -82,6 +82,8 @@ export type FunctionDiff = {
   key: string;
   name: string;
   file: string;
+  line: number;
+  column: number;
   baselineSelf: number;
   comparisonSelf: number;
   /** Self share change, comparison minus baseline. */
@@ -103,6 +105,8 @@ export function diffFunctionStats(
         key: stat.key,
         name: stat.name,
         file: stat.file,
+        line: stat.line,
+        column: stat.column,
         baselineSelf: 0,
         comparisonSelf: 0,
         selfDelta: 0,
