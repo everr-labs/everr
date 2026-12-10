@@ -95,7 +95,6 @@ export function createBillingSubscriptions(
       );
     const subscription = await verifyPayment(polar, checkout, intent.orgId, intent.polarCustomerId);
     if (!subscription) return { status: "processing" as const };
-    if (!intent.completedAt) await store.assertVerifiedCheckoutOwner(intent.ownerId);
     const org = await ensureOrganization(intent, createOrganization);
     await store.linkCustomer(org.id, intent.polarCustomerId);
     const customer = await identity.customerForOrganization(org.id);

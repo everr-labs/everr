@@ -952,12 +952,19 @@ it.each([false, true])(
       appUrl: origin,
       events: { async publish() {} },
     });
-    const createOrganization = vi.fn((input: Parameters<typeof auth.api.createOrganization>[0]) =>
-      auth.api.createOrganization(input),
-    );
     const complete = () =>
-      billing.completeNewOrganizationCheckout(checkout.id, owner.id, createOrganization);
-    await expect(complete()).rejects.toMatchObject({ code: "email_not_verified" });
+      billing.completeNewOrganizationCheckout(checkout.id, owner.id, auth.api.createOrganization);
+    const deliverSubscription = () =>
+      billing.syncSubscription(
+        { data: { ...subscription, customer, metadata: checkout.metadata } },
+        auth.api.createOrganization,
+      );
+    await expect(deliverSubscription()).rejects.toMatchObject({
+      statusCode: 403,
+      body: { code: "EMAIL_NOT_VERIFIED" },
+    });
+    expect(await fixture.db.select().from(organization)).toEqual([]);
+    expect(await provisioningJobs()).toEqual([]);
 
     const cookie = reuseSession ? sessionCookie(signup) : undefined;
     const verified = await request(emailedVerificationUrl(), undefined, cookie);
@@ -976,12 +983,11 @@ it.each([false, true])(
       organization: { id: intent.orgId, name: intent.organizationName },
     };
     await expect(complete()).resolves.toEqual(expected);
-    await billing.syncSubscription(
-      { data: { ...subscription, customer, metadata: checkout.metadata } },
-      createOrganization,
-    );
+    await deliverSubscription();
     await expect(complete()).resolves.toEqual(expected);
-    expect(createOrganization).toHaveBeenCalledOnce();
+    expect(await fixture.db.select().from(organization)).toEqual([
+      expect.objectContaining({ id: intent.orgId }),
+    ]);
     expect(polar.createTeam).not.toHaveBeenCalled();
     expect(polar.createCheckout).not.toHaveBeenCalled();
     expect(await fixture.db.select().from(member)).toEqual([
