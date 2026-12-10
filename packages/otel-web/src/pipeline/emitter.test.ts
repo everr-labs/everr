@@ -864,20 +864,20 @@ describe("everr.route.pattern", () => {
 
   it("is visible to beforeSend and onRecord when the resolver knows the page", async () => {
     setRouteResolver({ page: () => "/resolved" });
-    const seen: boolean[] = [];
+    const seen: unknown[] = [];
     const [emitLog, flushQueue] = makeEmitter(
       onPage("/a"),
       (item) => {
-        seen.push("everr.route.pattern" in item.attributes);
+        seen.push(item.attributes["everr.route.pattern"]);
         return item;
       },
       (item) => {
-        seen.push("everr.route.pattern" in item.attributes);
+        seen.push(item.attributes["everr.route.pattern"]);
       },
     );
     emitLog("everr.test.log");
     await flushQueue();
-    expect(seen).toEqual([true, true]);
+    expect(seen).toEqual(["/resolved", "/resolved"]);
     expect(route(sentRecords()[0])).toEqual({ stringValue: "/resolved" });
   });
 
@@ -949,5 +949,14 @@ describe("everr.route.pattern", () => {
     const [payload] = emitNow("everr.browser.recording.segment", {}, 1, "[]")!;
     const [record] = JSON.parse(payload).resourceLogs[0].scopeLogs[0].logRecords;
     expect(route(record)).toEqual({ stringValue: "/segments" });
+  });
+
+  it("is not retried for a record already sent with emitNow", async () => {
+    const page = vi.fn(() => undefined);
+    setRouteResolver({ page });
+    const [, flushQueue, , , emitNow] = makeEmitter(onPage("/a"));
+    emitNow("everr.browser.recording.segment", {}, 1, "[]");
+    await flushQueue();
+    expect(page).toHaveBeenCalledTimes(1);
   });
 });

@@ -487,9 +487,11 @@ export function createEmitter(
     severityNumber: number,
     body: string,
     span: SpanContext | undefined,
+    // A record sent at once has no later send to take a route at.
+    alone?: boolean,
   ): OtlpLogRecord | undefined => {
     const merged = withEnvelope(attributes);
-    const url = unroutedPage(merged);
+    const url = alone ? undefined : unroutedPage(merged);
     const item = applyBeforeSend({
       kind: "log",
       eventName,
@@ -539,7 +541,7 @@ export function createEmitter(
 
   const emitNow: EmitNow = (eventName, attributes, time, body) => {
     // The hook sees the event name as the body; the payload goes on the wire.
-    const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined);
+    const record = logRecord(eventName, attributes, unixNano(time), 9, eventName, undefined, true);
     if (!record) return;
     record.body = toAnyValue(body);
     const payload = build("Logs", "logRecords", [record]);
