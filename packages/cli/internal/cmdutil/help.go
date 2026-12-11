@@ -88,7 +88,7 @@ func visibleSubcommands(cmd *cobra.Command) []*cobra.Command {
 func hasOptions(cmd *cobra.Command) bool {
 	found := false
 	cmd.LocalFlags().VisitAll(func(flag *pflag.Flag) {
-		if !flag.Hidden && flag.Name != "help" && flag.Name != "version" {
+		if !flag.Hidden && flag.Name != "help" && !isPrintVersion(cmd, flag) {
 			found = true
 		}
 	})
@@ -103,7 +103,7 @@ func flagRows(cmd *cobra.Command) [][2]string {
 		case flag.Hidden:
 		case flag.Name == "help":
 			help = flag
-		case flag.Name == "version":
+		case isPrintVersion(cmd, flag):
 			version = flag
 		default:
 			rows = append(rows, [2]string{flagSpec(flag), flagHelp(flag)})
@@ -116,6 +116,11 @@ func flagRows(cmd *cobra.Command) [][2]string {
 		rows = append(rows, [2]string{flagSpec(version), "Print version"})
 	}
 	return rows
+}
+
+// isPrintVersion is the root's --version. A subcommand's --version is its own option.
+func isPrintVersion(cmd *cobra.Command, flag *pflag.Flag) bool {
+	return flag.Name == "version" && !cmd.HasParent()
 }
 
 func flagSpec(flag *pflag.Flag) string {
