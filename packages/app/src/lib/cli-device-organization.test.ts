@@ -3,21 +3,22 @@ import { type MemoryDB, memoryAdapter } from "better-auth/adapters/memory";
 import { deviceAuthorization, organization } from "better-auth/plugins";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  CLI_ACCOUNT_APPROVAL_HEADER,
+  CLI_ACCOUNT_APPROVAL_VALUE,
+} from "#app/lib/cli-device-client.ts";
+import {
+  cliAccountSessionToken,
+  cliDeviceOrganizationAdapter,
   cliDeviceOrganizationPlugin,
-  getCapturedDeviceOrganizationId,
-  runWithDeviceOrgCapture,
+  getCapturedDeviceApproval,
+  isCliAccountSession,
+  runWithDeviceApprovalContext,
 } from "#app/lib/cli-device-organization.ts";
 
-// Drives a real device-authorization flow through the installed better-auth
-// (memory adapter) and asserts the approval-time org lands on the created
-// session. This is the loud guard for the whole carry mechanism: better-auth
-// consumes (deletes) the device-code row before creating the session, so if a
-// future version breaks the before-hook ordering or the async-context
-// continuity our AsyncLocalStorage relies on, these tests fail instead of
-// login silently falling back to another org.
-
+const BASE_URL = "http://localhost:3000";
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
-const CLIENT_ID = "everr-cli-test";
+const LEGACY_CLIENT_ID = "everr-cli";
+const ACCOUNT_CLIENT_ID = "everr-cli-v2";
 
 function makeTestAuth() {
   const db: MemoryDB = {
@@ -30,106 +31,96 @@ function makeTestAuth() {
     invitation: [],
     deviceCode: [],
   };
-
-  const auth = betterAuth({
-    baseURL: "http://localhost:3000",
-    secret: "cli-device-organization-test-secret",
-    database: memoryAdapter(db),
+  const secret = "cli-device-organization-test-secret";
+  const config = {
+    baseURL: BASE_URL,
+    secret,
     emailAndPassword: { enabled: true },
-    plugins: [
-      // schema is declared non-optional in the plugin's options schema, so an
-      // empty object is required (same as production).
-      deviceAuthorization({ schema: {} }),
-      organization(),
-      cliDeviceOrganizationPlugin(),
-    ],
+  };
+  const auth = betterAuth({
+    ...config,
+    database: cliDeviceOrganizationAdapter(memoryAdapter(db), secret),
+    plugins: [deviceAuthorization(), organization(), cliDeviceOrganizationPlugin()],
     databaseHooks: {
       session: {
         create: {
-          before: async (session) => ({
-            // Mirrors the marked-device-org branch of the production
-            // session.create.before hook (identity/server.ts).
-            data: {
-              ...session,
-              activeOrganizationId: getCapturedDeviceOrganizationId(),
-            },
-          }),
+          before: async (session, context) => {
+            const approval =
+              context?.path === "/device/token" ? getCapturedDeviceApproval() : undefined;
+            if (approval?.account)
+              return {
+                data: { token: cliAccountSessionToken(session.token), activeOrganizationId: null },
+              };
+            return { data: { activeOrganizationId: approval?.organizationId ?? null } };
+          },
         },
       },
     },
   });
-
-  return { auth, db };
-}
-
-async function signUpWithHeaders(auth: ReturnType<typeof makeTestAuth>["auth"]) {
-  const signUp = await auth.api.signUpEmail({
-    body: {
-      email: "cli-user@example.com",
-      password: "password-1234",
-      name: "CLI User",
-    },
-    returnHeaders: true,
+  const oldAuth = betterAuth({
+    ...config,
+    database: memoryAdapter(db),
+    plugins: [deviceAuthorization(), organization()],
   });
 
-  const sessionCookie = signUp.headers.get("set-cookie")?.split(";")[0];
-  if (!sessionCookie) {
-    throw new Error("sign-up did not set a session cookie");
+  async function signUp() {
+    const signUp = await auth.api.signUpEmail({
+      body: { email: "cli-user@example.com", password: "password-1234", name: "CLI User" },
+      returnHeaders: true,
+    });
+    const sessionCookie = signUp.headers.get("set-cookie")?.split(";")[0];
+    if (!sessionCookie) throw new Error("sign-up did not set a session cookie");
+    return new Headers({ cookie: sessionCookie, origin: BASE_URL });
   }
 
-  return new Headers({ cookie: sessionCookie });
-}
-
-// Runs device code creation → claim → approval with the given browser
-// session, then exchanges the device code for a token inside a capture scope
-// (as the auth route handler does) and returns the session it created.
-async function runDeviceFlow(
-  auth: ReturnType<typeof makeTestAuth>["auth"],
-  db: MemoryDB,
-  headers: Headers,
-  betweenApprovalAndToken?: () => Promise<void>,
-) {
-  const code = await auth.api.deviceCode({ body: { client_id: CLIENT_ID } });
-
-  // Visiting the verification page claims the code for the signed-in user;
-  // approval requires the code to be claimed first.
-  await auth.api.deviceVerify({
-    query: { user_code: code.user_code },
-    headers,
-  });
-  await auth.api.deviceApprove({
-    body: { userCode: code.user_code },
-    headers,
-  });
-
-  await betweenApprovalAndToken?.();
-
-  const token = await runWithDeviceOrgCapture(() =>
-    auth.api.deviceToken({
-      body: {
-        grant_type: DEVICE_GRANT_TYPE,
-        device_code: code.device_code,
-        client_id: CLIENT_ID,
-      },
-    }),
-  );
-
-  const cliSession = db.session.find(
-    (session) => (session as { token?: string }).token === token.access_token,
-  ) as { activeOrganizationId?: string | null } | undefined;
-
-  if (!cliSession) {
-    throw new Error("device token exchange did not create a session");
+  async function requestCode(clientId: string, scope = "openid") {
+    return auth.api.deviceCode({ body: { client_id: clientId, scope } });
   }
 
-  return cliSession;
+  async function reviewCode(userCode: string, headers: Headers) {
+    await auth.api.deviceVerify({ query: { user_code: userCode }, headers });
+  }
+
+  async function decide(
+    action: "approve" | "deny",
+    userCode: string,
+    headers: Headers,
+    options: { account?: boolean; oldServer?: boolean } = {},
+  ) {
+    const request = new Request(`${BASE_URL}/api/auth/device/${action}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ userCode }),
+    });
+    request.headers.set("content-type", "application/json");
+    if (options.account)
+      request.headers.set(CLI_ACCOUNT_APPROVAL_HEADER, CLI_ACCOUNT_APPROVAL_VALUE);
+    if (options.oldServer) return oldAuth.handler(request);
+    return runWithDeviceApprovalContext(() => auth.handler(request));
+  }
+
+  async function redeem(clientId: string, deviceCode: string) {
+    const token = await runWithDeviceApprovalContext(() =>
+      auth.api.deviceToken({
+        body: { grant_type: DEVICE_GRANT_TYPE, device_code: deviceCode, client_id: clientId },
+      }),
+    );
+    const session = db.session.find((session) => session.token === token.access_token);
+    if (!session) throw new Error("device token exchange did not create a session");
+    return {
+      token: token.access_token,
+      scope: token.scope,
+      activeOrganizationId: session.activeOrganizationId,
+    };
+  }
+
+  return { auth, decide, redeem, requestCode, reviewCode, signUp };
 }
 
 describe("cli device organization (device flow integration)", () => {
-  it("lands the CLI session on the org active at approval time", async () => {
-    const { auth, db } = makeTestAuth();
-    const headers = await signUpWithHeaders(auth);
-
+  it("binds legacy approval to the browser's organization at approval time", async () => {
+    const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
     const orgA = await auth.api.createOrganization({
       body: { name: "Org A", slug: "org-a" },
       headers,
@@ -138,41 +129,97 @@ describe("cli device organization (device flow integration)", () => {
       body: { name: "Org B", slug: "org-b" },
       headers,
     });
-    if (!orgA || !orgB) {
-      throw new Error("failed to create test organizations");
-    }
+    if (!orgA || !orgB) throw new Error("failed to create test organizations");
 
-    await auth.api.setActiveOrganization({
-      body: { organizationId: orgA.id },
+    await auth.api.setActiveOrganization({ body: { organizationId: orgA.id }, headers });
+    const code = await requestCode(LEGACY_CLIENT_ID);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(true);
+    await auth.api.setActiveOrganization({ body: { organizationId: orgB.id }, headers });
+
+    const session = await redeem(LEGACY_CLIENT_ID, code.device_code);
+    expect(session.activeOrganizationId).toBe(orgA.id);
+    expect(isCliAccountSession(session.token)).toBe(false);
+  });
+
+  it("issues an account session without changing the browser organization", async () => {
+    const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const org = await auth.api.createOrganization({
+      body: { name: "Browser org", slug: "browser-org" },
       headers,
     });
+    if (!org) throw new Error("failed to create test organization");
 
-    const cliSession = await runDeviceFlow(auth, db, headers, async () => {
-      // Switching orgs after approval must not move the CLI login: the org
-      // active at approval wins over a later switch.
-      await auth.api.setActiveOrganization({
-        body: { organizationId: orgB.id },
-        headers,
-      });
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(true);
+
+    const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
+    expect(session.activeOrganizationId).toBeNull();
+    expect(isCliAccountSession(session.token)).toBe(true);
+    const browserSession = await auth.api.getSession({ headers });
+    expect(browserSession?.session.activeOrganizationId).toBe(org.id);
+    expect(isCliAccountSession(browserSession?.session.token ?? "")).toBe(false);
+    await expect(redeem(ACCOUNT_CLIENT_ID, code.device_code)).rejects.toMatchObject({
+      body: { error: "invalid_grant" },
     });
-
-    expect(cliSession.activeOrganizationId).toBe(orgA.id);
-    // The exchange consumed the device-code row — anything reading the marked
-    // org after this point would find nothing. This is why the org has to be
-    // captured in the /device/token before-hook.
-    expect(db.deviceCode).toHaveLength(0);
   });
 
-  it("leaves the session org unset when no org was active at approval", async () => {
-    const { auth, db } = makeTestAuth();
-    const headers = await signUpWithHeaders(auth);
+  it("issues an account session even without any organization membership", async () => {
+    const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(true);
 
-    const cliSession = await runDeviceFlow(auth, db, headers);
-
-    expect(cliSession.activeOrganizationId ?? null).toBeNull();
+    const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
+    expect(isCliAccountSession(session.token)).toBe(true);
+    expect(session.activeOrganizationId).toBeNull();
   });
 
-  it("returns no captured org outside a capture scope", () => {
-    expect(getCapturedDeviceOrganizationId()).toBeNull();
+  it.each([{ oldServer: false }, { oldServer: true }])(
+    "keeps approval from an older UI or server legacy ($oldServer)",
+    async ({ oldServer }) => {
+      const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+      const headers = await signUp();
+      const code = await requestCode(ACCOUNT_CLIENT_ID, "everr:account:client-supplied");
+      await reviewCode(code.user_code, headers);
+      expect((await decide("approve", code.user_code, headers, { oldServer })).ok).toBe(true);
+      // A stale link must not upgrade a code that was already approved.
+      expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(false);
+
+      const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
+      expect(isCliAccountSession(session.token)).toBe(false);
+    },
+  );
+
+  it("does not issue an account session for a denied code", async () => {
+    const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("deny", code.user_code, headers)).ok).toBe(true);
+    await expect(redeem(ACCOUNT_CLIENT_ID, code.device_code)).rejects.toMatchObject({
+      body: { error: "access_denied" },
+    });
+  });
+
+  it("does not accept an account approval copied from a different device code", async () => {
+    const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const approvedCode = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(approvedCode.user_code, headers);
+    expect((await decide("approve", approvedCode.user_code, headers, { account: true })).ok).toBe(
+      true,
+    );
+    const approvedSession = await redeem(ACCOUNT_CLIENT_ID, approvedCode.device_code);
+    expect(isCliAccountSession(approvedSession.token)).toBe(true);
+
+    const code = await requestCode(ACCOUNT_CLIENT_ID, approvedSession.scope);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, headers, { oldServer: true })).ok).toBe(true);
+    const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
+    expect(isCliAccountSession(session.token)).toBe(false);
   });
 });

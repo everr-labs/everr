@@ -1,13 +1,17 @@
 const DEVICE_ORG_SCOPE_PREFIX = "everr:org:";
 
-export function withDeviceOrgScope(scope: string | null | undefined, organizationId: string) {
-  const orgScope = `${DEVICE_ORG_SCOPE_PREFIX}${encodeURIComponent(organizationId)}`;
+export function withDeviceOrgScope(
+  scope: string | null | undefined,
+  organizationId: string | null,
+) {
   const existingScopes = (scope ?? "")
     .split(/\s+/)
     .filter(Boolean)
     .filter((part) => !part.startsWith(DEVICE_ORG_SCOPE_PREFIX));
 
-  return [...existingScopes, orgScope].join(" ");
+  if (organizationId)
+    existingScopes.push(`${DEVICE_ORG_SCOPE_PREFIX}${encodeURIComponent(organizationId)}`);
+  return existingScopes.join(" ");
 }
 
 export function getDeviceOrgIdFromScope(scope: string | null | undefined) {

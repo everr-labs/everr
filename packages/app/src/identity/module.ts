@@ -31,9 +31,12 @@ import { membershipMutationPlugin, membershipOrganizationHooks } from "#app/iden
 import { selectSoleOrganization } from "#app/lib/auto-org.ts";
 import { mcpResourceForBaseURL } from "#app/lib/mcp-resource.ts";
 import {
+  cliAccountSessionToken,
+  cliDeviceOrganizationAdapter,
   cliDeviceOrganizationPlugin,
-  getCapturedDeviceOrganizationId,
-  runWithDeviceOrgCapture,
+  getCapturedDeviceApproval,
+  isCliAccountSession,
+  runWithDeviceApprovalContext,
 } from "#app/lib/cli-device-organization.ts";
 import type {
   sendInvitationEmail,
@@ -41,7 +44,6 @@ import type {
   sendVerificationEmail,
 } from "#app/lib/email.server.tsx";
 import { createIdentityAuthHooks, type ResolvedSession } from "#app/telemetry/auth-identity.ts";
-import { exceptionAttributes, serverLogger } from "#app/telemetry/logger.ts";
 import { createAccountLifecycle } from "./account";
 import { API_KEY_CONFIGS } from "./api-key-configs";
 import { apiKeyServerOnlyWritesPlugin } from "./api-key-writes";
@@ -55,9 +57,11 @@ import {
   type RedirectAllowlist,
 } from "./mcp-redirects";
 
-async function getMarkedDeviceOrganizationId(db: Database, session: { userId: string }) {
-  // Captured by the /device/token before-hook (see cli-device-organization).
-  const organizationId = getCapturedDeviceOrganizationId();
+async function getMarkedDeviceOrganizationId(
+  db: Database,
+  userId: string,
+  organizationId?: string | null,
+) {
   if (!organizationId) {
     return null;
   }
@@ -65,7 +69,7 @@ async function getMarkedDeviceOrganizationId(db: Database, session: { userId: st
   const membership = await db
     .select({ organizationId: member.organizationId })
     .from(member)
-    .where(and(eq(member.userId, session.userId), eq(member.organizationId, organizationId)))
+    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId)))
     .limit(1);
 
   return membership[0]?.organizationId ?? null;
@@ -171,6 +175,9 @@ export function createApplicationAuth(
       });
   };
   const { authPlugins, identityAdapter, organizationHooks, createSessionOnboardingHook } = provider;
+  const onboardSession = createSessionOnboardingHook(async (body): Promise<{ id: string } | null> =>
+    createOrganization({ body }),
+  );
   const creationHooks = organizationHooks();
   const mcpResource = mcpResourceForBaseURL(baseURL);
   // The plugin seeds `resources` into the database on startup, and prerendering
@@ -192,7 +199,10 @@ export function createApplicationAuth(
         baseURL.replace("127.0.0.1", "localhost"),
       ]),
     ),
-    database: identityLifecycleAdapter(db, identityAdapter, events, provider),
+    database: cliDeviceOrganizationAdapter(
+      identityLifecycleAdapter(db, identityAdapter, events, provider),
+      secret,
+    ),
     ...(socialProviders ? { socialProviders: socialProviders } : {}),
     user: {
       deleteUser: {
@@ -243,8 +253,19 @@ export function createApplicationAuth(
       },
       session: {
         create: {
-          before: async (session) => {
-            let activeOrganizationId = await getMarkedDeviceOrganizationId(db, session);
+          before: async (session, context) => {
+            const approval =
+              context?.path === "/device/token" ? getCapturedDeviceApproval() : undefined;
+            if (approval?.account)
+              return {
+                data: { token: cliAccountSessionToken(session.token), activeOrganizationId: null },
+              };
+
+            let activeOrganizationId = await getMarkedDeviceOrganizationId(
+              db,
+              session.userId,
+              approval?.organizationId,
+            );
 
             // Prefer the org the user most recently had active (their "current"
             // org) so a fresh login reuses it instead of picking the first one.
@@ -276,9 +297,9 @@ export function createApplicationAuth(
               },
             };
           },
-          after: createSessionOnboardingHook(async (body): Promise<{ id: string } | null> =>
-            createOrganization({ body }),
-          ),
+          after: async (session, context) => {
+            if (!isCliAccountSession(session.token)) await onboardSession(session, context);
+          },
         },
       },
     },
@@ -288,11 +309,7 @@ export function createApplicationAuth(
     ),
     plugins: [
       invitationVisibilityPlugin(),
-      cliDeviceOrganizationPlugin({
-        onError: (stage, error) => {
-          serverLogger.error(`cli_device_organization.${stage}.failed`, exceptionAttributes(error));
-        },
-      }),
+      cliDeviceOrganizationPlugin(),
       organizationPlugin({
         ac: orgAc,
         roles: orgRoles,
@@ -450,6 +467,6 @@ export function createApplicationAuth(
     api: { ...auth.api, createOrganization },
     deleteAccount: accounts.deleteAccount,
     handler: (request: Request) =>
-      provider.withIdentityRequest(() => runWithDeviceOrgCapture(() => auth.handler(request))),
+      provider.withIdentityRequest(() => runWithDeviceApprovalContext(() => auth.handler(request))),
   };
 }

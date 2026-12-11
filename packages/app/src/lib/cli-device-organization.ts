@@ -1,56 +1,67 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { BetterAuthPlugin } from "better-auth";
-import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import { getDeviceApprovalUserCode, getDeviceTokenCode } from "#app/lib/auth-context-body.ts";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { BetterAuthPlugin, DBAdapterInstance, DBTransactionAdapter } from "better-auth";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import {
+  CLI_ACCOUNT_APPROVAL_HEADER,
+  CLI_ACCOUNT_APPROVAL_VALUE,
+} from "#app/lib/cli-device-client.ts";
 import {
   getActiveOrganizationIdFromAuthSession,
   getDeviceOrgIdFromScope,
   withDeviceOrgScope,
 } from "#app/lib/device-org-scope.ts";
 
-// Carries the approval-time org from the /device/token before-hook to the
-// session.create database hook. better-auth consumes (deletes) the device-code
-// row before creating the session, so the org can't be read back from the row
-// at session-create time; and better-auth offers no documented way to pass
-// app data from an endpoint hook into a database hook. An app-owned
-// AsyncLocalStorage sidesteps both: the auth factory opens a capture
-// scope around auth.handler(request), and both hooks run inside it.
-const deviceOrgCapture = new AsyncLocalStorage<{
-  organizationId: string | null;
-}>();
+const CLI_ACCOUNT_CLIENT_ID = "everr-cli-v2";
+const CLI_ACCOUNT_SESSION_PREFIX = "ecli_";
+const CLI_ACCOUNT_SCOPE_PREFIX = "everr:account:";
 
-export function runWithDeviceOrgCapture<T>(fn: () => T): T {
-  return deviceOrgCapture.run({ organizationId: null }, fn);
-}
-
-// Returns false when called outside runWithDeviceOrgCapture, so the caller
-// can make the misconfiguration loud instead of silently losing the org.
-function captureDeviceOrganizationId(organizationId: string) {
-  const store = deviceOrgCapture.getStore();
-  if (!store) {
-    return false;
-  }
-
-  store.organizationId = organizationId;
-  return true;
-}
-
-export function getCapturedDeviceOrganizationId() {
-  return deviceOrgCapture.getStore()?.organizationId ?? null;
-}
-
+type DeviceApproval = { account: boolean; organizationId: string | null };
 type DeviceCodeRecord = {
   id: string;
+  clientId: string | null;
+  userId: string | null;
   scope: string | null;
 };
 
-// Lands CLI device logins on the org the browser had active at approval:
-// /device/approve stamps that org into the device-code row's scope, and
-// /device/token reads it back — before better-auth consumes the row — into
-// the capture scope for the session.create hook.
-export function cliDeviceOrganizationPlugin(options?: {
-  onError?: (stage: "mark" | "capture", error: unknown) => void;
-}) {
+const deviceApprovalContext = new AsyncLocalStorage<{
+  approval?: DeviceApproval;
+  redemption?: DeviceApproval;
+}>();
+
+export function runWithDeviceApprovalContext<T>(fn: () => T): T {
+  return deviceApprovalContext.run({}, fn);
+}
+
+export function getCapturedDeviceApproval(): DeviceApproval | undefined {
+  return deviceApprovalContext.getStore()?.redemption;
+}
+
+export function isCliAccountSession(sessionToken: string): boolean {
+  return sessionToken.startsWith(CLI_ACCOUNT_SESSION_PREFIX);
+}
+
+export function cliAccountSessionToken(sessionToken: string): string {
+  return CLI_ACCOUNT_SESSION_PREFIX + sessionToken;
+}
+
+// The device request can provide arbitrary scopes, including on an older
+// replica. Authenticate the marker and bind it to this approved row and user.
+function accountApprovalMarker(secret: string, record: DeviceCodeRecord) {
+  const digest = createHmac("sha256", secret)
+    .update(JSON.stringify([CLI_ACCOUNT_SCOPE_PREFIX, record.id, record.userId]))
+    .digest("base64url");
+  return CLI_ACCOUNT_SCOPE_PREFIX + digest;
+}
+
+function hasAccountApproval(secret: string, record: DeviceCodeRecord): boolean {
+  if (record.clientId !== CLI_ACCOUNT_CLIENT_ID || !record.userId || !record.scope) return false;
+  const marker = Buffer.from(accountApprovalMarker(secret, record));
+  const scope = Buffer.from(record.scope);
+  return scope.length === marker.length && timingSafeEqual(scope, marker);
+}
+
+export function cliDeviceOrganizationPlugin() {
   return {
     id: "cli-device-organization",
     hooks: {
@@ -58,73 +69,82 @@ export function cliDeviceOrganizationPlugin(options?: {
         {
           matcher: (context) => context.path === "/device/approve",
           handler: createAuthMiddleware(async (context) => {
-            const userCode = getDeviceApprovalUserCode(context);
-            if (!userCode) {
-              return;
-            }
-
-            const browserSession = await getSessionFromCtx(context);
-            const activeOrganizationId = getActiveOrganizationIdFromAuthSession(browserSession);
-            if (!activeOrganizationId) {
-              return;
-            }
-
-            try {
-              const record = await context.context.adapter.findOne<DeviceCodeRecord>({
-                model: "deviceCode",
-                where: [{ field: "userCode", value: userCode }],
-              });
-              if (!record) {
-                return;
-              }
-
-              await context.context.adapter.update({
-                model: "deviceCode",
-                where: [{ field: "id", value: record.id }],
-                update: {
-                  scope: withDeviceOrgScope(record.scope, activeOrganizationId),
-                },
-              });
-            } catch (error) {
-              // Marking the device code with the active org is purely an
-              // enhancement; never let a DB failure break /device/approve.
-              options?.onError?.("mark", error);
-            }
-          }),
-        },
-        {
-          matcher: (context) => context.path === "/device/token",
-          handler: createAuthMiddleware(async (context) => {
-            const deviceCodeValue = getDeviceTokenCode(context);
-            if (!deviceCodeValue) {
-              return;
-            }
-
-            try {
-              const record = await context.context.adapter.findOne<Pick<DeviceCodeRecord, "scope">>(
-                {
-                  model: "deviceCode",
-                  where: [{ field: "deviceCode", value: deviceCodeValue }],
-                },
-              );
-
-              const organizationId = getDeviceOrgIdFromScope(record?.scope);
-              if (organizationId && !captureDeviceOrganizationId(organizationId)) {
-                options?.onError?.(
-                  "capture",
-                  new Error(
-                    "device org captured outside runWithDeviceOrgCapture; wrap the auth handler",
-                  ),
-                );
-              }
-            } catch (error) {
-              // Carrying the org across is an enhancement; never let a DB
-              // failure break the token exchange.
-              options?.onError?.("capture", error);
-            }
+            const store = deviceApprovalContext.getStore();
+            if (!store) return;
+            const session = await getSessionFromCtx(context);
+            if (!session) return;
+            const headers = context.request?.headers ?? context.headers;
+            store.approval = {
+              account: headers?.get(CLI_ACCOUNT_APPROVAL_HEADER) === CLI_ACCOUNT_APPROVAL_VALUE,
+              organizationId: getActiveOrganizationIdFromAuthSession(session),
+            };
           }),
         },
       ],
     },
   } satisfies BetterAuthPlugin;
+}
+
+export function cliDeviceOrganizationAdapter(
+  factory: DBAdapterInstance,
+  secret: string,
+): DBAdapterInstance {
+  const wrap = (adapter: DBTransactionAdapter): DBTransactionAdapter => ({
+    ...adapter,
+    async update<T>(input: Parameters<DBTransactionAdapter["update"]>[0]): Promise<T | null> {
+      const { model, where, update } = input;
+      if (model !== "deviceCode" || (update.status !== "approved" && update.status !== "denied"))
+        return adapter.update<T>(input);
+
+      const approval = deviceApprovalContext.getStore()?.approval;
+      let scope: string | undefined;
+      if (approval && update.status === "approved") {
+        const record = await adapter.findOne<DeviceCodeRecord>({ model, where });
+        if (record)
+          scope =
+            approval.account && record.clientId === CLI_ACCOUNT_CLIENT_ID
+              ? accountApprovalMarker(secret, record)
+              : withDeviceOrgScope(record.scope, approval.organizationId);
+      }
+
+      // Better Auth already checked the browser session and the code. Bind
+      // the proof in the same write as the pending-to-approved transition.
+      const result = await adapter.incrementOne<T>({
+        model,
+        where: [
+          ...where,
+          { field: "status", value: "pending" },
+          { field: "userId", value: update.userId },
+          { field: "expiresAt", operator: "gt", value: new Date() },
+        ],
+        increment: {},
+        set: scope === undefined ? update : { ...update, scope },
+      });
+      if (!result)
+        throw new APIError("BAD_REQUEST", {
+          error: "device_code_already_processed",
+          error_description: "The device code is expired or has already been processed.",
+        });
+      return result;
+    },
+    async consumeOne<T>(
+      input: Parameters<DBTransactionAdapter["consumeOne"]>[0],
+    ): Promise<T | null> {
+      const record = await adapter.consumeOne<T & DeviceCodeRecord>(input);
+      const store = deviceApprovalContext.getStore();
+      if (store && record && input.model === "deviceCode")
+        store.redemption = {
+          account: hasAccountApproval(secret, record),
+          organizationId: getDeviceOrgIdFromScope(record.scope),
+        };
+      return record;
+    },
+  });
+  return (options) => {
+    const adapter = factory(options);
+    return {
+      ...wrap(adapter),
+      transaction: (run) => adapter.transaction((transaction) => run(wrap(transaction))),
+    };
+  };
 }
