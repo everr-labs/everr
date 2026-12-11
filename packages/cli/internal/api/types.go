@@ -39,6 +39,38 @@ func (m *MeResponse) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(m))
 }
 
+type Organization struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type AccountResponse struct {
+	UserID               string         `json:"userId"`
+	Email                string         `json:"email"`
+	Name                 string         `json:"name"`
+	Organizations        []Organization `json:"organizations"`
+	LegacyOrganizationID *string        `json:"legacyOrganizationId"`
+}
+
+func (a *AccountResponse) UnmarshalJSON(data []byte) error {
+	type plain AccountResponse
+	if err := requireFields(data, "userId", "email", "name", "organizations"); err != nil {
+		return err
+	}
+	var response struct {
+		plain
+		LegacyOrganizationID json.RawMessage `json:"legacyOrganizationId"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		return err
+	}
+	if len(response.LegacyOrganizationID) == 0 {
+		return fmt.Errorf("missing field `legacyOrganizationId`")
+	}
+	*a = AccountResponse(response.plain)
+	return json.Unmarshal(response.LegacyOrganizationID, &a.LegacyOrganizationID)
+}
+
 type ResourceSummary struct {
 	Kind      string `json:"kind"`
 	Project   string `json:"project"`
@@ -138,13 +170,8 @@ func (k *KindResult) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(k))
 }
 
-type ApplyOrganization struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-func (a *ApplyOrganization) UnmarshalJSON(data []byte) error {
-	type plain ApplyOrganization
+func (a *Organization) UnmarshalJSON(data []byte) error {
+	type plain Organization
 	if err := requireFields(data, "id", "name"); err != nil {
 		return err
 	}
@@ -152,9 +179,9 @@ func (a *ApplyOrganization) UnmarshalJSON(data []byte) error {
 }
 
 type ApplySummary struct {
-	DryRun       bool              `json:"dryRun"`
-	Results      []KindResult      `json:"results"`
-	Organization ApplyOrganization `json:"organization"`
+	DryRun       bool         `json:"dryRun"`
+	Results      []KindResult `json:"results"`
+	Organization Organization `json:"organization"`
 }
 
 func (a *ApplySummary) UnmarshalJSON(data []byte) error {

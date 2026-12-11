@@ -1,0 +1,283 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+const twoOrganizations = `{"name":"Alice","email":"alice@example.test","userId":"alice",` +
+	`"organizations":[{"id":"org-personal","name":"Projects"},{"id":"org-client","name":"Projects"}],"legacyOrganizationId":null}`
+
+const oneOrganization = `{"name":"Alice","email":"alice@example.test","userId":"alice",` +
+	`"organizations":[{"id":"org-personal","name":"Projects"}],"legacyOrganizationId":null}`
+
+const noOrganizations = `{"name":"Alice","email":"alice@example.test","userId":"alice","organizations":[],"legacyOrganizationId":null}`
+
+func organizationServer(t *testing.T, account string) *cloudServer {
+	t.Helper()
+	srv := newLoginServer(t, "{}", http.StatusOK)
+	srv.route("GET /api/cli/account", reply{Body: account})
+	srv.route("GET /api/cli/capabilities", reply{Body: `{"organizationSelection":true}`})
+	for _, org := range []string{"org-personal", "org-client"} {
+		srv.route("GET /api/cli/orgs/"+org+"/me", reply{Body: `{"name":"Alice","email":"alice@example.test","userId":"alice",` +
+			`"organizationId":"` + org + `","organizationName":"Projects","ingestEndpoint":"https://ingest.example.test"}`})
+		srv.route("POST /api/cli/orgs/"+org+"/sql", reply{Body: `{"data":"` + org + `"}` + "\n"})
+	}
+	return srv
+}
+
+func organizationGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func inDirectory(t *testing.T, env *Env, dir string, args ...string) Result {
+	t.Helper()
+	cmd := env.Command(args...)
+	cmd.Dir = dir
+	return RunCmd(t, cmd)
+}
+
+func TestCloudOrganizationsResolveFlagLinkAndDefault(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	login := env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	assertContains(t, login.Stdout, "Logged in as alice@example.test", "cloud org use --org <id>")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Failure(t, 1).Stderr, srv.URL, "no organization selected")
+	env.Run("cloud", "org", "use", "--org", "org-personal").Success(t)
+
+	repo := env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	nested := filepath.Join(repo, "nested", "src")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(env.HomeDir, "worktree")
+	organizationGit(t, repo, "worktree", "add", "--detach", worktree)
+	clone := filepath.Join(env.HomeDir, "clone")
+	organizationGit(t, env.HomeDir, "clone", repo, clone)
+	configPath := filepath.Join(organizationGit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "config")
+	assertContains(t, env.Run("cloud", "link").Failure(t, 1).Stderr, "requires a Git worktree")
+	assertContains(t, inDirectory(t, env, nested, "cloud", "link", "--check").Failure(t, 1).Stderr, "no project link", configPath)
+	assertContains(t, inDirectory(t, env, nested, "cloud", "link").Failure(t, 1).Stderr, "--org <id>")
+	link := inDirectory(t, env, nested, "cloud", "link", "--org", "org-client").Success(t)
+	assertContains(t, link.Stdout, "Projects (org-client)", configPath)
+	assertContains(t, inDirectory(t, env, worktree, "cloud", "link", "--check").Success(t).Stdout, "org-client", configPath)
+	assertContains(t, inDirectory(t, env, worktree, "cloud", "link").Success(t).Stdout, "org-client", configPath)
+
+	for _, tc := range []struct{ dir, id, source, config string }{
+		{nested, "org-client", "git-local", configPath}, {worktree, "org-client", "git-local", configPath},
+		{clone, "org-personal", "default", ""}, {env.HomeDir, "org-personal", "default", ""},
+	} {
+		status := inDirectory(t, env, tc.dir, "cloud", "status", "--json").Success(t).JSON(t).(map[string]any)
+		if status["organizationId"] != tc.id || status["organizationName"] != "Projects" || status["orgSource"] != tc.source ||
+			status["url"] != srv.URL || status["ingestEndpoint"] != "https://ingest.example.test" ||
+			(tc.config != "" && status["configPath"] != tc.config) || (tc.config == "" && status["configPath"] != nil) {
+			t.Errorf("unexpected status in %s: %v", tc.dir, status)
+		}
+	}
+	flag := inDirectory(t, env, nested, "cloud", "status", "--org", "org-personal", "--json").Success(t).JSON(t).(map[string]any)
+	if flag["orgSource"] != "flag" || flag["configPath"] != nil || flag["organizationId"] != "org-personal" {
+		t.Fatalf("explicit status = %v", flag)
+	}
+	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1", "--org", "org-personal").Success(t).Stdout, `"org-personal"`)
+	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1").Success(t).Stdout, `"org-client"`)
+	changed := inDirectory(t, env, nested, "cloud", "org", "use", "--org", "org-personal").Success(t)
+	assertContains(t, changed.Stdout, "Personal default: Projects (org-personal)", "Project link: Projects (org-client)")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "new-token")
+	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 1, "new-token")
+	srv.expect(t, "POST /api/cli/sql", 0, "")
+}
+
+func TestCloudOrganizationsNeverFallBackFromABrokenOrRevokedLink(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	repo := env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	organizationGit(t, repo, "config", "--local", "--add", "everr.orgId", "org-client")
+	organizationGit(t, repo, "config", "--local", "--add", "everr.orgId", "org-personal")
+	res := inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "conflicting everr.orgId values")
+	assertContains(t, inDirectory(t, env, repo, "cloud", "query", "SELECT 1", "--org", "org-personal").Success(t).Stdout, `"org-personal"`)
+	organizationGit(t, repo, "config", "--local", "--replace-all", "everr.orgId", "")
+	res = inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, `invalid organization ID ""`, "everr.orgId")
+	inDirectory(t, env, repo, "cloud", "link", "--org", "org-client").Success(t)
+	res = inDirectory(t, env, repo, "cloud", "link", "--org", "org-unknown").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "org-unknown", "cloud org list")
+	if id := organizationGit(t, repo, "config", "--local", "--get", "everr.orgId"); id != "org-client" {
+		t.Fatalf("failed link replaced project with %q", id)
+	}
+	srv.route("GET /api/cli/account", reply{Body: oneOrganization})
+	srv.route("POST /api/cli/orgs/org-client/sql", reply{Status: http.StatusForbidden, Body: `{"error":"Membership removed"}`})
+	res = inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "org-client", "Membership removed")
+	assertContains(t, inDirectory(t, env, repo, "cloud", "link", "--check").Failure(t, 1).Stderr, srv.URL, "org-client")
+	listing := inDirectory(t, env, repo, "cloud", "org", "list", "--json").Success(t).JSON(t)
+	want := []any{map[string]any{"name": "Projects", "id": "org-personal", "isDefault": true}}
+	if !reflect.DeepEqual(listing, want) {
+		t.Errorf("membership list = %v, want %v", listing, want)
+	}
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "new-token")
+	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 1, "new-token")
+	inDirectory(t, env, repo, "cloud", "link", "--org", "org-personal").Success(t)
+}
+
+func TestCloudOrganizationsRememberDefaultsByInstallationAndUser(t *testing.T) {
+	first := organizationServer(t, twoOrganizations)
+	second := organizationServer(t, oneOrganization)
+	first.route("POST /api/auth/sign-out", reply{})
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", first.URL+"/", "--no-open", "--org", "org-client").Success(t)
+	env.Run("cloud", "logout").Success(t)
+	assertContains(t, env.Run("cloud", "org", "list").Failure(t, 1).Stderr, "No active session")
+	assertNotContains(t, string(readFile(t, env.SessionPath())), "new-token")
+	res := env.Run("cloud", "login", "--url", second.URL, "--no-open").Success(t)
+	assertContains(t, res.Stdout, "Personal default: Projects (org-personal)")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "org-personal")
+	first.route("GET /api/cli/account", reply{Body: strings.Replace(twoOrganizations, `"userId":"alice"`, `"userId":"another-alice"`, 1)})
+	res = env.Run("cloud", "login", "--url", first.URL, "--no-open").Success(t)
+	assertContains(t, res.Stdout, "cloud org use --org <id>")
+	first.route("GET /api/cli/account", reply{Body: twoOrganizations})
+	res = env.Run("cloud", "login", "--url", first.URL, "--no-open").Success(t)
+	assertContains(t, res.Stdout, "Personal default: Projects (org-client)")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "org-client")
+	first.expect(t, "POST /api/cli/orgs/org-client/sql", 1, "new-token")
+	second.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "new-token")
+}
+
+func TestCloudOrganizationsLoginWithoutAMembership(t *testing.T) {
+	srv := organizationServer(t, noOrganizations)
+	env := NewEnv(t)
+	res := env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	assertContains(t, res.Stdout, "Logged in as alice@example.test", "Ask your administrator for an invitation")
+	if listing := env.Run("cloud", "org", "list", "--json").Success(t).JSON(t); !reflect.DeepEqual(listing, []any{}) {
+		t.Errorf("membership list = %v, want []", listing)
+	}
+	assertContains(t, env.Run("cloud", "org", "use").Failure(t, 1).Stderr, srv.URL, "ask your administrator for an invitation")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Failure(t, 1).Stderr, srv.URL, "no organization selected")
+}
+
+func TestCloudOrganizationsProtectLegacyAndUnsupportedSessions(t *testing.T) {
+	legacy := `{"name":"Alice","email":"alice@example.test","userId":"alice",` +
+		`"organizations":[{"id":"org-personal","name":"Projects"}],"legacyOrganizationId":"org-personal"}`
+	srv := organizationServer(t, legacy)
+	srv.route("POST /api/cli/sql", reply{Body: `{"legacy":1}` + "\n"})
+	env := NewEnv(t)
+	env.WriteSession(srv.URL, "legacy-token")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, `"legacy":1`)
+	assertContains(t, env.Run("cloud", "query", "SELECT 1", "--org", "org-personal").Success(t).Stdout, "org-personal")
+	res := env.Run("cloud", "query", "SELECT 1", "--org", "org-client").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "org-client", "requires a fresh session")
+	srv.route("GET /api/cli/account", reply{Status: http.StatusNotFound})
+	srv.route("GET /api/cli/capabilities", reply{Status: http.StatusNotFound})
+	res = env.Run("cloud", "query", "SELECT 1", "--org", "org-personal").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
+	res = inDirectory(t, env, resourceDir(t, env), "apply", ".", "--org", "org-personal", "--preview", "test").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
+	srv.expect(t, "POST /api/cli/sql", 1, "legacy-token")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "legacy-token")
+	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 0, "")
+	srv.expect(t, "POST /api/apply", 0, "")
+}
+
+func TestCloudOrganizationsKeepBothApplyPassesOnTheirOriginalTarget(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	planStarted := make(chan struct{}, 2)
+	releasePlan := make(chan struct{})
+	const endpoint = "POST /api/cli/orgs/org-personal/apply"
+	srv.route(endpoint, reply{
+		Body: strings.Replace(applyPlan, "org-1", "org-personal", 1),
+		BeforeReply: func(ctx context.Context) {
+			planStarted <- struct{}{}
+			select {
+			case <-releasePlan:
+			case <-ctx.Done():
+			}
+		},
+	})
+	cmd := env.Command("apply", ".", "--yes")
+	cmd.Dir = resourceDir(t, env)
+	finish := StartCmd(t, cmd)
+	select {
+	case <-planStarted:
+	case <-time.After(5 * time.Second):
+		close(releasePlan)
+		t.Fatalf("apply never made a scoped plan request: %+v", finish())
+	}
+	changed := env.Run("cloud", "org", "use", "--org", "org-client")
+	close(releasePlan)
+	changed.Success(t)
+	finish().Success(t)
+	srv.expect(t, endpoint, 2, "new-token")
+	for i, r := range srv.requests(endpoint) {
+		var body struct {
+			DryRun bool `json:"dryRun"`
+		}
+		if err := json.Unmarshal([]byte(r.Body), &body); err != nil || body.DryRun != (i == 0) {
+			t.Errorf("apply pass %d sent %s: %v", i, r.Body, err)
+		}
+	}
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "org-client")
+	srv.expect(t, "POST /api/cli/orgs/org-client/apply", 0, "")
+	srv.expect(t, "POST /api/apply", 0, "")
+}
+
+func TestCloudOrganizationsRespectAPIKeyTargetsAndIgnorePersonalDefaults(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	env.Setenv("EVERR_API_KEY", "ek_client")
+	srv.route("POST /api/apply", reply{Body: applyPlan})
+	srv.route("POST /api/cli/orgs/org-personal/apply", reply{Status: http.StatusForbidden, Body: `{"error":"Key belongs to another organization"}`})
+	srv.route("POST /api/cli/orgs/org-client/apply", reply{Body: strings.Replace(applyPlan, "org-1", "org-client", 1)})
+	dir := resourceDir(t, env)
+	inDirectory(t, env, dir, "apply", ".", "--dry-run").Success(t)
+	res := inDirectory(t, env, dir, "apply", ".", "--preview", "test", "--org", "org-personal").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "org-personal", "Key belongs to another organization")
+	repo := env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	organizationGit(t, repo, "config", "--local", "everr.orgId", "org-client")
+	inDirectory(t, env, repo, "apply", dir, "--dry-run").Success(t)
+	srv.expect(t, "POST /api/apply", 1, "ek_client")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/apply", 1, "ek_client")
+	srv.expect(t, "POST /api/cli/orgs/org-client/apply", 1, "ek_client")
+	for _, r := range srv.requests("GET /api/cli/capabilities") {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("public capabilities request exposed the API key")
+		}
+	}
+}
+
+func TestCloudOrganizationsScopeResourcesAndRecordings(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	srv.route("GET /api/cli/orgs/org-personal/resources/dashboard/default/cpu", reply{Body: `{"name":"cpu","description":"personal"}`})
+	srv.route("GET /api/cli/orgs/org-client/resources/dashboard/default/cpu", reply{Body: `{"name":"cpu","description":"client"}`})
+	srv.route("GET /api/cli/orgs/org-client/resources", reply{Body: resourceList})
+	srv.route("DELETE /api/cli/orgs/org-client/resources/dashboard/default/cpu", reply{})
+	srv.route("POST /api/cli/orgs/org-client/resources/dashboard/default/cpu/adopt", reply{Body: `{"kind":"dashboard","project":"default","slug":"cpu","repoid":"test-repo","alreadyOwned":false}`})
+	srv.route("GET /api/cli/orgs/org-client/recordings/segments", reply{Body: segmentsBody(t, readMs, "Client checkout")})
+	assertContains(t, env.Run("resources", "show", "dashboard", "cpu", "--json").Success(t).Stdout, `"personal"`)
+	assertContains(t, env.Run("resources", "show", "dashboard", "cpu", "--json", "--org", "org-client").Success(t).Stdout, `"client"`)
+	env.Run("resources", "list", "--org", "org-client").Success(t)
+	env.Run("resources", "delete", "dashboard", "cpu", "--org", "org-client").Success(t)
+	inDirectory(t, env, resourceDir(t, env), "resources", "adopt", "dashboard", "cpu", "--yes", "--org", "org-client").Success(t)
+	out := env.Run("cloud", "recording", "show", "--stream", "s", "--at", "1794651701730", "--org", "org-client").Success(t)
+	assertContains(t, out.Stdout, "Client checkout")
+}

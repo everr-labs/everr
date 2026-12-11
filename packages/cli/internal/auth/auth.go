@@ -67,50 +67,14 @@ func loadSession() (*session.Store, *session.Session, error) {
 	return store, s, err
 }
 
-// NewClient builds the API client for a command. With allowAPIKey (apply),
-// EVERR_API_KEY (or the deprecated EVERR_API_TOKEN) wins over the saved
-// session, targeting EVERR_API_URL or else the saved session's URL.
-func NewClient(allowAPIKey bool) (*api.Client, error) {
-	if allowAPIKey {
-		token := os.Getenv("EVERR_API_KEY")
-		if token == "" {
-			token = os.Getenv("EVERR_API_TOKEN")
-		}
-		if token != "" {
-			target := os.Getenv("EVERR_API_URL")
-			if target == "" {
-				_, s, err := loadSession()
-				if err != nil {
-					return nil, err
-				}
-				if s == nil {
-					return nil, errors.New("EVERR_API_KEY is set but no target URL is configured; set EVERR_API_URL or run `everr cloud login`.")
-				}
-				target = s.APIBaseURL
-			}
-			normalized, err := NormalizeURL(target)
-			if err != nil {
-				return nil, err
-			}
-			return api.FromToken(normalized, token)
-		}
-	}
-	_, s, err := loadSession()
-	if err != nil {
-		return nil, err
-	}
-	if s == nil {
-		return nil, errors.New("No active session. Run `everr cloud login`.")
-	}
-	return api.FromSession(*s)
-}
-
 // LoginOptions are the `cloud login` flags.
 type LoginOptions struct {
 	// URL is the installation to sign in to; nil uses the saved session's
 	// URL, else the build default.
-	URL    *string
-	NoOpen bool
+	URL              *string
+	NoOpen           bool
+	Organization     *string
+	PickOrganization OrganizationPicker
 }
 
 // Login signs in with the device flow and saves the session.
@@ -137,6 +101,9 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 	if err != nil {
 		return err
 	}
+	if opts.Organization != nil && !validOrganizationID(*opts.Organization) {
+		return invalidOrganizationError(*opts.Organization, "--org", apiBaseURL)
+	}
 	fmt.Fprintf(out, "Authenticating with %s\n", apiBaseURL)
 	s, err := AuthorizeWithPrompt(ctx, apiBaseURL, func(verificationURL *url.URL, code string) {
 		if opts.NoOpen {
@@ -152,15 +119,60 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 	if err != nil {
 		return err
 	}
-	identity, err := client.GetMe(ctx)
+	account, err := getAccount(ctx, client)
 	if err != nil {
 		return err
 	}
-	if err := store.Save(s); err != nil {
+	if account == nil {
+		if opts.Organization != nil {
+			return unsupportedOrganizationError(client.BaseURL())
+		}
+		me, err := client.GetMe(ctx)
+		if err != nil {
+			return err
+		}
+		if err := store.Save(s); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Logged in as %s\nUsing organization: %s\n", me.Email, me.OrganizationName)
+		return nil
+	}
+	if account.LegacyOrganizationID != nil {
+		selected, err := chooseOrganization(account, apiBaseURL, opts.Organization, "", nil, "")
+		if err != nil {
+			return err
+		}
+		if err := store.Save(s); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Logged in as %s\n", account.Email)
+		if selected.ID != "" {
+			fmt.Fprintf(out, "Using organization: %s (%s)\n", selected.Name, selected.ID)
+		}
+		fmt.Fprintln(out, "This login is limited to its original organization. Run `everr cloud login` again to authorize access to your organizations.")
+		return nil
+	}
+	s.UserID = account.UserID
+	remembered, err := store.DefaultOrganization(s.APIBaseURL, s.UserID)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Logged in as %s\n", identity.Email)
-	fmt.Fprintf(out, "Using organization: %s\n", identity.OrganizationName)
+	selected, err := chooseOrganization(account, apiBaseURL, opts.Organization, remembered, opts.PickOrganization, "Select your personal default organization")
+	if err != nil {
+		return err
+	}
+	if err := store.SaveLogin(s, selected.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Logged in as %s\n", account.Email)
+	switch {
+	case selected.ID != "":
+		fmt.Fprintf(out, "Personal default: %s (%s)\n", selected.Name, selected.ID)
+	case len(availableOrganizations(account)) == 0:
+		fmt.Fprintln(out, "No organizations are available. Ask your administrator for an invitation.")
+	default:
+		fmt.Fprintln(out, "Choose a personal default with `everr cloud org use --org <id>`. Run `everr cloud org list` to see your organizations.")
+	}
 	return nil
 }
 
@@ -194,8 +206,8 @@ func Logout(ctx context.Context, out io.Writer) error {
 }
 
 // Status prints the signed-in identity and installation.
-func Status(ctx context.Context, out io.Writer, asJSON bool) error {
-	client, err := NewClient(false)
+func Status(ctx context.Context, out io.Writer, asJSON bool, explicit *string) error {
+	client, target, err := NewClient(ctx, false, explicit)
 	if err != nil {
 		return err
 	}
@@ -205,9 +217,11 @@ func Status(ctx context.Context, out io.Writer, asJSON bool) error {
 	}
 	if asJSON {
 		info := struct {
-			URL string `json:"url"`
+			URL        string `json:"url"`
+			OrgSource  string `json:"orgSource"`
+			ConfigPath string `json:"configPath,omitempty"`
 			*api.MeResponse
-		}{client.BaseURL(), me}
+		}{client.BaseURL(), target.Source, target.ConfigPath, me}
 		return cmdutil.PrintJSON(out, info)
 	}
 	ingest := "not configured or unavailable on this server"
@@ -216,7 +230,23 @@ func Status(ctx context.Context, out io.Writer, asJSON bool) error {
 	}
 	fmt.Fprintf(out, "Name: %s\n", me.Name)
 	fmt.Fprintf(out, "Email: %s\n", me.Email)
-	fmt.Fprintf(out, "Organization: %s\n", me.OrganizationName)
+	if me.OrganizationID != "" {
+		fmt.Fprintf(out, "Organization: %s (%s)\n", me.OrganizationName, me.OrganizationID)
+	} else {
+		fmt.Fprintf(out, "Organization: %s\n", me.OrganizationName)
+	}
+	switch target.Source {
+	case "flag":
+		fmt.Fprintln(out, "Source: --org")
+	case "git-local":
+		fmt.Fprintf(out, "Source: local Git config (everr.orgId in %s)\n", target.ConfigPath)
+	case "default":
+		if target.ID != "" {
+			fmt.Fprintln(out, "Source: personal default")
+		} else {
+			fmt.Fprintln(out, "Source: saved login")
+		}
+	}
 	fmt.Fprintf(out, "Installation: %s\n", client.BaseURL())
 	fmt.Fprintf(out, "Ingestion endpoint: %s\n", ingest)
 	return nil

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -23,8 +24,9 @@ type request struct {
 }
 
 type reply struct {
-	Status int
-	Body   string
+	Status      int
+	Body        string
+	BeforeReply func(context.Context)
 }
 
 // cloudServer answers "METHOD /path" routes and records every request. Any
@@ -50,6 +52,9 @@ func newCloudServer(t *testing.T, routes map[string]reply) *cloudServer {
 			t.Errorf("unexpected request %s", key)
 			http.NotFound(w, r)
 			return
+		}
+		if route.BeforeReply != nil {
+			route.BeforeReply(r.Context())
 		}
 		status := route.Status
 		if status == 0 {
@@ -135,7 +140,11 @@ func TestCloudStatusReportsIdentityWithoutExposingOrChangingTheSession(t *testin
 			if shownEndpoint == "" {
 				shownEndpoint = "not configured or unavailable on this server"
 			}
-			want := "Name: Ada Lovelace\nEmail: ada@example.com\nOrganization: Acme\nInstallation: " + srv.URL +
+			shownOrg := "Acme"
+			if endpoint != "" {
+				shownOrg += " (org-acme)"
+			}
+			want := "Name: Ada Lovelace\nEmail: ada@example.com\nOrganization: " + shownOrg + "\nSource: saved login\nInstallation: " + srv.URL +
 				"\nIngestion endpoint: " + shownEndpoint + "\n"
 			if res.Stdout != want {
 				t.Errorf("stdout:\n%s\nwant:\n%s", res.Stdout, want)
@@ -145,6 +154,7 @@ func TestCloudStatusReportsIdentityWithoutExposingOrChangingTheSession(t *testin
 			res = env.Run("cloud", "status", "--json").Success(t)
 			assertNotContains(t, res.Stderr, "private-session-token")
 			identity["url"] = srv.URL
+			identity["orgSource"] = "default"
 			if endpoint == "" {
 				identity["ingestEndpoint"] = nil
 			}
@@ -235,6 +245,7 @@ func loginRoutes(identity string, tokenStatus int) map[string]reply {
 	}
 	return map[string]reply{
 		"POST /api/auth/device/token": {Status: tokenStatus, Body: token},
+		"GET /api/cli/account":        {Status: http.StatusNotFound},
 		"GET /api/cli/me":             {Body: identity},
 	}
 }

@@ -78,6 +78,19 @@ func ValueName(cmd *cobra.Command, flag, name string) {
 	mustAnnotate(cmd, flag, annotationValueName, name)
 }
 
+// OrganizationFlag binds a stable organization ID and distinguishes omission from an empty value.
+func OrganizationFlag(cmd *cobra.Command, usage string) func() *string {
+	var id string
+	cmd.Flags().StringVar(&id, "org", "", usage)
+	ValueName(cmd, "org", "ID")
+	return func() *string {
+		if !cmd.Flags().Changed("org") {
+			return nil
+		}
+		return &id
+	}
+}
+
 // ShowDefault shows the flag's default value in help (`[default: 20]`).
 func ShowDefault(cmd *cobra.Command, flag string) {
 	mustAnnotate(cmd, flag, annotationShowDefault, "true")

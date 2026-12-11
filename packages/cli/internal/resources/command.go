@@ -54,14 +54,15 @@ func bindTarget(cmd *cobra.Command) *target {
 			return err
 		}
 		t.kind, t.slug = args[0], args[1]
+		if err := api.ValidateResourceTarget(t.kind, t.project, t.slug); err != nil {
+			return cmdutil.UsageErrorf(cmd, "%s", err)
+		}
 		return nil
 	}
 	cmd.Flags().StringVar(&t.project, "project", "default", "Project name")
 	cmdutil.ShowDefault(cmd, "project")
 	return t
 }
-
-func newClient() (*api.Client, error) { return auth.NewClient(false) }
 
 func listCommand() *cobra.Command {
 	var asJSON bool
@@ -73,8 +74,9 @@ func listCommand() *cobra.Command {
 	kind := cmdutil.Enum(cmd, "kind", "Only resources of this kind", kinds...)
 	cmd.Flags().Var(&repoid, "repoid", "Only resources owned by this Repoid (pass an empty string for UI-created)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output raw JSON instead of a table")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		client, err := newClient()
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}
@@ -131,8 +133,9 @@ func showCommand() *cobra.Command {
 	}
 	t := bindTarget(cmd)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output raw JSON instead of YAML")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		client, err := newClient()
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}
@@ -158,8 +161,9 @@ func deleteCommand() *cobra.Command {
 		Short: "Delete a live resource without prompting",
 	}
 	t := bindTarget(cmd)
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		client, err := newClient()
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}
@@ -183,8 +187,9 @@ func adoptCommand() *cobra.Command {
 	}
 	t := bindTarget(cmd)
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation prompt (required in non-interactive contexts)")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		client, err := newClient()
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}

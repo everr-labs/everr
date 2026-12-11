@@ -33,14 +33,6 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply",
 		Short: "Reconcile a directory of as-code resources with Everr",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.dir = args[0]
-			client, err := auth.NewClient(true)
-			if err != nil {
-				return err
-			}
-			return run(cmd.Context(), cmd.OutOrStdout(), client, opts)
-		},
 	}
 	cmdutil.Positionals(cmd, cmdutil.Arg{Name: "DIR", Help: "Directory containing resource YAML/JSON files"})
 	flags := cmd.Flags()
@@ -49,6 +41,15 @@ func NewCommand() *cobra.Command {
 	opts.preview = cmdutil.OptionalValue(cmd, "preview", "Reconcile into a preview instead of live state. With no value the current git branch is used; pass a name where no branch is available (CI, detached HEAD)")
 	cmdutil.ValueName(cmd, "preview", "NAME")
 	flags.BoolVar(&opts.adopt, "adopt", false, "Adopt resources owned by another Repoid into this repository. Without it, ownership collisions abort the apply")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		opts.dir = args[0]
+		client, _, err := auth.NewClient(cmd.Context(), true, organization())
+		if err != nil {
+			return err
+		}
+		return run(cmd.Context(), cmd.OutOrStdout(), client, opts)
+	}
 	return cmd
 }
 

@@ -31,6 +31,7 @@ type Client struct {
 	baseURL      string
 	baseEndpoint string
 	bearer       string
+	organization string
 	// A rejected API key cannot be fixed by `cloud login`, so some endpoints
 	// report a 401 differently for it.
 	apiKey bool
@@ -85,8 +86,20 @@ func validHeaderValue(v string) bool {
 // BaseURL is the installation URL without a trailing slash.
 func (c *Client) BaseURL() string { return c.baseURL }
 
+// ForOrganization returns a client whose scoped requests always carry id.
+func (c *Client) ForOrganization(id string) *Client {
+	scoped := *c
+	scoped.organization = id
+	scoped.baseEndpoint = c.baseURL + "/api/cli/orgs/" + url.PathEscape(id)
+	return &scoped
+}
+
 // PrintTarget writes the installation URL to stderr.
 func (c *Client) PrintTarget() {
+	if c.organization != "" {
+		fmt.Fprintf(os.Stderr, "Target: %s (%s)\n", c.baseURL, c.organization)
+		return
+	}
 	fmt.Fprintf(os.Stderr, "Target: %s\n", c.baseURL)
 }
 
@@ -123,7 +136,10 @@ func (c *Client) sendChecked(req *http.Request, requestErr, statusContext string
 	}
 	if !success(resp.StatusCode) {
 		text := readBodyText(resp)
-		return nil, httpStatusError(resp.StatusCode, text, statusContext)
+		return nil, c.organizationError(resp.StatusCode, httpStatusError(resp.StatusCode, text, statusContext))
+	}
+	if err := c.checkScopedResponse(resp); err != nil {
+		return nil, err
 	}
 	return resp, nil
 }
@@ -139,11 +155,42 @@ func readBodyText(resp *http.Response) string {
 	return string(data)
 }
 
+type statusError struct {
+	status  int
+	message string
+}
+
+func (e *statusError) Error() string { return e.message }
+
 func httpStatusError(status int, text, context string) error {
+	message := fmt.Sprintf("%s failed with %s: %s", context, StatusString(status), text)
 	if status == http.StatusUnauthorized {
-		return fmt.Errorf("Session expired. Run `%s cloud login` to re-authenticate.", build.CommandName())
+		message = fmt.Sprintf("Session expired. Run `%s cloud login` to re-authenticate.", build.CommandName())
 	}
-	return fmt.Errorf("%s failed with %s: %s", context, StatusString(status), text)
+	return &statusError{status: status, message: message}
+}
+
+func (c *Client) organizationError(status int, err error) error {
+	if c.organization == "" {
+		return err
+	}
+	if status == http.StatusForbidden && !c.apiKey {
+		err = fmt.Errorf("%w\nReview your memberships with `%s cloud org list`.", err, build.CommandName())
+	}
+	return fmt.Errorf("organization %q on %s: %w", c.organization, c.baseURL, err)
+}
+
+func (c *Client) checkScopedResponse(resp *http.Response) error {
+	if c.organization == "" || !htmlResponse(resp) {
+		return nil
+	}
+	resp.Body.Close()
+	return fmt.Errorf("%s returned an HTML page for organization %q; check the installation URL and upgrade the installation if it predates organization selection", c.baseURL, c.organization)
+}
+
+func htmlResponse(resp *http.Response) bool {
+	mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+	return strings.EqualFold(strings.TrimSpace(mediaType), "text/html")
 }
 
 // StatusString formats a status code like "500 Internal Server Error".
@@ -167,8 +214,8 @@ func decodeJSON(resp *http.Response, target any, errContext string) error {
 	return nil
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values, target any) error {
-	req, err := c.newRequest(ctx, http.MethodGet, c.baseEndpoint+path, query, nil, "application/json")
+func (c *Client) get(ctx context.Context, endpoint string, query url.Values, target any) error {
+	req, err := c.newRequest(ctx, http.MethodGet, endpoint, query, nil, "application/json")
 	if err != nil {
 		return err
 	}
@@ -177,6 +224,53 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, target 
 		return err
 	}
 	return decodeJSON(resp, target, "failed to decode CLI API response as JSON")
+}
+
+// GetAccount discovers the available memberships. A nil response and nil error
+// means the installation predates account discovery.
+func (c *Client) GetAccount(ctx context.Context) (*AccountResponse, error) {
+	var out AccountResponse
+	supported, err := c.discover(ctx, "account", true, &out)
+	if !supported || err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SupportsOrganizationSelection checks whether the installation can verify a target.
+func (c *Client) SupportsOrganizationSelection(ctx context.Context) (bool, error) {
+	var out struct {
+		OrganizationSelection bool `json:"organizationSelection"`
+	}
+	_, err := c.discover(ctx, "capabilities", false, &out)
+	return out.OrganizationSelection, err
+}
+
+func (c *Client) discover(ctx context.Context, endpoint string, authenticated bool, target any) (bool, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, c.baseURL+"/api/cli/"+endpoint, nil, nil, "application/json")
+	if err != nil {
+		return false, err
+	}
+	if !authenticated {
+		req.Header.Del("Authorization")
+	}
+	resp, err := c.sendChecked(req, "CLI "+endpoint+" request failed", "CLI "+endpoint+" request")
+	if unsupportedEndpoint(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if htmlResponse(resp) {
+		resp.Body.Close()
+		return false, nil
+	}
+	return true, decodeJSON(resp, target, "failed to decode CLI "+endpoint+" response as JSON")
+}
+
+func unsupportedEndpoint(err error) bool {
+	status, ok := errors.AsType[*statusError](err)
+	return ok && (status.status == http.StatusNotFound || status.status == http.StatusMethodNotAllowed || status.status == http.StatusNotImplemented)
 }
 
 // Logout revokes the session. An already-invalid session counts as revoked.
@@ -203,7 +297,11 @@ func (c *Client) Apply(ctx context.Context, request *ApplyRequest) (*ApplySummar
 	if err != nil {
 		return nil, err
 	}
-	req, err := c.newRequest(ctx, http.MethodPost, c.baseURL+"/api/apply", nil, body, "application/json")
+	endpoint := c.baseURL + "/api/apply"
+	if c.organization != "" {
+		endpoint = c.baseEndpoint + "/apply"
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, endpoint, nil, body, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -214,23 +312,32 @@ func (c *Client) Apply(ctx context.Context, request *ApplyRequest) (*ApplySummar
 	if !success(resp.StatusCode) {
 		text := readBodyText(resp)
 		if resp.StatusCode == http.StatusUnauthorized && c.apiKey {
-			return nil, errors.New("apply was rejected (401 Unauthorized): the API key (EVERR_API_KEY, " +
-				"or the deprecated EVERR_API_TOKEN) is missing, invalid, or not " +
-				"authorized to apply resources in this organization.")
+			return nil, c.organizationError(resp.StatusCode, errors.New("apply was rejected (401 Unauthorized): the API key (EVERR_API_KEY, "+
+				"or the deprecated EVERR_API_TOKEN) is missing, invalid, or not "+
+				"authorized to apply resources in this organization."))
 		}
-		return nil, httpStatusError(resp.StatusCode, text, "apply")
+		return nil, c.organizationError(resp.StatusCode, httpStatusError(resp.StatusCode, text, "apply"))
+	}
+	if err := c.checkScopedResponse(resp); err != nil {
+		return nil, err
 	}
 	var summary ApplySummary
 	if err := decodeJSON(resp, &summary, "failed to decode apply response"); err != nil {
 		return nil, err
+	}
+	if c.organization != "" && summary.Organization.ID != c.organization {
+		return nil, fmt.Errorf("apply on %s returned organization %q for target %q", c.baseURL, summary.Organization.ID, c.organization)
 	}
 	return &summary, nil
 }
 
 func (c *Client) GetMe(ctx context.Context) (*MeResponse, error) {
 	var out MeResponse
-	if err := c.get(ctx, "/me", nil, &out); err != nil {
+	if err := c.get(ctx, c.baseEndpoint+"/me", nil, &out); err != nil {
 		return nil, err
+	}
+	if c.organization != "" && out.OrganizationID != c.organization {
+		return nil, fmt.Errorf("status on %s returned organization %q for target %q", c.baseURL, out.OrganizationID, c.organization)
 	}
 	return &out, nil
 }
@@ -239,7 +346,11 @@ func (c *Client) GetMe(ctx context.Context) (*MeResponse, error) {
 func (c *Client) PostSQL(ctx context.Context, sql string) (_ string, err error) {
 	// A client span whose context is injected into the request, so the
 	// server continues this trace (CLI, server, ClickHouse).
-	ctx, span := otel.Tracer("everr_api").Start(ctx, "POST /api/cli/sql",
+	spanName := "POST /api/cli/sql"
+	if c.organization != "" {
+		spanName = "POST /api/cli/orgs/{orgId}/sql"
+	}
+	ctx, span := otel.Tracer("everr_api").Start(ctx, spanName,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attribute.String("http.request.method", http.MethodPost)),
 	)
@@ -303,7 +414,10 @@ func (c *Client) RecordingSegments(ctx context.Context, stream, at string) ([]by
 	defer resp.Body.Close()
 	if !success(resp.StatusCode) {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, recordingStatusError(resp.StatusCode, string(text))
+		return nil, c.organizationError(resp.StatusCode, recordingStatusError(resp.StatusCode, string(text)))
+	}
+	if err := c.checkScopedResponse(resp); err != nil {
+		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRecordingBytes+1))
 	if err != nil {
@@ -369,7 +483,7 @@ func (c *Client) ListResources(ctx context.Context, kind string, repoid *string)
 		query.Set("repoid", *repoid)
 	}
 	var out []ResourceSummary
-	if err := c.get(ctx, "/resources", query, &out); err != nil {
+	if err := c.get(ctx, c.baseEndpoint+"/resources", query, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -377,12 +491,21 @@ func (c *Client) ListResources(ctx context.Context, kind string, repoid *string)
 
 // GetResource returns one resource's document.
 func (c *Client) GetResource(ctx context.Context, kind, project, slug string) (json.RawMessage, error) {
+	path, err := resourcePath(kind, project, slug)
+	if err != nil {
+		return nil, err
+	}
 	var out json.RawMessage
-	return out, c.get(ctx, resourcePath(kind, project, slug), nil, &out)
+	err = c.get(ctx, c.baseEndpoint+path, nil, &out)
+	return out, err
 }
 
 func (c *Client) DeleteResource(ctx context.Context, kind, project, slug string) error {
-	req, err := c.newRequest(ctx, http.MethodDelete, c.baseEndpoint+resourcePath(kind, project, slug), nil, nil, "application/json")
+	path, err := resourcePath(kind, project, slug)
+	if err != nil {
+		return err
+	}
+	req, err := c.newRequest(ctx, http.MethodDelete, c.baseEndpoint+path, nil, nil, "application/json")
 	if err != nil {
 		return err
 	}
@@ -396,11 +519,15 @@ func (c *Client) DeleteResource(ctx context.Context, kind, project, slug string)
 
 // AdoptResource moves a live resource's ownership to repoid.
 func (c *Client) AdoptResource(ctx context.Context, kind, project, slug, repoid string) (*AdoptOutcome, error) {
+	path, err := resourcePath(kind, project, slug)
+	if err != nil {
+		return nil, err
+	}
 	body, err := jsonBody(map[string]string{"repoid": repoid})
 	if err != nil {
 		return nil, err
 	}
-	req, err := c.newRequest(ctx, http.MethodPost, c.baseEndpoint+resourcePath(kind, project, slug)+"/adopt", nil, body, "application/json")
+	req, err := c.newRequest(ctx, http.MethodPost, c.baseEndpoint+path+"/adopt", nil, body, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -415,6 +542,19 @@ func (c *Client) AdoptResource(ctx context.Context, kind, project, slug, repoid 
 	return &out, nil
 }
 
-func resourcePath(kind, project, slug string) string {
-	return "/resources/" + kind + "/" + project + "/" + slug
+// ValidateResourceTarget makes sure each resource identifier fits one URL segment.
+func ValidateResourceTarget(kind, project, slug string) error {
+	for _, segment := range []struct{ field, value string }{{"kind", kind}, {"project", project}, {"slug", slug}} {
+		if segment.value == "" || segment.value == "." || segment.value == ".." || strings.ContainsAny(segment.value, "/\\%?#;") {
+			return fmt.Errorf("invalid resource %s %q; supply a single path segment", segment.field, segment.value)
+		}
+	}
+	return nil
+}
+
+func resourcePath(kind, project, slug string) (string, error) {
+	if err := ValidateResourceTarget(kind, project, slug); err != nil {
+		return "", err
+	}
+	return "/resources/" + url.PathEscape(kind) + "/" + url.PathEscape(project) + "/" + url.PathEscape(slug), nil
 }

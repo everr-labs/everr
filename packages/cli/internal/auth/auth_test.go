@@ -39,6 +39,12 @@ func TestDeviceLoginReportsEachTokenOutcome(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/auth/device/code":
+					var body map[string]string
+					json.NewDecoder(r.Body).Decode(&body)
+					want := map[string]string{"client_id": "everr-cli-v2", "scope": "openid"}
+					if !reflect.DeepEqual(body, want) {
+						t.Errorf("code request body %v, want %v", body, want)
+					}
 					json.NewEncoder(w).Encode(map[string]any{
 						"device_code": deviceCode, "user_code": "USER-CODE",
 						"verification_uri": "http://example.test/verify", "expires_in": 60, "interval": 0,
@@ -49,7 +55,7 @@ func TestDeviceLoginReportsEachTokenOutcome(t *testing.T) {
 					want := map[string]string{
 						"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
 						"device_code": deviceCode,
-						"client_id":   "everr-desktop",
+						"client_id":   "everr-cli-v2",
 					}
 					if !reflect.DeepEqual(body, want) {
 						t.Errorf("token request body %v, want %v", body, want)
@@ -140,7 +146,7 @@ func TestAPIKeyWithExplicitURLNeedsNoSavedSession(t *testing.T) {
 	t.Setenv("EVERR_API_KEY", "api-key")
 	t.Setenv("EVERR_API_URL", srv.URL+"/")
 
-	client, err := NewClient(true)
+	client, _, err := NewClient(t.Context(), true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +179,7 @@ func TestAPIKeyFallsBackToTheSavedSessionURL(t *testing.T) {
 
 	// Commands other than apply ignore the key and use the session.
 	for allowAPIKey, want := range map[bool]string{true: "Bearer legacy-key", false: "Bearer saved-token"} {
-		client, err := NewClient(allowAPIKey)
+		client, _, err := NewClient(t.Context(), allowAPIKey, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +195,7 @@ func TestAPIKeyFallsBackToTheSavedSessionURL(t *testing.T) {
 func TestAPIKeyWithoutAnyTargetURLExplainsHowToSetOne(t *testing.T) {
 	isolateConfig(t)
 	t.Setenv("EVERR_API_KEY", "api-key")
-	_, err := NewClient(true)
+	_, _, err := NewClient(t.Context(), true, nil)
 	if err == nil || err.Error() != "EVERR_API_KEY is set but no target URL is configured; set EVERR_API_URL or run `everr cloud login`." {
 		t.Fatalf("err = %v", err)
 	}

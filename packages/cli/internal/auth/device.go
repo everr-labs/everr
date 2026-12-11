@@ -20,7 +20,7 @@ import (
 	"github.com/everr-labs/everr/packages/cli/internal/session"
 )
 
-const deviceClientID = "everr-desktop"
+const deviceClientID = "everr-cli-v2"
 
 // DeviceAuthorization is a started OAuth device authorization.
 type DeviceAuthorization struct {

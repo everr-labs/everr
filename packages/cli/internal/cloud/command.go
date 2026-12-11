@@ -21,7 +21,7 @@ func NewCommand() *cobra.Command {
 		Use:   "cloud",
 		Short: "Authenticate with and query a remote Everr installation",
 	}
-	cmd.AddCommand(loginCommand(), logoutCommand(), statusCommand(), queryCommand(), recordingCommand())
+	cmd.AddCommand(loginCommand(), logoutCommand(), statusCommand(), orgCommand(), linkCommand(), queryCommand(), recordingCommand())
 	return cmd
 }
 
@@ -31,15 +31,18 @@ func loginCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Authenticate with a remote installation and save the session",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if cmd.Flags().Changed("url") {
-				opts.URL = &url
-			}
-			return auth.Login(cmd.Context(), cmd.OutOrStdout(), opts)
-		},
 	}
 	cmd.Flags().StringVar(&url, "url", "", "Installation URL (defaults to the saved session or build default)")
 	cmd.Flags().BoolVar(&opts.NoOpen, "no-open", false, "Print the authorization URL without opening a browser")
+	organization := cmdutil.OrganizationFlag(cmd, "Set this organization ID as the personal default")
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("url") {
+			opts.URL = &url
+		}
+		opts.Organization = organization()
+		opts.PickOrganization = interactiveOrganizationPicker()
+		return auth.Login(cmd.Context(), cmd.OutOrStdout(), opts)
+	}
 	return cmd
 }
 
@@ -58,11 +61,12 @@ func statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show the current identity, installation URL, and ingestion endpoint",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return auth.Status(cmd.Context(), cmd.OutOrStdout(), asJSON)
-		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print connection details, including the ingestion endpoint, as JSON")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		return auth.Status(cmd.Context(), cmd.OutOrStdout(), asJSON, organization())
+	}
 	return cmd
 }
 
@@ -72,8 +76,9 @@ func queryCommand() *cobra.Command {
 		Short: "Run read-only SQL against telemetry in the remote installation",
 	}
 	args := query.Bind(cmd)
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		client, err := auth.NewClient(false)
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}
@@ -110,6 +115,7 @@ func recordingShowCommand() *cobra.Command {
 	cmd.Flags().StringVar(&at, "at", "", "The moment: RFC 3339 with a zone, epoch milliseconds or seconds, or datemath. "+
 		"The page is read 0.75 seconds later")
 	cmd.Flags().BoolVar(&html, "html", false, "Print the page as HTML (body only, bounded) instead of an outline")
+	organization := cmdutil.OrganizationFlag(cmd, "Use this organization ID for the command")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		var missing []string
 		for _, flag := range []string{"stream", "at"} {
@@ -128,7 +134,7 @@ func recordingShowCommand() *cobra.Command {
 		if html {
 			form = recording.HTML
 		}
-		client, err := auth.NewClient(false)
+		client, _, err := auth.NewClient(cmd.Context(), false, organization())
 		if err != nil {
 			return err
 		}

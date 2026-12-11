@@ -21,12 +21,15 @@ import (
 type Session struct {
 	APIBaseURL string `json:"api_base_url"`
 	Token      string `json:"token"`
+	// UserID is recorded when the installation supports account discovery.
+	UserID string `json:"user_id,omitempty"`
 }
 
 func (s *Session) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		APIBaseURL *string `json:"api_base_url"`
 		Token      *string `json:"token"`
+		UserID     string  `json:"user_id"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -37,14 +40,15 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	if raw.Token == nil {
 		return errors.New("missing field `token`")
 	}
-	s.APIBaseURL, s.Token = *raw.APIBaseURL, *raw.Token
+	*s = Session{APIBaseURL: *raw.APIBaseURL, Token: *raw.Token, UserID: raw.UserID}
 	return nil
 }
 
 // Older files carry extra top-level keys (settings); they are ignored on load
 // and dropped on the next save.
 type sessionFile struct {
-	Session *Session `json:"session"`
+	Session  *Session                     `json:"session"`
+	Defaults map[string]map[string]string `json:"organization_defaults,omitempty"`
 }
 
 // Store reads and writes the session file in one directory.
@@ -71,29 +75,104 @@ func (s *Store) Path() string {
 
 // Load returns the saved session, or nil when there is none.
 func (s *Store) Load() (*Session, error) {
+	file, err := s.read()
+	return file.Session, err
+}
+
+// LoadWithDefault reads the credential and its personal default from the same snapshot.
+func (s *Store) LoadWithDefault() (*Session, string, error) {
+	file, err := s.read()
+	if file.Session == nil || err != nil {
+		return nil, "", err
+	}
+	return file.Session, file.Defaults[file.Session.APIBaseURL][file.Session.UserID], nil
+}
+
+// DefaultOrganization returns the preference remembered for an account on an installation.
+func (s *Store) DefaultOrganization(apiBaseURL, userID string) (string, error) {
+	file, err := s.read()
+	return file.Defaults[apiBaseURL][userID], err
+}
+
+func (s *Store) read() (sessionFile, error) {
 	path := s.Path()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return sessionFile{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return sessionFile{}, err
 	}
 	var file sessionFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("Invalid session file %s: %w", path, err)
+		return sessionFile{}, fmt.Errorf("Invalid session file %s: %w", path, err)
 	}
-	return file.Session, nil
+	return file, nil
 }
 
-// Save replaces the saved session atomically.
+// Save replaces the saved session atomically, retaining existing preferences.
 func (s *Store) Save(session Session) error {
+	return s.saveLogin(session, nil)
+}
+
+// SaveLogin replaces the session and saves the login's personal default together.
+func (s *Store) SaveLogin(session Session, defaultID string) error {
+	return s.saveLogin(session, &defaultID)
+}
+
+func (s *Store) saveLogin(session Session, defaultID *string) error {
 	unlock, err := s.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	data, err := json.MarshalIndent(sessionFile{Session: &session}, "", "  ")
+	file, err := s.read()
+	if err != nil {
+		return err
+	}
+	file.Session = &session
+	if defaultID != nil && session.UserID != "" {
+		file.setDefault(session, *defaultID)
+	}
+	return s.write(file)
+}
+
+// SetDefault updates the preference only while expected is still signed in.
+// userID also records account discovery support for sessions saved by older CLIs.
+func (s *Store) SetDefault(expected Session, userID, defaultID string) (bool, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	file, err := s.read()
+	if err != nil || !sameLogin(file.Session, expected) {
+		return false, err
+	}
+	file.Session.UserID = userID
+	file.setDefault(*file.Session, defaultID)
+	return true, s.write(file)
+}
+
+func (f *sessionFile) setDefault(session Session, defaultID string) {
+	if defaultID == "" {
+		delete(f.Defaults[session.APIBaseURL], session.UserID)
+		if len(f.Defaults[session.APIBaseURL]) == 0 {
+			delete(f.Defaults, session.APIBaseURL)
+		}
+		return
+	}
+	if f.Defaults == nil {
+		f.Defaults = make(map[string]map[string]string)
+	}
+	if f.Defaults[session.APIBaseURL] == nil {
+		f.Defaults[session.APIBaseURL] = make(map[string]string)
+	}
+	f.Defaults[session.APIBaseURL][session.UserID] = defaultID
+}
+
+func (s *Store) write(file sessionFile) error {
+	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -108,14 +187,22 @@ func (s *Store) Clear(expected Session) (bool, error) {
 		return false, err
 	}
 	defer unlock()
-	current, err := s.Load()
+	file, err := s.read()
 	if err != nil {
 		return false, err
 	}
-	if current == nil || *current != expected {
+	if !sameLogin(file.Session, expected) {
 		return false, nil
 	}
-	return true, os.Remove(s.Path())
+	if len(file.Defaults) == 0 {
+		return true, os.Remove(s.Path())
+	}
+	file.Session = nil
+	return true, s.write(file)
+}
+
+func sameLogin(current *Session, expected Session) bool {
+	return current != nil && current.APIBaseURL == expected.APIBaseURL && current.Token == expected.Token
 }
 
 // Wipe removes the saved session, if any.
