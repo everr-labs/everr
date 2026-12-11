@@ -1,4 +1,5 @@
 import { auth } from "#app/identity/server.ts";
+import { AuthError } from "#app/lib/auth-failure.ts";
 import { createInstallState } from "#app/lib/github-install-state.ts";
 import { isOrganizationSuspended } from "#app/lib/org-session.server.ts";
 import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
@@ -8,9 +9,13 @@ import { getGithubConfiguration } from "./configuration";
 export async function handleInstallStart(request: Request): Promise<Response> {
   const configuration = getGithubConfiguration();
   if (!configuration) return new Response("Not found", { status: 404 });
-  const session = await getSession({
-    headers: request.headers,
-  });
+  let session;
+  try {
+    session = await getSession({ headers: request.headers });
+  } catch (error) {
+    if (error instanceof AuthError) return new Response(error.message, { status: error.status });
+    throw error;
+  }
   if (!session?.user) {
     return new Response("unauthenticated", { status: 401 });
   }

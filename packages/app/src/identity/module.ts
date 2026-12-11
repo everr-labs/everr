@@ -3,12 +3,7 @@ import { apiKey } from "@better-auth/api-key";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
-import {
-  bearer,
-  deviceAuthorization,
-  jwt,
-  organization as organizationPlugin,
-} from "better-auth/plugins";
+import { bearer, jwt, organization as organizationPlugin } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 import {
   adminAc,
@@ -19,10 +14,15 @@ import {
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import {
+  buildEmailVerificationPath,
+  emailVerificationPath,
+} from "#app/common/email-verification.ts";
+import {
   INVITATION_EMAIL_HEADER,
   invitationIdFromRedirect,
   invitationUrl,
 } from "#app/common/invitation.ts";
+import { returnToSchema } from "#app/common/return-to.ts";
 import type { ApplicationIdentity } from "#app/composition/identity.ts";
 import type { Database } from "#app/db/database.ts";
 import { member, session as sessionTable, user as userTable } from "#app/db/schema/index.ts";
@@ -31,6 +31,7 @@ import { membershipMutationPlugin, membershipOrganizationHooks } from "#app/iden
 import { selectSoleOrganization } from "#app/lib/auto-org.ts";
 import { mcpResourceForBaseURL } from "#app/lib/mcp-resource.ts";
 import {
+  cliDeviceAuthorization,
   cliDeviceOrganizationPlugin,
   getCapturedDeviceOrganizationId,
   runWithDeviceOrgCapture,
@@ -45,6 +46,7 @@ import { exceptionAttributes, serverLogger } from "#app/telemetry/logger.ts";
 import { createAccountLifecycle } from "./account";
 import { API_KEY_CONFIGS } from "./api-key-configs";
 import { apiKeyServerOnlyWritesPlugin } from "./api-key-writes";
+import { emailVerificationSessionCheck } from "./email-verification-access";
 import type { EventPublisher } from "#app/composition/events.ts";
 import type { IdentityEvent } from "./events";
 import { identityLifecycleAdapter } from "./identity-adapter";
@@ -150,9 +152,26 @@ export interface IdentityDependencies {
   canInviteMembers(this: void, organizationId: string): Promise<boolean>;
 }
 
+function emailVerificationUrl(url: string, trustedOrigins: readonly string[]) {
+  const link = new URL(url);
+  const callback = link.searchParams.get("callbackURL") ?? "/";
+  const absolute = URL.canParse(callback) ? new URL(callback) : null;
+  const trusted =
+    absolute && trustedOrigins.some((origin) => new URL(origin).origin === absolute.origin);
+  const destination = returnToSchema.parse(
+    trusted ? `${absolute.pathname}${absolute.search}${absolute.hash}` : callback,
+  );
+  const path = destination.split(/[?#]/, 1)[0];
+  link.searchParams.set(
+    "callbackURL",
+    path === emailVerificationPath ? destination : buildEmailVerificationPath(destination),
+  );
+  return link.toString();
+}
+
 /** Shared identity behavior, constructed by the selected application's server entry. */
 export function createApplicationAuth(
-  { policy, provider }: ApplicationIdentity,
+  { policy, provider, requireEmailVerification = false }: ApplicationIdentity,
   {
     database: db,
     baseURL,
@@ -177,23 +196,43 @@ export function createApplicationAuth(
   // has none. The running server seeds on start or on first resource lookup.
   const mcpResources = process.env.TSS_PRERENDERING === "true" ? [] : [mcpResource];
 
+  // In dev, the app may be reached on either form of the loopback host.
+  // The MCP org picker and consent use auth.api server-side (see data/mcp/oauth.ts).
+  const trustedOrigins = [
+    ...new Set([
+      baseURL,
+      baseURL.replace("localhost", "127.0.0.1"),
+      baseURL.replace("127.0.0.1", "localhost"),
+    ]),
+  ];
+  const google = socialProviders?.google;
+  const configuredSocialProviders =
+    requireEmailVerification && google
+      ? {
+          ...socialProviders,
+          google: async () => ({
+            ...(typeof google === "function" ? await google() : google),
+            requireEmailVerification: true,
+          }),
+        }
+      : socialProviders;
+
+  async function findUserVerification(userId: string) {
+    const [user] = await db
+      .select({ emailVerified: userTable.emailVerified })
+      .from(userTable)
+      .where(eq(userTable.id, userId));
+    return user;
+  }
+  const isDeviceUserEmailVerified = requireEmailVerification
+    ? async (userId: string) => (await findUserVerification(userId))?.emailVerified ?? false
+    : undefined;
   const auth = betterAuth({
     baseURL,
     secret,
-    // Trust both loopback forms of the base URL: in dev the app may be reached on
-    // 127.0.0.1 while BETTER_AUTH_URL is localhost (or vice-versa). In production
-    // BETTER_AUTH_URL is a real host, so the replaces are no-ops. (The MCP org
-    // picker/consent avoid this check entirely by running set-active/continue/
-    // consent server-side via auth.api — see data/mcp/oauth.ts.)
-    trustedOrigins: Array.from(
-      new Set([
-        baseURL,
-        baseURL.replace("localhost", "127.0.0.1"),
-        baseURL.replace("127.0.0.1", "localhost"),
-      ]),
-    ),
+    trustedOrigins,
     database: identityLifecycleAdapter(db, identityAdapter, events, provider),
-    ...(socialProviders ? { socialProviders: socialProviders } : {}),
+    socialProviders: configuredSocialProviders,
     user: {
       deleteUser: {
         enabled: true,
@@ -205,6 +244,7 @@ export function createApplicationAuth(
     },
     emailAndPassword: {
       enabled: true,
+      requireEmailVerification,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: email.enabled
         ? async ({ user, url }) => {
@@ -213,18 +253,27 @@ export function createApplicationAuth(
         : undefined,
     },
     emailVerification: {
-      sendVerificationEmail: async ({ user, url }) => {
-        email.sendVerification({ to: user.email, url });
+      expiresIn: requireEmailVerification ? 15 * 60 : undefined,
+      sendVerificationEmail: async ({ user, url }, request) => {
+        const path = request && new URL(request.url).pathname;
+        const isEmailChange =
+          path === "/api/auth/change-email" || path === "/api/auth/verify-email";
+        email.sendVerification({
+          to: user.email,
+          url:
+            requireEmailVerification && !isEmailChange
+              ? emailVerificationUrl(url, trustedOrigins)
+              : url,
+        });
       },
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
     },
     account: {
-      // Preserve pre-1.6.11 behavior: allow implicit OAuth account linking even
-      // when the local account's email is unverified. 1.6.11 flipped the default
-      // (`requireLocalEmailVerified`) to true.
+      // Cloud requires local verification before an OAuth account can link
+      // implicitly. Self-hosted installations can run without SMTP.
       accountLinking: {
-        requireLocalEmailVerified: false,
+        requireLocalEmailVerified: requireEmailVerification,
       },
     },
     databaseHooks: {
@@ -283,8 +332,16 @@ export function createApplicationAuth(
       },
     },
     hooks: createIdentityAuthHooks(
-      async (headers): Promise<{ response: ResolvedSession | null; headers: Headers }> =>
-        auth.api.getSession({ headers, returnHeaders: true }),
+      async (
+        headers,
+        authoritative,
+      ): Promise<{ response: ResolvedSession | null; headers: Headers }> =>
+        auth.api.getSession({
+          headers,
+          query: authoritative ? { disableCookieCache: true } : undefined,
+          returnHeaders: true,
+        }),
+      requireEmailVerification ? emailVerificationSessionCheck : undefined,
     ),
     plugins: [
       invitationVisibilityPlugin(),
@@ -317,15 +374,16 @@ export function createApplicationAuth(
           ...creationHooks,
           beforeCreateOrganization: async (input) => {
             await provider.lockUserLifecycle(input.user.id);
-            // Better Auth resolved the user before this lock. Deletion may have
-            // finished in between, so do not create from that stale user object.
-            const [user] = await db
-              .select({ id: userTable.id })
-              .from(userTable)
-              .where(eq(userTable.id, input.user.id));
+            // Read the owner again under the lock to see their current status.
+            const user = await findUserVerification(input.user.id);
             if (!user)
               throw new APIError("UNAUTHORIZED", {
                 message: "Unauthenticated",
+              });
+            if (requireEmailVerification && !user.emailVerified)
+              throw new APIError("FORBIDDEN", {
+                code: "EMAIL_NOT_VERIFIED",
+                message: "Verify your email address before creating an organization.",
               });
             return creationHooks.beforeCreateOrganization?.(input);
           },
@@ -365,7 +423,7 @@ export function createApplicationAuth(
           },
         },
       }),
-      deviceAuthorization(),
+      cliDeviceAuthorization(isDeviceUserEmailVerified),
       apiKey(API_KEY_CONFIGS),
       apiKeyServerOnlyWritesPlugin(),
       bearer(),
@@ -375,9 +433,8 @@ export function createApplicationAuth(
           auth.api.getSession({ headers }),
         provider.beforeMembershipMutation,
       ),
-      ...(authPlugins?.(
-        async (input: { body: { name: string; slug: string; userId: string } }): Promise<unknown> =>
-          createOrganization(input),
+      ...(authPlugins?.(async (input): Promise<{ id: string } | null> =>
+        createOrganization(input),
       ) ?? []),
       jwt({ disableSettingJwtHeader: true, disabledPaths: ["/token"] }),
       mcpBlockedClientPlugin(mcpRedirectAllowlist),
@@ -400,12 +457,10 @@ export function createApplicationAuth(
         clientRegistrationAllowedResources: mcpResources,
         scopes: ["openid", "profile", "email", "offline_access", "observability:read"],
         postLogin: {
-          // `page` + `shouldRedirect` are required by the type, but we never
-          // divert to a separate picker: the active org is shown and switchable on
-          // the consent screen (see routes/mcp/consent.tsx), and it's bound here.
-          // `page` is therefore unused; kept as a real route to avoid a dangling ref.
+          // A legacy Cloud session visits the consent screen to verify its
+          // email, even when this client already has consent.
           page: "/mcp/consent",
-          shouldRedirect: async () => false,
+          shouldRedirect: async ({ user }) => requireEmailVerification && !user.emailVerified,
           consentReferenceId: async ({ session, scopes }) => {
             const orgId = selectedOrgId(session.activeOrganizationId);
             if (scopes.includes("observability:read") && !orgId) {
@@ -417,6 +472,18 @@ export function createApplicationAuth(
             return orgId;
           },
         },
+        // The provider reloads the grant's user before this hook, including
+        // for codes issued before rollout and refreshes without a browser session.
+        customTokenResponseFields: requireEmailVerification
+          ? async ({ user, grantType }) => {
+              if (grantType !== "client_credentials" && !user?.emailVerified)
+                throw new APIError("BAD_REQUEST", {
+                  error: "invalid_grant",
+                  error_description: "Verify your email address before requesting new tokens.",
+                });
+              return {};
+            }
+          : undefined,
         customAccessTokenClaims: async ({ referenceId }) => ({
           org_id: referenceId,
         }),

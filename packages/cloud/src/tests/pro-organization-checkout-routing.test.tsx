@@ -1,4 +1,8 @@
-import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
+import {
+  productRouteFiles,
+  requireVerifiedEmailForPage,
+  sharedRouteModules,
+} from "@everr/app/testing/routes";
 
 vi.mock("@everr/app/data/organization-access", () => ({
   getActiveOrganizationAccess: vi.fn(),
@@ -29,7 +33,7 @@ vi.mock("@everr/app/identity/client", () => ({
   },
 }));
 
-let authenticated = false;
+let session: { user: { id: string; emailVerified: boolean } } | null = null;
 for (const path of [
   ...productRouteFiles,
   ...Object.keys(import.meta.glob("../routes/**/*.{ts,tsx}")).map(
@@ -42,9 +46,11 @@ for (const path of [
     Route:
       path === sharedRouteModules.root
         ? createRootRoute({
-            beforeLoad: () => ({
-              session: authenticated ? { user: { id: "owner" } } : null,
-            }),
+            beforeLoad: ({ location }) => {
+              const context = { session, requireEmailVerification: true };
+              requireVerifiedEmailForPage(context, location);
+              return context;
+            },
           })
         : createFileRoute()({}),
   }));
@@ -53,7 +59,7 @@ const { routeTree } = await import("@composition/routes");
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  authenticated = false;
+  session = null;
 });
 
 it.each([
@@ -84,7 +90,7 @@ it.each([
     expect(search.get("redirect")).toBe(returnUrl);
     expect(mocks.complete).not.toHaveBeenCalled();
 
-    authenticated = true;
+    session = { user: { id: "owner", emailVerified: true } };
     mocks.complete.mockResolvedValue({
       status: "completed",
       organization: { id: "org", name: "Acme" },
@@ -113,7 +119,7 @@ it.each([
 );
 
 it("shows the shared setup view while payment confirmation is pending", async () => {
-  authenticated = true;
+  session = { user: { id: "owner", emailVerified: true } };
   mocks.complete.mockResolvedValue({ status: "pending" });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -134,6 +140,29 @@ it("shows the shared setup view while payment confirmation is pending", async ()
   expect(await screen.findByRole("heading", { name: "Getting your space ready" })).toBeVisible();
   expect(screen.queryByText("Finalizing organization")).toBeNull();
   expect(screen.queryByRole("button", { name: "Open organization" })).toBeNull();
+  expect(mocks.select).not.toHaveBeenCalled();
+  queryClient.clear();
+});
+
+it("requires verification before completing a paid checkout and preserves its full return URL", async () => {
+  session = { user: { id: "owner", emailVerified: false } };
+  const queryClient = new QueryClient();
+  const returnUrl = "/organizations/checkout/success?checkout_id=paid&returnTo=%2Flogs";
+  const router = createRouter({
+    routeTree,
+    context: { queryClient, explore: fakeExploreBackend() },
+    history: createMemoryHistory({ initialEntries: [returnUrl] }),
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+
+  expect(router.state.location.pathname).toBe("/auth/verify-email");
+  expect(new URLSearchParams(router.state.location.searchStr).get("redirect")).toBe(returnUrl);
+  expect(mocks.complete).not.toHaveBeenCalled();
   expect(mocks.select).not.toHaveBeenCalled();
   queryClient.clear();
 });

@@ -71,6 +71,7 @@ export function createCrmSync(options: {
       requireBrevo(await adapter.updateContact(source, current, signal));
       return { source, remoteId: current.id };
     }
+    if (!source.fields.emailVerified) return { source, remoteId: undefined };
     const result = await adapter.createContact(source, signal);
     if (!result.ok && result.kind === "ambiguous_create") {
       // Contacts have unique external identities. The next Graphile attempt looks up first.

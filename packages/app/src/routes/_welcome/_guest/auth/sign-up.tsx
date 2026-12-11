@@ -5,26 +5,23 @@ import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { z } from "zod";
-import { returnToSchema } from "#app/common/return-to.ts";
+import { getOrganizationCreationVerification } from "#app/common/email-verification.ts";
 import { canOpenSignup } from "#app/data/signup.ts";
 import { authClient } from "#app/lib/auth-client.ts";
 import {
+  AuthPageError,
   AuthPageHeader,
   AuthProviderSeparator,
   buildAuthErrorCallbackURL,
   buildPostAuthenticationURL,
   GoogleAuthButton,
 } from "../-components/auth-page";
-
-const SignUpSearchSchema = z.object({
-  redirect: returnToSchema.optional(),
-  email: z.string().optional(),
-});
+import { authSearchSchema, redirectUnverifiedGoogleUser } from "./-auth-search";
 
 export const Route = createFileRoute("/_welcome/_guest/auth/sign-up")({
-  validateSearch: SignUpSearchSchema,
-  beforeLoad: async ({ search }) => {
+  validateSearch: authSearchSchema,
+  beforeLoad: async ({ context, search }) => {
+    redirectUnverifiedGoogleUser({ context, search });
     if (!(await canOpenSignup({ data: { redirect: search.redirect } }))) {
       throw redirect({ to: "/auth/sign-in", search, replace: true });
     }
@@ -33,10 +30,10 @@ export const Route = createFileRoute("/_welcome/_guest/auth/sign-up")({
 });
 
 function SignUp() {
-  const { googleSignInEnabled } = Route.useRouteContext();
+  const { googleSignInEnabled, requireEmailVerification } = Route.useRouteContext();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { redirect: redirectTo, email: prefillEmail } = Route.useSearch();
+  const { redirect: redirectTo, email: prefillEmail, error: googleError } = Route.useSearch();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const callbackURL = buildPostAuthenticationURL(redirectTo);
@@ -65,6 +62,16 @@ function SignUp() {
 
         if (result.error) {
           setError(result.error.message ?? "Sign up failed. Please try again.");
+          return;
+        }
+
+        if (requireEmailVerification && result.data?.token === null) {
+          await navigate({
+            to: "/auth/verify-email",
+            search: getOrganizationCreationVerification(redirectTo) ?? { redirect: redirectTo },
+            state: (state) => ({ ...state, verificationEmail: value.email }),
+            replace: true,
+          });
           return;
         }
 
@@ -160,11 +167,10 @@ function SignUp() {
           )}
         </form.Field>
 
-        {error && (
-          <p className="text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <AuthPageError
+          error={error}
+          googleError={requireEmailVerification ? googleError : undefined}
+        />
 
         <Button type="submit" className="w-full" disabled={isSubmitting} loading={isSubmitting}>
           Sign up

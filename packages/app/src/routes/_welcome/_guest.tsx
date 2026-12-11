@@ -1,8 +1,11 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
+import { needsEmailVerification } from "#app/lib/email-verification-access.ts";
+
 export const Route = createFileRoute("/_welcome/_guest")({
-  beforeLoad: async ({ context: { session } }) => {
-    if (session?.user) {
+  beforeLoad: ({ context }) => {
+    // The root guard already restricted unverified sessions to recovery pages.
+    if (context.session && !needsEmailVerification(context)) {
       throw redirect({ to: "/" });
     }
   },

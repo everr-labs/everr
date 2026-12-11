@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { BetterAuthPlugin } from "better-auth";
-import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { type DeviceAuthorizationGrant, deviceAuthorization } from "better-auth/plugins";
 import { getDeviceApprovalUserCode, getDeviceTokenCode } from "#app/lib/auth-context-body.ts";
 import {
   getActiveOrganizationIdFromAuthSession,
@@ -43,6 +44,34 @@ type DeviceCodeRecord = {
   id: string;
   scope: string | null;
 };
+
+type CheckEmailVerification = (userId: string) => Promise<boolean>;
+
+export function cliDeviceAuthorization(isEmailVerified?: CheckEmailVerification) {
+  if (!isEmailVerified) return deviceAuthorization();
+  return deviceAuthorization<DeviceAuthorizationGrant<Record<never, never>>>({
+    // Everr's first-party device flow accepts the same client IDs when
+    // the grant adds an authorization check for session redemption.
+    validateClient: () => true,
+    grant: {
+      requestSchemaFields: {},
+      deviceCodeSchemaFields: {},
+      authorizeRequest: () => undefined,
+      getVerificationContext: () => undefined,
+      assertSessionRedemption: async ({ deviceCode }) => {
+        const { status, userId, expiresAt } = deviceCode;
+        if (status !== "approved" || typeof userId !== "string") return;
+        if (expiresAt instanceof Date && expiresAt.getTime() < Date.now()) return;
+        if (!(await isEmailVerified(userId))) {
+          throw new APIError("BAD_REQUEST", {
+            error: "authorization_pending",
+            error_description: "Verify your email address to finish authorizing this device.",
+          });
+        }
+      },
+    },
+  });
+}
 
 // Lands CLI device logins on the org the browser had active at approval:
 // /device/approve stamps that org into the device-code row's scope, and

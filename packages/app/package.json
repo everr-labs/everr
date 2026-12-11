@@ -9,6 +9,7 @@
   "exports": {
     "./build": "./vite.config.ts",
     "./build/composition": "./vite.app.ts",
+    "./common/email-verification": "./src/common/email-verification.ts",
     "./common/return-to": "./src/common/return-to.ts",
     "./common/storage-readiness": "./src/common/storage-readiness.ts",
     "./welcome": "./src/components/welcome/welcome-layout.tsx",

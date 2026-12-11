@@ -33,16 +33,28 @@ unlock a live worker.
 A scan every minute recovers organizations whose initial enqueue was
 missed, without resetting pending jobs' attempt counts or retry schedules.
 
-Email signup creates its automatic Hobby organization after the user and session
-transaction commits, then selects it for that session. Users with pending
-invitations keep their invitation flow instead of getting a personal organization.
-After organization creation commits, signup waits up to five seconds for its
-dedicated provisioning job to finish, checking readiness every 100ms. Healthy
-signups return ready. The wait does not execute
-ClickHouse statements itself, so provisioning and deletion remain serialized
-by the per-organization queue. A timeout or failed status read leaves the
-committed job running and returns the normal signup session. The deadline also
-bounds a slow Postgres lookup, and an expired wait stops polling.
+Email signup creates the account and sends a verification link valid for
+15 minutes. Better Auth applies its built-in rate limits to signup and resend requests.
+Opening the link verifies the address and starts a session. Google can supply a verified address
+at sign-in. Existing users with an unverified address can request a link at
+their next sign-in. If Google newly confirms the email of an already-linked
+account, Better Auth 1.7.12 stores the confirmation on the first attempt.
+Signing in with Google again then opens the session.
+
+An existing Cloud session with an unverified email can verify, request a new
+link, recover the account, or sign out. Opening a private page redirects to
+verification and preserves the destination. Private data requests also require a
+verified session.
+
+The first verified session uses the normal workspace selection rules. A new
+user gets a personal Hobby organization. Invited users continue to their
+invitation, and users with an unfinished Pro checkout can resume that checkout.
+If an existing user starts explicit workspace creation, verification returns
+them to the form to choose a name and plan.
+After creating an organization, the session hook waits up to five seconds for
+its dedicated provisioning job, checking readiness every 100ms. If the wait
+times out or the status read fails,
+the session continues and the worker finishes provisioning in the background.
 
 Authentication, invitations, and organization creation share the `_welcome`
 layout. Its `_signedIn` guard requires a session, and its `_organization`
@@ -51,6 +63,8 @@ guard requires only a session, so account settings remain accessible without
 an organization. Membership, subscription access, and provisioning have
 separate pathless guards. Billing, checkout confirmation, and device approval
 remain outside the data-page readiness guard.
+Authorizing a CLI device or MCP client requires a verified email, including
+for users with an existing browser session.
 
 Authentication resumes the validated original destination. Automatic Hobby
 creation records a short-lived encrypted continuation cookie bound to the

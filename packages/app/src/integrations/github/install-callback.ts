@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "#app/db/client.ts";
 import { githubInstallationOrganizations, member } from "#app/db/schema/index.ts";
+import { AuthError } from "#app/lib/auth-failure.ts";
 import { parseInstallState } from "#app/lib/github-install-state.ts";
 import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
 import { getSession } from "#app/lib/session.server.ts";
@@ -35,9 +36,13 @@ export async function handleInstallCallback(request: Request): Promise<Response>
     return redirectToGithub("error", "invalid_installation_id");
   }
 
-  const session = await getSession({
-    headers: request.headers,
-  });
+  let session;
+  try {
+    session = await getSession({ headers: request.headers });
+  } catch (error) {
+    if (error instanceof AuthError) return redirectToGithub("error", "email_not_verified");
+    throw error;
+  }
   if (!session?.user) {
     return redirectToGithub("error", "unauthenticated");
   }
