@@ -103,6 +103,24 @@ const checkoutTiming: Instrumentation = ({ emit, tracer }) => {
 
 `startTime` and `span.end(endTime)` accept epoch milliseconds, a `Date`, or an `HrTime` tuple of `[seconds, nanoseconds]`. A fractional millisecond rounds to the nearest millisecond. Any other value uses the current time. Log timestamps stay epoch milliseconds. Built-in instrumentations still convert browser performance entries and DOM events with `epoch()` at the capture site. Each logs payload is ordered by event timestamp, and each traces payload is ordered by span start time. Records with the same timestamp keep their capture order.
 
+## Source maps
+
+Error stacks and profile frames are minified. To see original files, lines, and functions, upload each build's maps with the `everr` CLI, with `--version` equal to `serviceVersion`:
+
+```ts
+new WebSDK({
+  serviceName: "acme-web",
+  serviceVersion: import.meta.env.VITE_RELEASE,
+  instrumentations: [errors()],
+});
+```
+
+```bash
+everr sourcemaps upload dist --service acme-web --version "$VITE_RELEASE"
+```
+
+Without `serviceVersion`, `service.version` is the SDK's own version, which matches no upload made with `--version`. See [Browser source maps](https://everr.dev/docs/integrations/browser-source-maps).
+
 ## Manual capture
 
 ```ts

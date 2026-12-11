@@ -84,6 +84,13 @@ func TestUnexpectedArgumentsAreUsageErrors(t *testing.T) {
 	}
 }
 
+func TestSubcommandVersionFlagKeepsItsOwnHelp(t *testing.T) {
+	out := NewEnv(t).Run("sourcemaps", "upload", "--help").Success(t).Stdout
+	assertContains(t, out, "--version <VERSION>  Service version, the same as the WebSDK serviceVersion")
+	assertNotContains(t, out, "Print version")
+	assertContains(t, NewEnv(t).Run("--help").Success(t).Stdout, "-V, --version  Print version")
+}
+
 func TestHelpDescribesItself(t *testing.T) {
 	out := NewEnv(t).Run("help", "help").Success(t).Stdout
 	assertContains(t, out, "Usage: everr help [COMMAND]...", "[COMMAND]...  Print help for the subcommand(s)")

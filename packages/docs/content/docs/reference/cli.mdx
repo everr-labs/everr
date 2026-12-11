@@ -128,3 +128,13 @@ Apply uses the saved login session by default. For unattended runs, set `EVERR_A
 - `everr resources adopt <kind> <slug> [--project <name>] [--yes]`: adopt a live resource into the current repository's Repoid. Interactive terminals prompt for confirmation; non-interactive contexts require `--yes`.
 
 `--project` defaults to `default`. These commands require the saved login session and do not accept `EVERR_API_KEY`.
+
+## Source maps
+
+`everr sourcemaps upload <dir> --service <name> [--version <v>] [--url-prefix <path>]` uploads every `*.js.map` under `<dir>` whose bundle sits beside it, so minified browser frames resolve. See [Browser source maps](/docs/integrations/browser-source-maps).
+
+- `--service`: the WebSDK `serviceName`
+- `--version`: the WebSDK `serviceVersion`. Without it, the next upload of a bundle with the same name replaces the map.
+- `--url-prefix`: the URL path `<dir>` is served at (default `/`)
+
+It uses the saved login session, or `EVERR_API_KEY` with the `apply` capability and `EVERR_API_URL`, like `everr apply`. It exits nonzero when any map fails to upload.

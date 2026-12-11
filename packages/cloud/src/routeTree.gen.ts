@@ -21,6 +21,7 @@ import { Route as routesWelcome_signedInRouteImport } from './../../app/src/rout
 import { Route as ApiApplyRouteImport } from './../../app/src/routes/api/apply'
 import { Route as ApiCliRouteImport } from './../../app/src/routes/api/cli'
 import { Route as ApiHealthRouteImport } from './../../app/src/routes/api/health'
+import { Route as ApiSourceMapsRouteImport } from './../../app/src/routes/api/source-maps'
 import { Route as McpSplatRouteImport } from './../../app/src/routes/mcp/$'
 import { Route as McpBlockedClientRouteImport } from './../../app/src/routes/mcp/blocked-client'
 import { Route as McpConsentRouteImport } from './../../app/src/routes/mcp/consent'
@@ -169,6 +170,11 @@ const ApiCliRoute = ApiCliRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSourceMapsRoute = ApiSourceMapsRouteImport.update({
+  id: '/api/source-maps',
+  path: '/api/source-maps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const McpSplatRoute = McpSplatRouteImport.update({
@@ -838,6 +844,7 @@ export interface FileRoutesByFullPath {
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/source-maps': typeof ApiSourceMapsRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp/blocked-client': typeof McpBlockedClientRoute
   '/mcp/consent': typeof McpConsentRoute
@@ -927,6 +934,7 @@ export interface FileRoutesByTo {
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/source-maps': typeof ApiSourceMapsRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp/blocked-client': typeof McpBlockedClientRoute
   '/mcp/consent': typeof McpConsentRoute
@@ -1014,6 +1022,7 @@ export interface FileRoutesById {
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
   '/api/health': typeof ApiHealthRoute
+  '/api/source-maps': typeof ApiSourceMapsRoute
   '/mcp/$': typeof McpSplatRoute
   '/mcp/blocked-client': typeof McpBlockedClientRoute
   '/mcp/consent': typeof McpConsentRoute
@@ -1116,6 +1125,7 @@ export interface FileRouteTypes {
     | '/api/apply'
     | '/api/cli'
     | '/api/health'
+    | '/api/source-maps'
     | '/mcp/$'
     | '/mcp/blocked-client'
     | '/mcp/consent'
@@ -1205,6 +1215,7 @@ export interface FileRouteTypes {
     | '/api/apply'
     | '/api/cli'
     | '/api/health'
+    | '/api/source-maps'
     | '/mcp/$'
     | '/mcp/blocked-client'
     | '/mcp/consent'
@@ -1291,6 +1302,7 @@ export interface FileRouteTypes {
     | '/api/apply'
     | '/api/cli'
     | '/api/health'
+    | '/api/source-maps'
     | '/mcp/$'
     | '/mcp/blocked-client'
     | '/mcp/consent'
@@ -1391,6 +1403,7 @@ export interface RootRouteChildren {
   ApiApplyRoute: typeof ApiApplyRoute
   ApiCliRoute: typeof ApiCliRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiSourceMapsRoute: typeof ApiSourceMapsRoute
   McpSplatRoute: typeof McpSplatRoute
   McpBlockedClientRoute: typeof McpBlockedClientRoute
   McpConsentRoute: typeof McpConsentRoute
@@ -1486,6 +1499,13 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/source-maps': {
+      id: '/api/source-maps'
+      path: '/api/source-maps'
+      fullPath: '/api/source-maps'
+      preLoaderRoute: typeof ApiSourceMapsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mcp/$': {
@@ -2709,6 +2729,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiApplyRoute: ApiApplyRoute,
   ApiCliRoute: ApiCliRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,
+  ApiSourceMapsRoute: ApiSourceMapsRoute,
   McpSplatRoute: McpSplatRoute,
   McpBlockedClientRoute: McpBlockedClientRoute,
   McpConsentRoute: McpConsentRoute,

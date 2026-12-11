@@ -32,6 +32,7 @@ Use `everr cloud status --json` when diagnosing a connection or resolving the re
 | What alerts fired, why, and whether the notification went out                | Read `rules/alert-history.md`, then `everr cloud query "<SQL>"`                                  |
 | Browser or web-app behavior: page views, clicks, web vitals, frontend errors | Read `rules/browser-events.md` for the event and attribute catalog, then query as usual          |
 | What a user saw around an error, a slow request, or a UX question            | Read `rules/recordings.md`: the timeline in SQL, then the page with `everr cloud recording show` |
+| Minified browser frames in an error stack or a profile                       | Read `rules/source-maps.md`, then resolve them with `app.symbolicate`                            |
 | Missing or stale local telemetry                                             | Use the `everr-setup-telemetry` skill                                                            |
 
 If an Everr command fails, investigate why: collector stopped, stale app, wrong repo, missing auth, missing import, bad query, or CLI bug. **Follow the error message literally**: if it says run `everr local start`, run that. Do not invent alternative explanations for the error or silently replace real telemetry with guesses.

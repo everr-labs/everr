@@ -7,21 +7,40 @@ import { type SourceMapUpload, storeSourceMap } from "./store";
 
 const chdb = vi.hoisted(() => ({ store: undefined as MigratedChdbStore | undefined }));
 
-vi.mock("#app/lib/clickhouse-writer.ts", () => ({
-  async insertRows(
-    table: string,
-    rows: { organizationId: string }[],
-    settings: Record<string, string> = {},
-  ) {
-    const values = rows.map(({ organizationId, ...row }) =>
-      JSON.stringify({ ...row, tenant_id: organizationId }),
-    );
+vi.mock("#app/lib/clickhouse-writer.ts", () => {
+  function insert(table: string, rows: object[], settings: Record<string, string> = {}) {
+    const values = rows.map((row) => JSON.stringify(row));
     const clause = Object.entries(settings).map(([name, value]) => `${name} = '${value}'`);
     chdb.store?.run(
       `INSERT INTO app.${table} ${clause.length ? `SETTINGS ${clause.join(", ")} ` : ""}FORMAT JSONEachRow\n${values.join("\n")}`,
     );
-  },
-}));
+  }
+  return {
+    async insertRows(
+      table: string,
+      rows: { organizationId: string }[],
+      settings?: Record<string, string>,
+    ) {
+      const values = rows.map(({ organizationId, ...row }) => ({
+        ...row,
+        tenant_id: organizationId,
+      }));
+      insert(table, values, settings);
+    },
+    async insertRowStream(
+      table: string,
+      organizationId: string,
+      rows: Iterable<object>,
+      settings?: Record<string, string>,
+    ) {
+      insert(
+        table,
+        Array.from(rows, (row) => ({ ...row, tenant_id: organizationId })),
+        settings,
+      );
+    },
+  };
+});
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./test/fixtures/${name}`, import.meta.url), "utf8");

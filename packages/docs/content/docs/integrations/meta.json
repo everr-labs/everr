@@ -7,6 +7,7 @@
     "index",
     "---Frameworks---",
     "browser-telemetry",
+    "browser-source-maps",
     "laravel-php",
     "laravel-go",
     "laravel-rust",

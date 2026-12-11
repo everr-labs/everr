@@ -19,6 +19,7 @@ import (
 	"github.com/everr-labs/everr/packages/cli/internal/local"
 	"github.com/everr-labs/everr/packages/cli/internal/resources"
 	"github.com/everr-labs/everr/packages/cli/internal/skills"
+	"github.com/everr-labs/everr/packages/cli/internal/sourcemaps"
 	"github.com/everr-labs/everr/packages/cli/internal/uninstall"
 	"github.com/everr-labs/everr/packages/cli/internal/updatenotice"
 	"github.com/everr-labs/everr/packages/cli/internal/upgrade"
@@ -49,6 +50,7 @@ func NewRoot(lifetime *local.Lifetime) *cobra.Command {
 		skills.NewCommand(),
 		apply.NewCommand(),
 		resources.NewCommand(),
+		sourcemaps.NewCommand(),
 	)
 	configureTree(root)
 	return root

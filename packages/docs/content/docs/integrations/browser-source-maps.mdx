@@ -1,0 +1,99 @@
+---
+title: Browser source maps
+description: Upload a build's source maps so minified browser stack frames in errors and profiles show their original file, line, and function.
+icon: FileCode
+---
+
+Upload the source maps of each production build with `everr sourcemaps upload`. Everr then shows minified browser frames in errors and profiles with their original file, line, and function. Maps are applied when you read the data, so telemetry sent before the upload resolves too.
+
+```bash
+vite build
+everr sourcemaps upload dist --service acme-web --version "$GIT_SHA"
+```
+
+## Match the WebSDK
+
+`--service` must equal the WebSDK `serviceName`, and `--version` must equal its `serviceVersion`:
+
+```ts
+new WebSDK({
+  serviceName: "acme-web",
+  serviceVersion: import.meta.env.VITE_RELEASE,
+  ingestKey: "<your-public-key>",
+  instrumentations: [errors()],
+});
+```
+
+```bash
+VITE_RELEASE="$GIT_SHA" vite build
+everr sourcemaps upload dist --service acme-web --version "$GIT_SHA"
+```
+
+A frame uses the map uploaded for its exact version. When there is none, it uses a map uploaded without `--version`. A map uploaded for another version is never used.
+
+Without `--version`, a later upload of a bundle with the same file name replaces the earlier map. That is safe when file names carry a content hash, as Vite and webpack add by default. The CLI warns when a name has none.
+
+## Generate the maps
+
+Each map must sit beside its bundle: `index-BdN3x8kQ.js.map` next to `index-BdN3x8kQ.js`.
+
+| Bundler | Setting                          |
+| ------- | -------------------------------- |
+| Vite    | `build: { sourcemap: "hidden" }` |
+| webpack | `devtool: "hidden-source-map"`   |
+| esbuild | `--sourcemap=external`           |
+
+`hidden` keeps the `sourceMappingURL` comment out of the bundle. To keep the maps off your web server, delete them after the upload:
+
+```bash
+find dist -name '*.map' -delete
+```
+
+## Upload from CI
+
+Use an API key with the **Manage as code** capability. `EVERR_API_URL` selects the installation.
+
+```yaml
+- uses: everr-labs/everr-action@v0
+  with: { install-cli: "true", resource-usage: "false" }
+- run: npm run build
+  env:
+    VITE_RELEASE: ${{ github.sha }}
+- run: everr sourcemaps upload dist --service acme-web --version "${{ github.sha }}"
+  env:
+    EVERR_API_KEY: ${{ secrets.EVERR_API_KEY }}
+    EVERR_API_URL: ${{ vars.EVERR_API_URL }}
+```
+
+On your machine, the command uses the session saved by `everr cloud login`.
+
+```text
+uploaded assets/index-BdN3x8kQ.js.map -> /assets/index-BdN3x8kQ.js (99 segments)
+Uploaded 1 source maps for acme-web@4f2c9e1.
+```
+
+The command exits nonzero when any map fails, after it tries the rest. Uploading the same build again is safe.
+
+## What is sent
+
+- every `*.js.map`, `*.mjs.map`, and `*.cjs.map` under the directory, with its bundle's URL path: `--url-prefix` (default `/`) plus the path under the directory
+- the repository and commit from git
+- the map's directory relative to the repository root, so source paths resolve to files in your repository
+
+Everr stores the positions and names in each map, not `sourcesContent`. A map can be up to 32 MiB and 2,000,000 segments (mapped positions); split a larger bundle into chunks. Index maps (with `sections`) are not supported. Maps are kept as long as your longest telemetry retention, counted from the upload.
+
+Serve the build under a path? Pass it:
+
+```bash
+everr sourcemaps upload dist --service acme-web --version "$GIT_SHA" --url-prefix /static/
+```
+
+## Resolve a stack yourself
+
+`app.symbolicate` takes a raw stack and returns one row per frame:
+
+```bash
+everr cloud query "SELECT frame, file, orig_line, function FROM app.symbolicate(service = 'acme-web', version = '4f2c9e1', stack = '...')"
+```
+
+The `everr-use-telemetry` skill teaches your agent to do this.
