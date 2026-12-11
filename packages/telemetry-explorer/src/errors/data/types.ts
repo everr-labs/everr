@@ -41,6 +41,24 @@ export type ErrorOccurrence = {
   scopeAttributes: Record<string, string>;
 };
 
+/** One frame of a stack trace, with the place a source map gives it. */
+export type ResolvedFrame = {
+  /** The frame as the runtime printed it. */
+  fn: string;
+  url: string;
+  line: number;
+  col: number;
+  /** The original repo-relative file, line and column. '' and 0 when no map resolved the frame. */
+  file: string;
+  origLine: number;
+  origCol: number;
+  /** The original function the frame is in, '' when the map does not say. */
+  function: string;
+  /** The repository and revision the map was built from, '' when not known. */
+  repository: string;
+  revision: string;
+};
+
 export type ErrorIssueDetail = {
   summary: ErrorIssueSummary;
   latest: ErrorOccurrence;

@@ -4,8 +4,10 @@ import {
   ErrorsRepository,
   GetErrorIssueInputSchema,
   ListErrorServicesInputSchema,
+  type ResolvedFrame,
   SearchErrorIssuesInputSchema,
   type SqlClient,
+  SymbolicateStackInputSchema,
 } from "@everr/telemetry-explorer/errors";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
 
@@ -43,3 +45,33 @@ export const getErrorAttributeValues = createAuthenticatedServerFn({
   .handler(({ data, context: { clickhouse } }) =>
     repoFromContext(clickhouse).attributeValues(data),
   );
+
+type SymbolicateRow = {
+  fn: string;
+  url: string;
+  line: number;
+  col: number;
+  file: string;
+  orig_line: number;
+  orig_col: number;
+  function: string;
+  repository: string;
+  revision: string;
+};
+
+// POST: a stack trace can be longer than a URL may be.
+export const symbolicateErrorStack = createAuthenticatedServerFn({ method: "POST" })
+  .validator(SymbolicateStackInputSchema)
+  .handler(async ({ data, context: { clickhouse } }): Promise<ResolvedFrame[]> => {
+    const rows = await clickhouse.query<SymbolicateRow>(
+      `SELECT fn, url, line, col, file, orig_line, orig_col, \`function\`, repository, revision
+      FROM app.symbolicate(service = {service:String}, version = {version:String}, stack = {stack:String})
+      ORDER BY frame`,
+      data,
+    );
+    return rows.map(({ orig_line, orig_col, ...frame }) => ({
+      ...frame,
+      origLine: orig_line,
+      origCol: orig_col,
+    }));
+  });

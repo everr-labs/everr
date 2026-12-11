@@ -13,6 +13,7 @@ import {
   getErrorIssue,
   listErrorServices,
   searchErrorIssues,
+  symbolicateErrorStack,
 } from "./server";
 
 export const remoteErrorsRepo: ErrorsRepositoryLike = {
@@ -23,4 +24,5 @@ export const remoteErrorsRepo: ErrorsRepositoryLike = {
     getErrorAttributeKeys({ data: input }),
   attributeValues: (input: ErrorAttributeValuesInput): Promise<string[]> =>
     getErrorAttributeValues({ data: input }),
+  symbolicateStack: (input) => symbolicateErrorStack({ data: input }),
 };

@@ -83,3 +83,11 @@ export const ErrorAttributeValuesInputSchema = attributeValuesInputSchema([
   "scope",
 ]);
 export type ErrorAttributeValuesInput = z.infer<typeof ErrorAttributeValuesInputSchema>;
+
+export const SymbolicateStackInputSchema = z.object({
+  service: z.string(),
+  /** `service.version` of the occurrence, '' when it has none. */
+  version: z.string(),
+  stack: z.string().min(1),
+});
+export type SymbolicateStackInput = z.infer<typeof SymbolicateStackInputSchema>;
