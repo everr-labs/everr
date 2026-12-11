@@ -4,12 +4,6 @@ import { Link } from "@tanstack/react-router";
 import { dashboardTimeDefaults } from "#app/data/dashboards/time-defaults.ts";
 import { cachedRunbookNames, runbookOptions } from "#app/data/runbooks/options.ts";
 import { findPage, toDashboardDocument } from "#app/data/runbooks/pages.ts";
-import type { getRunbook } from "#app/data/runbooks/server.ts";
-import { useCurrentLoaderData } from "#app/lib/use-current-loader-data.ts";
-import {
-  ensureCurrentQueryData,
-  useSuspenseQueryOrNotFound,
-} from "#app/lib/use-suspense-query-or-not-found.ts";
 
 /**
  * Shared route config for the runbook index and splat routes, which differ
@@ -61,41 +55,21 @@ export async function loadRunbook({
   // A missing runbook throws notFound() from the server fn (→ notFound UI);
   // any other failure propagates to the error boundary instead of being
   // masked as not-found.
-  const runbook = await ensureCurrentQueryData(queryClient, runbookOptions(project, slug, preview));
+  const { document, previewStatus } = await queryClient.ensureQueryData(
+    runbookOptions(project, slug, preview),
+  );
+  const dashboard = toDashboardDocument(document, project, slug);
   // Expose the runbook's duration/refreshInterval as route time defaults so
   // the time-range hooks seed the picker and panels from the first render —
   // no post-mount URL write, so panels never query the wrong window first.
   // `previewStatus` rides the loaderData up to the `_previewable` layout, which
   // reads the deepest match carrying it to tone the shared preview pill.
-  return runbookRouteData(runbook, project, slug, pagePath);
-}
-
-function runbookRouteData(
-  { document, previewStatus }: Awaited<ReturnType<typeof getRunbook>>,
-  project: string,
-  slug: string,
-  pagePath: string,
-) {
   return {
     name: document.spec.display?.name ?? slug,
     // A page the runbook doesn't have leaves this undefined, so the breadcrumb
     // stops at the runbook rather than naming a page the pane cannot show.
     pageTitle: pagePath ? findPage(document.spec, pagePath)?.title : undefined,
     previewStatus,
-    timeDefaults: dashboardTimeDefaults(toDashboardDocument(document, project, slug).spec),
+    timeDefaults: dashboardTimeDefaults(dashboard.spec),
   };
-}
-
-/**
- * Keeps the loader data on the runbook the page draws: the loader can read the
- * stored runbook, and the live one can differ.
- */
-export function useCurrentRunbookRouteData(
-  project: string,
-  slug: string,
-  preview: string | undefined,
-  pagePath: string,
-) {
-  const { data } = useSuspenseQueryOrNotFound(runbookOptions(project, slug, preview));
-  useCurrentLoaderData(runbookRouteData(data, project, slug, pagePath));
 }

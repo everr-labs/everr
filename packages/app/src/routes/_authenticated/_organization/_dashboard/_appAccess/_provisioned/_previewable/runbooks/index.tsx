@@ -35,8 +35,8 @@ export const Route = createFileRoute(
       // as it was when the reader left: a runbook is edited as code, and a
       // remembered page can be gone. A runbook that vanished between the list
       // and here resolves to null and falls through to the defaults below.
-      const runbook = await localCache
-        .fetchCurrent(queryClient, runbookOptions(remembered.project, remembered.slug, preview))
+      const runbook = await queryClient
+        .ensureQueryData(runbookOptions(remembered.project, remembered.slug, preview))
         // The list already vouched for this runbook, so a failure here is the
         // fetch failing, not the runbook being gone. Fall through to the
         // defaults for this visit rather than forgetting where the reader was.

@@ -20,18 +20,8 @@ import {
   runPanelQuery,
   runVariableOptionsQuery,
 } from "./server";
-import { dashboardSpecSchema } from "./schema";
 
 const dashboardsQueryKey = ["dashboards"] as const;
-
-const dashboardDocumentSchema = z.object({
-  document: z.object({
-    kind: z.literal("Dashboard"),
-    metadata: z.object({ name: z.string(), project: z.string().optional() }),
-    spec: dashboardSpecSchema,
-  }),
-  previewStatus: PreviewStatusFieldSchema,
-});
 
 const dashboardListSchema = z.array(
   z.object({
@@ -59,7 +49,6 @@ export const dashboardOptions = (project: string, slug: string, preview?: string
     // when a card preview re-enters the viewport). Refresh leaves it alone too,
     // as it reloads only data; a reload picks up an applied change.
     staleTime: Number.POSITIVE_INFINITY,
-    persister: localCache.persister(dashboardDocumentSchema),
   });
 
 export const dashboardListOptions = (preview?: string) =>
