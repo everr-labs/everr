@@ -19,6 +19,9 @@ type Params = Readonly<Record<string, string | undefined>>;
 
 const JOURNAL = "default.everr_clickhouse_migrations";
 const PARAMETER = /\{(\w+):\w+\}/g;
+// A parameterized view's placeholders are its own parameters, bound by each
+// query that reads it, not values the migration supplies.
+const VIEW_DEFINITION = /^\s*CREATE\s+(OR\s+REPLACE\s+)?VIEW\b/i;
 const MIGRATION_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 const QUERY_ID_SAFE = /[^0-9A-Za-z_-]/g;
 const NOTHING_TO_KILL = "785";
@@ -77,6 +80,7 @@ export function statementParams(
   params: Params,
 ): Record<string, string> {
   const bound: Record<string, string> = {};
+  if (VIEW_DEFINITION.test(statement)) return bound;
   for (const [, name] of statement.matchAll(PARAMETER)) {
     const value = params[name];
     if (value === undefined) {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Session } from "chdb";
 
+import { statementParams } from "#app/db/clickhouse-migrations.ts";
 import {
   byMigrationName,
   sharedClickHouseMigrations,
@@ -38,9 +39,13 @@ export function openMigratedChdbStore(prefix: string): MigratedChdbStore {
 
   run("CREATE DATABASE IF NOT EXISTS otel");
   run("CREATE DATABASE IF NOT EXISTS app");
-  for (const { sql } of [...sharedClickHouseMigrations].sort(byMigrationName)) {
+  for (const { name, sql } of [...sharedClickHouseMigrations].sort(byMigrationName)) {
     for (const statement of sqlStatements(sql)) {
-      if (!isAccessControl(statement)) run(withoutTtl(statement));
+      if (isAccessControl(statement)) continue;
+      // The startup runner binds every statement it sends; one it cannot bind
+      // stops the server, so it fails here too.
+      statementParams(name, statement, {});
+      run(withoutTtl(statement));
     }
   }
   run("USE app");

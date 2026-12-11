@@ -13,6 +13,8 @@ export const SQL_API_TABLES = [
   "traces_trace_id_ts",
   "profiles",
   "recordings",
+  "source_maps",
+  "source_map_segments",
 ] as const;
 
 type SqlApiTable = (typeof SQL_API_TABLES)[number];
