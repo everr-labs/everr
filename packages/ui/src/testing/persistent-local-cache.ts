@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import type { QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
-import { localCache, scopeLocalCache } from "../lib/persistent-local-cache";
+import { localCache } from "../lib/persistent-local-cache";
 
 const TEST_PAGE = { userId: "test-user", organizationId: "test-organization" };
 const anything = z.unknown();
@@ -12,13 +12,13 @@ const anything = z.unknown();
  * `localCache.clear()` after each test.
  */
 export async function seedPersistentLocalCache(entries: [QueryKey, unknown][] = []): Promise<void> {
-  scopeLocalCache(TEST_PAGE);
+  localCache.scope(TEST_PAGE);
   for (const [queryKey, data] of entries) await localCache.set(queryKey, data);
 }
 
 /** What a query of the test page with this key would start with: the stored result, or undefined. */
 export function readPersistentLocalCache(queryKey: QueryKey): Promise<unknown> {
-  scopeLocalCache(TEST_PAGE);
+  localCache.scope(TEST_PAGE);
   return localCache.get(queryKey, anything);
 }
 

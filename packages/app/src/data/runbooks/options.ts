@@ -2,21 +2,13 @@ import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions } from "@everr/ui/lib/query-options";
 import type { QueryClient } from "@tanstack/react-query";
 import * as z from "zod";
-import { PreviewStatusFieldSchema } from "#app/data/previews/overlay.ts";
+import { ListedResourceSchema } from "#app/data/previews/overlay.ts";
 import { findPage } from "./pages";
 import { getRunbook, listRunbooks } from "./server";
 
 const runbooksQueryKey = ["runbooks"] as const;
 
-const runbookListSchema = z.array(
-  z.object({
-    slug: z.string(),
-    project: z.string(),
-    name: z.string(),
-    folderPath: z.string(),
-    previewStatus: PreviewStatusFieldSchema,
-  }),
-);
+const runbookListSchema = z.array(ListedResourceSchema);
 
 export const runbookOptions = (project: string, slug: string, preview?: string) =>
   appQueryOptions({

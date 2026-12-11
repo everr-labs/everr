@@ -100,6 +100,7 @@ function serviceIdentitiesQuery(repo: TracesRepositoryLike, input: { timeRange: 
           toTs: toClickHouseDateTime(new Date(timeRange.to)),
         }),
       ),
+    persister: localCache.persister(ServiceIdentitiesSchema),
   };
 }
 
@@ -107,10 +108,7 @@ export function listServiceIdentitiesOptions(
   repo: TracesRepositoryLike,
   input: { timeRange: TimeRange },
 ) {
-  return appQueryOptions({
-    ...serviceIdentitiesQuery(repo, input),
-    persister: localCache.persister(ServiceIdentitiesSchema),
-  });
+  return appQueryOptions(serviceIdentitiesQuery(repo, input));
 }
 
 /** Shares `listServiceIdentitiesOptions`' cache entry, so the picker shows
@@ -121,7 +119,6 @@ export function serviceNamespaceFilterOptions(
 ) {
   return {
     ...serviceIdentitiesQuery(repo, input),
-    persister: localCache.persister(ServiceIdentitiesSchema),
     select: namespacesOf,
   };
 }

@@ -9,7 +9,7 @@ import type {
   QueryResultRow,
   ResolvedTimeRange,
 } from "#app/components/dashboards/visualizations/index.tsx";
-import { PreviewStatusFieldSchema } from "#app/data/previews/overlay.ts";
+import { ListedResourceSchema } from "#app/data/previews/overlay.ts";
 import { createLimiter } from "#app/lib/limiter.ts";
 import { readPanelResponse } from "./columns";
 import type { VariableMeta, VariableValues } from "./interpolate";
@@ -23,15 +23,7 @@ import {
 
 const dashboardsQueryKey = ["dashboards"] as const;
 
-const dashboardListSchema = z.array(
-  z.object({
-    slug: z.string(),
-    project: z.string(),
-    name: z.string(),
-    folderPath: z.string(),
-    previewStatus: PreviewStatusFieldSchema,
-  }),
-);
+const dashboardListSchema = z.array(ListedResourceSchema);
 
 const telemetryCapabilitiesSchema = z.array(z.string());
 

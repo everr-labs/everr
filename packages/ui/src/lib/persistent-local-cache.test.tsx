@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import "../testing/persistent-local-cache";
-import { localCache, scopeLocalCache } from "./persistent-local-cache";
+import { localCache } from "./persistent-local-cache";
 import { appQueryOptions } from "./query-options";
 
 const page = { userId: "user-1", organizationId: "org-a" };
@@ -39,7 +39,7 @@ function Dashboards({ fetched }: { fetched: Promise<string[]> }) {
 
 describe("a page scoped to a user and an organization", () => {
   it("starts a persisted query from its stored result, then shows the fetched one", async () => {
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, ["stored"]);
     const answer = deferred<string[]>();
 
@@ -56,40 +56,40 @@ describe("a page scoped to a user and an organization", () => {
   });
 
   it("keeps each organization's results apart", async () => {
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, ["org-a"]);
 
-    scopeLocalCache({ ...page, organizationId: "org-b" });
+    localCache.scope({ ...page, organizationId: "org-b" });
     expect(await stored()).toBeUndefined();
 
-    scopeLocalCache(page);
+    localCache.scope(page);
     expect(await stored()).toEqual(["org-a"]);
   });
 
   it("keeps each user's results apart", async () => {
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, ["user-1"]);
 
-    scopeLocalCache({ ...page, userId: "user-2" });
+    localCache.scope({ ...page, userId: "user-2" });
     expect(await stored()).toBeUndefined();
   });
 
   it("keeps each time zone's results apart", async () => {
     vi.stubEnv("TZ", "Europe/Rome");
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, ["rome"]);
 
     vi.stubEnv("TZ", "America/New_York");
-    scopeLocalCache(page);
+    localCache.scope(page);
     expect(await stored()).toBeUndefined();
 
     vi.stubEnv("TZ", "Europe/Rome");
-    scopeLocalCache(page);
+    localCache.scope(page);
     expect(await stored()).toEqual(["rome"]);
   });
 
   it("never shows a stored result that no longer fits its query's schema", async () => {
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, [{ name: "stored by an older release" }]);
     const answer = deferred<string[]>();
 
@@ -106,25 +106,23 @@ describe("a page scoped to a user and an organization", () => {
   });
 
   it("reads nothing without a scope", async () => {
-    scopeLocalCache(page);
+    localCache.scope(page);
     await localCache.set(listKey, ["stored"]);
 
-    scopeLocalCache(undefined);
+    localCache.scope(undefined);
     expect(await stored()).toBeUndefined();
   });
 });
 
-it("removes the database of earlier releases when a page is first scoped", async () => {
+it("removes the database of earlier releases when it loads", async () => {
   const legacy = indexedDB.open("everr-persistent-local-cache");
   await new Promise((resolve) => {
     legacy.onsuccess = resolve;
   });
   legacy.result.close();
-  // A fresh module, as on a page load: earlier tests already scoped this one.
+  // A fresh module, as on a page load.
   vi.resetModules();
-  const fresh = await import("./persistent-local-cache");
-
-  fresh.scopeLocalCache(page);
+  await import("./persistent-local-cache");
 
   await waitFor(async () => {
     const names = (await indexedDB.databases()).map((db) => db.name);
@@ -132,14 +130,13 @@ it("removes the database of earlier releases when a page is first scoped", async
   });
 });
 
-it("scopes a page when the browser refuses to delete the database of earlier releases", async () => {
+it("loads when the browser refuses to delete the database of earlier releases", async () => {
   const refuse = vi.spyOn(indexedDB, "deleteDatabase").mockImplementation(() => {
     throw new DOMException("Storage is blocked", "SecurityError");
   });
   vi.resetModules();
-  const fresh = await import("./persistent-local-cache");
 
-  expect(() => fresh.scopeLocalCache(page)).not.toThrow();
+  await expect(import("./persistent-local-cache")).resolves.toHaveProperty("localCache");
   expect(refuse).toHaveBeenCalled();
   refuse.mockRestore();
 });

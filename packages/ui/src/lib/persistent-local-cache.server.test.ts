@@ -1,12 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
-import { localCache, scopeLocalCache } from "./persistent-local-cache";
+import { localCache } from "./persistent-local-cache";
 import { appQueryOptions } from "./query-options";
 
 it("ignores a scope set on the server, where every request shares the module", async () => {
   expect(typeof window).toBe("undefined");
-  scopeLocalCache({ userId: "user-1", organizationId: "org-a" });
+  localCache.scope({ userId: "user-1", organizationId: "org-a" });
   const queryFn = vi.fn(() => ["api"]);
 
   const list = await new QueryClient().fetchQuery(

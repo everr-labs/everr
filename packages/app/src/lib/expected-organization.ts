@@ -1,4 +1,4 @@
-import { scopeLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 
 // Private to this module, and its literal is banned elsewhere by lint: the
 // header is client input and must never select an organization.
@@ -21,7 +21,7 @@ let expectedOrganizationId: string | undefined;
 export function expectOrganization(page: { organizationId: string; userId: string } | undefined) {
   if (typeof window === "undefined") return;
   expectedOrganizationId = page?.organizationId;
-  scopeLocalCache(page);
+  localCache.scope(page);
 }
 
 export function expectedOrganizationHeaders(): Record<string, string> | undefined {

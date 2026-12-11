@@ -5,13 +5,16 @@ export const PreviewStatusSchema = z.enum(["added", "changed", "conflict", "remo
 
 export type PreviewStatus = z.infer<typeof PreviewStatusSchema>;
 
-/**
- * A row's status as the server functions type it: the key is always there, its
- * value possibly undefined. JSON drops an undefined value, so a stored row may
- * lack the key; the transform keeps that readable while the output type stays
- * the one the server returns.
- */
-export const PreviewStatusFieldSchema = PreviewStatusSchema.optional().transform((s) => s);
+/** A dashboard or runbook as its list shows it. */
+export const ListedResourceSchema = z.object({
+  slug: z.string(),
+  project: z.string(),
+  name: z.string(),
+  folderPath: z.string(),
+  previewStatus: PreviewStatusSchema.optional(),
+});
+
+export type ListedResource = z.infer<typeof ListedResourceSchema>;
 
 export interface OverlayResource {
   repoid: string;
