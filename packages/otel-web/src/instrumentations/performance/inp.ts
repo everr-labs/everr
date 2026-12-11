@@ -14,17 +14,17 @@ import { emitVital, scriptAttrs, whenIdleOrHidden } from "./shared.js";
 // 1. The `slow_interaction` spans. The code makes one INTERNAL span for each
 //    interaction of the user with a latency of more than 200 ms. That value is
 //    the limit for the INP rating "needs improvement". The code completes a
-//    maximum of one span for each paint, after a short wait. Interactions that
-//    end on the same paint share one span, because they are one wait for the
-//    user: the longest one gives the span, and
+//    maximum of one span for each paint, after a short wait. Slow interactions
+//    that end on the same paint share one span, because they are one wait for
+//    the user: the longest one gives the span, and
 //    `everr.browser.interaction.count` gives their number. Chrome on Windows
 //    gives one start time to a fast burst of keys, so the burst ends on one
-//    paint. The span starts at the input and ends at the next paint. Its timestamps are
-//    relative to the time origin, and the latency is its duration. It carries
-//    the element data, the durations of the phases (the input delay, the
-//    processing, and the presentation), and the script attribution from a Long
-//    Animation Frame when the browser gives one. Chrome 123 and the later
-//    versions give it.
+//    paint. The span starts at the input and ends at the next paint. Its
+//    timestamps are relative to the time origin, and the latency is its
+//    duration. It carries the element data, the durations of the phases (the
+//    input delay, the processing, and the presentation), and the script
+//    attribution from a Long Animation Frame when the browser gives one. Chrome
+//    123 and the later versions give it.
 // 2. The INP web vital, which is a `browser.web_vital` record with name=inp. It
 //    is the longest interaction at the estimated p98. The SDK sends it one time,
 //    when the page becomes hidden the first time. Its attribution uses the same
@@ -232,15 +232,18 @@ export function startInp(
     if (!(entry.interactionId || entry.entryType === "first-input")) return;
 
     const id = entry.interactionId || 0;
-    let interaction = candidateMap.get(id) ?? pendingSlow.get(id)?.interaction;
-    if (interaction) {
-      if (entry.duration > interaction.latency) {
-        interaction.latency = entry.duration;
-        interaction.entry = entry;
-        interaction.frame = frame;
-      }
-    } else {
-      interaction = { id, latency: entry.duration, entry, frame, page: pageAt(entry.startTime) };
+    const known = candidateMap.get(id) ?? pendingSlow.get(id)?.interaction;
+    const interaction = known ?? {
+      id,
+      latency: entry.duration,
+      entry,
+      frame,
+      page: pageAt(entry.startTime),
+    };
+    if (known && entry.duration > known.latency) {
+      known.latency = entry.duration;
+      known.entry = entry;
+      known.frame = frame;
     }
     if (!interaction.elementSeen && entry.target instanceof Element) {
       interaction.elementSeen = true;
@@ -272,15 +275,15 @@ export function startInp(
     }
 
     // The slow record. The code waits, then it sends a maximum of one record
-    // for each interactionId and for each paint.
-    if (slow && id && !sentSlow.has(id) && !interaction.frame.slowId) {
+    // for each interactionId. finalizeSlow sends a maximum of one for each
+    // paint.
+    if (slow && id && !sentSlow.has(id)) {
       const pending = pendingSlow.get(id);
       if (pending) clearTimeout(pending.timer);
       if (pending || interaction.latency >= SLOW_THRESHOLD) {
-        const waiting = interaction;
         pendingSlow.set(id, {
-          interaction: waiting,
-          timer: setTimeout(() => finalizeSlow(waiting.frame), SETTLE_MS),
+          interaction,
+          timer: setTimeout(() => finalizeSlow(interaction.frame), SETTLE_MS),
         });
       }
     }
@@ -299,7 +302,8 @@ export function startInp(
   // The callers control the timers. The code clears a timer at each new
   // start, at each completion, and at the stop. Thus when a timer operates,
   // its entry is always the current entry. The code completes all the slow
-  // interactions of the paint together, and it sends the longest one.
+  // interactions of the paint together, and it sends the longest one. A paint
+  // that has a span already sends nothing more.
   const finalizeSlow = (frame: Frame) => {
     let top: Interaction | undefined;
     let count = 0;
@@ -311,7 +315,7 @@ export function startInp(
       count++;
       if (!top || interaction.latency > top.latency) top = interaction;
     }
-    if (!top) return;
+    if (!top || frame.slowId) return;
     frame.slowId = top.id;
     const { id, entry, latency, attrs, page } = top;
     // The span goes from the input to the next paint. The startTime value gives

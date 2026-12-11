@@ -230,6 +230,15 @@ describe("slow interactions", () => {
     expect(vitals()[0].attrs?.["everr.browser.interaction.id"]).toBe(14);
   });
 
+  it("sends nothing for an interaction that a later entry moves onto a sent paint", () => {
+    feed([{ duration: 300, interactionId: 14 }]);
+    settle();
+    feed([{ name: "pointerdown", duration: 250, interactionId: 7, startTime: 1_100 }]);
+    feed([{ name: "click", duration: 302, interactionId: 7 }]);
+    settle();
+    expect(slow().map((s) => s.attrs["everr.browser.interaction.id"])).toEqual([14]);
+  });
+
   it("ignores interactions under 200ms", () => {
     feed([{ duration: 120 }]);
     settle();
