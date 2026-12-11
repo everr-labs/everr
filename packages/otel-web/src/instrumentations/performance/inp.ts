@@ -14,20 +14,24 @@ import { emitVital, scriptAttrs, whenIdleOrHidden } from "./shared.js";
 // 1. The `slow_interaction` spans. The code makes one INTERNAL span for each
 //    interaction of the user with a latency of more than 200 ms. That value is
 //    the limit for the INP rating "needs improvement". The code completes a
-//    maximum of one span for each interactionId, after a short wait. The span
-//    starts at the input and ends at the next paint. Its timestamps are
-//    relative to the time origin, and the latency is its duration. It carries
-//    the element data, the durations of the phases (the input delay, the
-//    processing, and the presentation), and the script attribution from a Long
-//    Animation Frame when the browser gives one. Chrome 123 and the later
-//    versions give it.
+//    maximum of one span for each paint, after a short wait. Slow interactions
+//    that end on the same paint share one span, because they are one wait for
+//    the user: the longest one gives the span, and
+//    `everr.browser.interaction.count` gives their number. Chrome on Windows
+//    gives one start time to a fast burst of keys, so the burst ends on one
+//    paint. The span starts at the input and ends at the next paint. Its
+//    timestamps are relative to the time origin, and the latency is its
+//    duration. It carries the element data, the durations of the phases (the
+//    input delay, the processing, and the presentation), and the script
+//    attribution from a Long Animation Frame when the browser gives one. Chrome
+//    123 and the later versions give it.
 // 2. The INP web vital, which is a `browser.web_vital` record with name=inp. It
 //    is the longest interaction at the estimated p98. The SDK sends it one time,
 //    when the page becomes hidden the first time. Its attribution uses the same
 //    `everr.browser.interaction.*` and `everr.element.*` names as the
 //    slow_interaction span, and it does not use the key names from web-vitals.
 //    The `everr.browser.interaction.id` attribute connects it to the
-//    slow_interaction span of the same interaction.
+//    slow_interaction span of the same paint.
 //
 // This code comes from the GoogleChrome/web-vitals library
 // (https://github.com/GoogleChrome/web-vitals, copyright Google LLC, Apache
@@ -74,6 +78,9 @@ type Frame = {
   processingStart: number;
   processingEnd: number;
   renderTime: number;
+  // The interactionId of the slow_interaction span of this paint, after the
+  // code sends it.
+  slowId?: number;
 };
 
 type Interaction = {
@@ -225,15 +232,18 @@ export function startInp(
     if (!(entry.interactionId || entry.entryType === "first-input")) return;
 
     const id = entry.interactionId || 0;
-    let interaction = candidateMap.get(id) ?? pendingSlow.get(id)?.interaction;
-    if (interaction) {
-      if (entry.duration > interaction.latency) {
-        interaction.latency = entry.duration;
-        interaction.entry = entry;
-        interaction.frame = frame;
-      }
-    } else {
-      interaction = { id, latency: entry.duration, entry, frame, page: pageAt(entry.startTime) };
+    const known = candidateMap.get(id) ?? pendingSlow.get(id)?.interaction;
+    const interaction = known ?? {
+      id,
+      latency: entry.duration,
+      entry,
+      frame,
+      page: pageAt(entry.startTime),
+    };
+    if (known && entry.duration > known.latency) {
+      known.latency = entry.duration;
+      known.entry = entry;
+      known.frame = frame;
     }
     if (!interaction.elementSeen && entry.target instanceof Element) {
       interaction.elementSeen = true;
@@ -265,16 +275,16 @@ export function startInp(
     }
 
     // The slow record. The code waits, then it sends a maximum of one record
-    // for each interactionId.
+    // for each interactionId. finalizeSlow sends a maximum of one for each
+    // paint.
     if (slow && id && !sentSlow.has(id)) {
       const pending = pendingSlow.get(id);
       if (pending) clearTimeout(pending.timer);
       if (pending || interaction.latency >= SLOW_THRESHOLD) {
-        const next: PendingSlow = {
+        pendingSlow.set(id, {
           interaction,
-          timer: setTimeout(() => finalizeSlow(id, next), SETTLE_MS),
-        };
-        pendingSlow.set(id, next);
+          timer: setTimeout(() => finalizeSlow(interaction.frame), SETTLE_MS),
+        });
       }
     }
   };
@@ -289,14 +299,25 @@ export function startInp(
     });
   };
 
-  // The callers control this timer. The code clears the timer at each new
-  // start, at each completion, and at the stop. Thus when the timer operates,
-  // its entry is always the current entry.
-  const finalizeSlow = (id: number, pending: PendingSlow) => {
-    clearTimeout(pending.timer);
-    pendingSlow.delete(id);
-    sentSlow.add(id);
-    const { entry, frame, latency, attrs, page } = pending.interaction;
+  // The callers control the timers. The code clears a timer at each new
+  // start, at each completion, and at the stop. Thus when a timer operates,
+  // its entry is always the current entry. The code completes all the slow
+  // interactions of the paint together, and it sends the longest one. A paint
+  // that has a span already sends nothing more.
+  const finalizeSlow = (frame: Frame) => {
+    let top: Interaction | undefined;
+    let count = 0;
+    for (const [id, { interaction, timer }] of pendingSlow) {
+      if (interaction.frame !== frame) continue;
+      clearTimeout(timer);
+      pendingSlow.delete(id);
+      sentSlow.add(id);
+      count++;
+      if (!top || interaction.latency > top.latency) top = interaction;
+    }
+    if (!top || frame.slowId) return;
+    frame.slowId = top.id;
+    const { id, entry, latency, attrs, page } = top;
     // The span goes from the input to the next paint. The startTime value gives
     // its position on the trace timeline, and the latency is its duration. Thus
     // the span needs no attribute for the duration.
@@ -309,6 +330,7 @@ export function startInp(
           ...attrs,
           "everr.browser.interaction.id": id,
           "everr.browser.interaction.name": entry.name,
+          "everr.browser.interaction.count": count,
           ...phaseAttrs(entry, frame, intersectingLoAFs),
         },
       })
@@ -338,7 +360,7 @@ export function startInp(
       restored,
       {
         ...pageAttrs(page),
-        "everr.browser.interaction.id": id,
+        "everr.browser.interaction.id": frame.slowId ?? id,
         "everr.browser.interaction.name": entry.name,
         ...attrs,
         ...phaseAttrs(entry, frame, intersectingLoAFs),
@@ -385,7 +407,7 @@ export function startInp(
     // later.
     handleEntries(po.takeRecords() as PerformanceEventTiming[]);
     // oxlint-disable-next-line unicorn/no-useless-spread -- Preserve the original snapshot while finalizeSlow removes entries and invokes tracer callbacks.
-    for (const [id, pending] of [...pendingSlow]) finalizeSlow(id, pending);
+    for (const { interaction } of [...pendingSlow.values()]) finalizeSlow(interaction.frame);
     reportVital();
   };
   addEventListener("visibilitychange", onVisibilityChange, true);
