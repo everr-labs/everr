@@ -237,13 +237,18 @@ func (c *Client) GetAccount(ctx context.Context) (*AccountResponse, error) {
 	return &out, nil
 }
 
-// SupportsOrganizationSelection checks whether the installation can verify a target.
-func (c *Client) SupportsOrganizationSelection(ctx context.Context) (bool, error) {
+// RequireOrganizationSelection checks whether the installation can verify a target.
+func (c *Client) RequireOrganizationSelection(ctx context.Context) error {
 	var out struct {
 		OrganizationSelection bool `json:"organizationSelection"`
 	}
-	_, err := c.discover(ctx, "capabilities", false, &out)
-	return out.OrganizationSelection, err
+	if _, err := c.discover(ctx, "capabilities", false, &out); err != nil {
+		return fmt.Errorf("checking organization selection on %s: %w", c.baseURL, err)
+	}
+	if !out.OrganizationSelection {
+		return fmt.Errorf("%s does not support selecting an organization; upgrade the installation before retrying", c.baseURL)
+	}
+	return nil
 }
 
 func (c *Client) discover(ctx context.Context, endpoint string, authenticated bool, target any) (bool, error) {
@@ -299,6 +304,13 @@ func (c *Client) Apply(ctx context.Context, request *ApplyRequest) (*ApplySummar
 	}
 	endpoint := c.baseURL + "/api/apply"
 	if c.organization != "" {
+		// The installation can change while the user reviews the plan.
+		// Recheck support without resolving a different target.
+		if !request.DryRun {
+			if err := c.RequireOrganizationSelection(ctx); err != nil {
+				return nil, err
+			}
+		}
 		endpoint = c.baseEndpoint + "/apply"
 	}
 	req, err := c.newRequest(ctx, http.MethodPost, endpoint, nil, body, "application/json")

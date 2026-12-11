@@ -178,6 +178,7 @@ beforeEach(async () => {
 describe("CLI organization routes", () => {
   it("advertises selection without credentials and requires a valid session for account discovery", async () => {
     const capability = await request(Capabilities, "GET", { path: "capabilities", token: "" });
+    expect(capability.headers.get("Cache-Control")).toBe("no-store");
     await expect(capability.json()).resolves.toEqual({ organizationSelection: true });
     expect(getSession).not.toHaveBeenCalled();
     expect((await account("expired")).status).toBe(401);

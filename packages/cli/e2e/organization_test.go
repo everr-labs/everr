@@ -280,6 +280,24 @@ func TestCloudOrganizationsRejectResourcePathDelimitersBeforeRequests(t *testing
 	srv.expect(t, "GET /api/cli/capabilities", 0, "")
 }
 
+func TestCloudOrganizationsStopApplyIfSupportDisappearsAfterPlanning(t *testing.T) {
+	srv := organizationServer(t, oneOrganization)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	const endpoint = "POST /api/cli/orgs/org-personal/apply"
+	srv.route(endpoint, reply{
+		Body: strings.Replace(applyPlan, "org-1", "org-personal", 1),
+		BeforeReply: func(context.Context) {
+			srv.route("GET /api/cli/capabilities", reply{Status: http.StatusNotFound})
+		},
+	})
+
+	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--yes").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
+	srv.expect(t, endpoint, 1, "new-token")
+	srv.expect(t, "POST /api/apply", 0, "")
+}
+
 func TestCloudOrganizationsKeepBothApplyPassesOnTheirOriginalTarget(t *testing.T) {
 	srv := organizationServer(t, twoOrganizations)
 	env := NewEnv(t)

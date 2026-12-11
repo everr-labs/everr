@@ -114,12 +114,8 @@ func resolveTarget(ctx context.Context, baseURL string, explicit *string, defaul
 }
 
 func checkTargetSupport(ctx context.Context, client *api.Client, saved *session.Session, id string) error {
-	supported, err := client.SupportsOrganizationSelection(ctx)
-	if err != nil {
-		return fmt.Errorf("checking organization selection on %s: %w", client.BaseURL(), err)
-	}
-	if !supported {
-		return unsupportedOrganizationError(client.BaseURL())
+	if err := client.RequireOrganizationSelection(ctx); err != nil {
+		return err
 	}
 	if saved == nil || saved.UserID != "" {
 		return nil
