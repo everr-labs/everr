@@ -33,6 +33,7 @@ import type {
   ProfileStacks,
   SampleTypeOption,
 } from "./types";
+import { RELEASE_SQL, resolvedFramesSql, sourceMapFramesSql, withSourceMaps } from "./source-maps";
 import { buildProfileWhere, profileAttributeColumn } from "./where";
 
 // A sample without values is weighted by its timestamps: each one is an
@@ -70,12 +71,14 @@ type StackRowRaw = ProfileStackRow & {
 
 export class ProfilesRepository {
   private readonly tableName: string;
+  private readonly sourceMaps: boolean;
 
   constructor(
     private readonly client: SqlClient,
     options: ProfilesRepositoryOptions = {},
   ) {
     this.tableName = options.tableName ?? "profiles";
+    this.sourceMaps = options.sourceMaps ?? false;
     validateTableName(this.tableName);
   }
 
@@ -117,8 +120,7 @@ export class ProfilesRepository {
     // Aggregating per stack before the limit keeps the response bounded no
     // matter how many samples fall in the window; the window functions report
     // what the limit cut off.
-    const rows = await this.client.execute<StackRowRaw>(
-      /* sql */ `
+    const query = /* sql */ `
       WITH
       ${
         snapshot
@@ -132,7 +134,7 @@ export class ProfilesRepository {
       stacks AS (
         SELECT
           StackHash                        AS stackHash,
-          ${SCRIPT_POSITIONS_SQL}          AS positions,
+          ${SCRIPT_POSITIONS_SQL}          AS positions,${this.releaseColumn()}
           any(FunctionNames)               AS functionNames,
           any(FileNames)                   AS fileNames,
           any(LineNumbers)                 AS lineNumbers,
@@ -143,7 +145,7 @@ export class ProfilesRepository {
           sum(${SAMPLE_WEIGHT_SQL})        AS weight
         FROM ${this.tableName}
         WHERE ${where.clause}
-        GROUP BY StackHash, positions
+        GROUP BY StackHash, positions${this.releaseKey()}
         HAVING weight > 0
       )
       SELECT
@@ -157,11 +159,15 @@ export class ProfilesRepository {
         toString(round(weight / snapshots))  AS value,
         toString(round(sum(weight) OVER () / snapshots)) AS totalValue,
         count() OVER ()                      AS stackCount,
-        snapshots
+        snapshots${this.releaseKey()}
       FROM stacks
       ORDER BY weight DESC, stackHash, positions
       LIMIT {limit:UInt32}
-    `,
+    `;
+    const rows = await this.client.execute<StackRowRaw>(
+      this.sourceMaps
+        ? withSourceMaps(query, this.tableName, where.clause, { sources: true })
+        : query,
       {
         ...where.params,
         limit: input.limit ?? PROFILE_STACK_LIMIT,
@@ -226,6 +232,17 @@ export class ProfilesRepository {
   /** The spans whose samples ran a function, heaviest first. */
   async exampleTraces(input: ProfileExampleTracesInput): Promise<ProfileExampleTrace[]> {
     const where = buildProfileWhere(input);
+    // With source maps the function is named as the flame graph shows it.
+    const functionNames = this.sourceMaps
+      ? resolvedFramesSql({
+          service: "ServiceName",
+          version: "ResourceAttributes['service.version']",
+          functionNames: "FunctionNames",
+          fileNames: "FileNames",
+          lineNumbers: "LineNumbers",
+          hexAddress: (i) => `hex(Addresses[${i}])`,
+        }).functionNames
+      : "FunctionNames";
     const rows = await this.client.execute<{
       traceId: string;
       spanId: string;
@@ -233,7 +250,12 @@ export class ProfilesRepository {
       rootSpanName: string;
       value: string | number;
     }>(
-      /* sql */ `
+      /* sql */ `${
+        this.sourceMaps
+          ? `
+      WITH ${sourceMapFramesSql(this.tableName, where.clause)}`
+          : ""
+      }
       SELECT
         TraceId AS traceId,
         SpanId AS spanId,
@@ -242,7 +264,7 @@ export class ProfilesRepository {
         toString(sum(${SAMPLE_WEIGHT_SQL})) AS value
       FROM ${this.tableName}
       WHERE TraceId != ''
-        AND has(FunctionNames, {functionName:String})
+        AND has(${functionNames}, {functionName:String})
         AND ${where.clause}
       GROUP BY traceId, spanId
       ORDER BY sum(${SAMPLE_WEIGHT_SQL}) DESC, traceId, spanId
@@ -319,10 +341,7 @@ export class ProfilesRepository {
       attributes: [],
     });
     const limit = input.limit ?? PROFILE_TIMELINE_SAMPLE_LIMIT;
-    const rows = await this.client.execute<
-      ProfileStackRow & { timestampsNs: string[]; periodNs: string | number }
-    >(
-      /* sql */ `
+    const query = /* sql */ `
       WITH samples AS (
         SELECT
           StackHash AS stackHash,
@@ -331,7 +350,7 @@ export class ProfilesRepository {
           LineNumbers,
           MappingFileNames,
           Addresses,
-          ${SCRIPT_POSITIONS_SQL} AS positions,
+          ${SCRIPT_POSITIONS_SQL} AS positions,${this.releaseColumn()}
           if(PeriodUnit = 'nanoseconds', Period, 0) AS period,
           arrayJoin(TimestampsUnixNano) AS ts
         FROM ${this.tableName}
@@ -348,11 +367,17 @@ export class ProfilesRepository {
         arrayMap(a -> hex(a), any(Addresses))    AS addresses,
         toString(count())                        AS value,
         arrayMap(t -> toString(t), arraySort(groupArray(ts))) AS timestampsNs,
-        max(period)                              AS periodNs
+        max(period)                              AS periodNs${this.releaseKey()}
       FROM samples
-      GROUP BY stackHash, positions
+      GROUP BY stackHash, positions${this.releaseKey()}
       ORDER BY count() DESC, stackHash, positions
-    `,
+    `;
+    const rows = await this.client.execute<
+      ProfileStackRow & { timestampsNs: string[]; periodNs: string | number }
+    >(
+      this.sourceMaps
+        ? withSourceMaps(query, this.tableName, where.clause, { sources: false })
+        : query,
       {
         ...where.params,
         limit,
@@ -365,6 +390,15 @@ export class ProfilesRepository {
       periodNs: rows.reduce((max, row) => Math.max(max, Number(row.periodNs)), 0),
       truncated: sampleCount >= limit,
     };
+  }
+
+  /** With source maps, browser stacks group by the release that picks their maps. */
+  private releaseColumn(): string {
+    return this.sourceMaps ? `\n          ${RELEASE_SQL} AS release,` : "";
+  }
+
+  private releaseKey(): string {
+    return this.sourceMaps ? ", release" : "";
   }
 
   async attributeKeys(input: AttributeKeysInput): Promise<AttributeKey[]> {
@@ -420,6 +454,11 @@ function fillBuckets(
 
 export interface ProfilesRepositoryOptions {
   tableName?: string;
+  /**
+   * Resolve browser frames through the source maps in `source_maps` and
+   * `source_map_segments`, which only the App stores.
+   */
+  sourceMaps?: boolean;
 }
 
 export type ProfilesRepositoryLike = Pick<

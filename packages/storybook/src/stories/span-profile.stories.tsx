@@ -64,9 +64,69 @@ const emptyRepo: ProfilesRepositoryLike = {
   spanTimeline: async () => ({ stacks: [], periodNs: 0, truncated: false }),
 };
 
-function Panel({ repo }: { repo: ProfilesRepositoryLike }) {
+// A browser span after source maps resolved most frames: long original names
+// and paths, a frame no map covered, and sample counts in the millions, in a
+// panel as narrow as the trace page gives it.
+const browserFrame = (name: string, file: string, line: number) => ({
+  name,
+  file,
+  line,
+  column: 0,
+});
+const browserBase = [
+  browserFrame("(anonymous)", "apps/storefront/src/main.tsx", 12),
+  browserFrame(
+    "submitCheckoutFormWithRetryAndAnalytics",
+    "apps/storefront/src/features/checkout/components/payment-step/use-submit-payment.ts",
+    1284,
+  ),
+];
+const browserStacks: ProfileStack[] = [
+  {
+    frames: [
+      ...browserBase,
+      browserFrame("calcularImpuestoSobreÉlRégimen", "apps/storefront/src/lib/impuestos.ts", 48),
+    ],
+    value: 1_284_317,
+    source: 0,
+  },
+  {
+    frames: [
+      ...browserBase,
+      {
+        name: "e",
+        file: "https://shop.example.com/assets/vendor-9f8e7d6c.js",
+        line: 1,
+        column: 48_213,
+      },
+    ],
+    value: 96_002,
+    source: 0,
+  },
+  {
+    frames: [
+      ...browserBase,
+      browserFrame("(anonymous)", "apps/storefront/src/features/checkout/format.ts", 7),
+    ],
+    value: 1,
+    source: 0,
+  },
+];
+const browserRepo: ProfilesRepositoryLike = {
+  ...repo,
+  listSampleTypes: async () => [{ sampleType: "samples", sampleUnit: "count" }],
+  stacks: async () => ({
+    stacks: browserStacks,
+    totalValue: browserStacks.reduce((sum, s) => sum + s.value, 0),
+    stackCount: browserStacks.length,
+    sources: [{ repository: "https://github.com/acme/storefront", revision: "4f2c9e1" }],
+  }),
+  spanTimeline: async () => ({ stacks: [], periodNs: 0, truncated: false }),
+};
+
+function Panel({ repo, width = 420 }: { repo: ProfilesRepositoryLike; width?: number }) {
   return (
-    <div className="flex h-[640px] w-[420px] flex-col border">
+    <div className="flex h-[640px] flex-col border" style={{ width }}>
       <SpanProfile
         repo={repo}
         traceId="c19d702e33dde89450b1d9454ac97a53"
@@ -93,3 +153,5 @@ export const WithTimeline: Story = {};
 export const WithoutTimestamps: Story = { args: { repo: noTimestampsRepo } };
 
 export const NoSamples: Story = { args: { repo: emptyRepo } };
+
+export const ResolvedBrowserFramesNarrow: Story = { args: { repo: browserRepo, width: 284 } };

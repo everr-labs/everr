@@ -212,6 +212,41 @@ describe("ProfilesRepository", () => {
     expect(execute.mock.calls[0]?.[1]).toMatchObject({ traceId: "trace", spanId: "span" });
   });
 
+  it.each([
+    [
+      "stacks",
+      (repo: ProfilesRepository) =>
+        repo.stacks({ timeRange, sampleType: "wall", sampleUnit: "nanoseconds" }),
+    ],
+    [
+      "a span's timeline",
+      (repo: ProfilesRepository) =>
+        repo.spanTimeline({
+          timeRange,
+          traceId: "trace",
+          spanId: "span",
+          sampleType: "wall",
+          sampleUnit: "nanoseconds",
+        }),
+    ],
+    [
+      "example traces",
+      (repo: ProfilesRepository) =>
+        repo.exampleTraces({
+          timeRange,
+          sampleType: "wall",
+          sampleUnit: "nanoseconds",
+          functionName: "render",
+        }),
+    ],
+  ])("reads source maps for %s only when asked to", async (_name, read) => {
+    const execute = vi.fn().mockResolvedValue([]);
+    await read(new ProfilesRepository({ execute }));
+    await read(new ProfilesRepository({ execute }, { sourceMaps: true }));
+    expect(execute.mock.calls[0]?.[0]).not.toContain("source_map");
+    expect(execute.mock.calls[1]?.[0]).toContain("source_map_segments");
+  });
+
   it("rejects an unsafe table name", () => {
     expect(
       () => new ProfilesRepository({ execute: vi.fn() }, { tableName: "profiles; DROP" }),
