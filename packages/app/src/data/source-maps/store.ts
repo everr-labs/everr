@@ -1,4 +1,4 @@
-import { insertRows } from "#app/lib/clickhouse-writer.ts";
+import { insertRows, insertRowStream } from "#app/lib/clickhouse-writer.ts";
 import { retentionForOrg } from "#app/lib/retention.server.ts";
 import { decodeSourceMap } from "./decode";
 
@@ -22,19 +22,22 @@ export interface SourceMapUpload {
  * makes them visible. Storing the same map again converges on the same rows.
  * Throws SourceMapError for a map that cannot be stored.
  */
-export async function storeSourceMap(upload: SourceMapUpload): Promise<{ mapId: string }> {
+export async function storeSourceMap(
+  upload: SourceMapUpload,
+): Promise<{ mapId: string; segments: number }> {
   const { mapId, segments } = decodeSourceMap(upload.map, upload.mapDir);
   const retention = await retentionForOrg(upload.organizationId);
   const stamp = {
-    organizationId: upload.organizationId,
     uploaded_at: new Date().toISOString(),
     retention_days: Math.max(retention.tracesDays, retention.logsDays, retention.profilesDays),
   };
   const settings = { date_time_input_format: "best_effort" } as const;
-
-  await insertRows(
+  await insertRowStream(
     "source_map_segments",
-    segments.map((segment) => ({ ...stamp, map_id: mapId, ...segment })),
+    upload.organizationId,
+    (function* () {
+      for (const segment of segments) yield { ...stamp, map_id: mapId, ...segment };
+    })(),
     settings,
   );
   await insertRows(
@@ -42,6 +45,7 @@ export async function storeSourceMap(upload: SourceMapUpload): Promise<{ mapId: 
     [
       {
         ...stamp,
+        organizationId: upload.organizationId,
         service: upload.service,
         bundle_path: upload.bundlePath,
         version: upload.version,
@@ -52,5 +56,5 @@ export async function storeSourceMap(upload: SourceMapUpload): Promise<{ mapId: 
     ],
     settings,
   );
-  return { mapId };
+  return { mapId, segments: segments.length };
 }

@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { storage } from "@composition/storage";
 import { env } from "#app/env/index.ts";
 import { createClient } from "#app/lib/clickhouse-client.ts";
@@ -33,6 +34,27 @@ export async function insertRows<T extends { organizationId: string }>(
       format: "JSONEachRow",
       clickhouse_settings,
     }),
+  );
+}
+
+/**
+ * Insert one organization's rows in a single request, serializing each row as
+ * it is sent instead of holding them all as JSON first.
+ */
+export async function insertRowStream(
+  table: string,
+  organizationId: string,
+  rows: Iterable<Record<string, unknown>>,
+  clickhouse_settings?: InsertSettings,
+): Promise<void> {
+  const tenantId = storage.telemetryTenantId(organizationId);
+  const values = Readable.from(
+    (function* () {
+      for (const row of rows) yield tenantId === undefined ? row : { ...row, tenant_id: tenantId };
+    })(),
+  );
+  await instrumentClickhouseOperation({ client: "admin", operation: "INSERT" }, () =>
+    clickhouseAdmin.insert({ table, values, format: "JSONEachRow", clickhouse_settings }),
   );
 }
 

@@ -69,6 +69,24 @@ Choose a browser `service.name` distinct from the server's, per `resources.md`, 
 
 If the page already has a `LoggerProvider` for other reasons, keep it and let `@everr/otel-web` run its own pipeline alongside; they do not conflict. Do not hand-roll `window` error listeners to feed the existing provider, and do not add `@everr/otel-errors`: that package is Node-only.
 
+### Source Maps For Remote Builds
+
+Production error stacks and profile frames are minified. When remote export is selected, add a source map upload after each production build, where it runs (CI or the deploy script):
+
+1. Emit maps beside the bundles without exposing them: Vite `build: { sourcemap: "hidden" }`, webpack `devtool: "hidden-source-map"`, esbuild `--sourcemap=external`.
+2. Set `serviceVersion` from a build-time value that changes per build, such as the commit SHA (`VITE_RELEASE`).
+3. Upload with the same service name and version:
+
+   ```bash
+   everr sourcemaps upload dist --service <browser-service-name> --version "$VITE_RELEASE"
+   ```
+
+   In CI it needs `EVERR_API_KEY` (an API key with the **Manage as code** capability, from the user) and `EVERR_API_URL`. Add `--url-prefix /static/` when the build is served under a path.
+
+4. Optionally delete the maps after the upload: `find dist -name '*.map' -delete`.
+
+`--version` must equal `serviceVersion`, or no map is used. Without `serviceVersion`, the SDK reports its own version. Skip this step for local-only setups.
+
 ## Validation
 
 - Trigger the instrumented path in a real browser, then follow [Validation](validation.md) using the query command for the selected destination, filtered by the browser `ServiceName`, environment, fresh time window, and marker when available.

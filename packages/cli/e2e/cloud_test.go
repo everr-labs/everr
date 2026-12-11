@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,7 @@ import (
 // request is what a cloudServer route saw.
 type request struct {
 	Header http.Header
+	Query  url.Values
 	Body   string
 }
 
@@ -43,7 +45,7 @@ func newCloudServer(t *testing.T, routes map[string]reply) *cloudServer {
 		key := r.Method + " " + r.URL.Path
 		body, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
-		s.seen[key] = append(s.seen[key], request{Header: r.Header.Clone(), Body: string(body)})
+		s.seen[key] = append(s.seen[key], request{Header: r.Header.Clone(), Query: r.URL.Query(), Body: string(body)})
 		route, ok := s.routes[key]
 		s.mu.Unlock()
 		if !ok {
