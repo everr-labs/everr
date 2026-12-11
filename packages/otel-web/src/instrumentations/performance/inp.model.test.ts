@@ -218,3 +218,21 @@ it("includes the entries that wait for the idle period in the INP", () => {
   expect(out.spans.map((s) => s.id)).toEqual([7]);
   expect(out.inp).toEqual({ id: 7, value: 250 });
 });
+
+// The paint that a later entry moves the interaction to has a span of another
+// interaction. The vital still names the span that counted its interaction.
+it("joins the INP to its own span when a later paint has another span", () => {
+  run([
+    { op: "batch", entries: [{ id: 7, paint: 1100, duration: 250 }] },
+    { op: "idle" },
+    { op: "settle" },
+    { op: "batch", entries: [{ id: 14, paint: 1200, duration: 300 }] },
+    { op: "idle" },
+    { op: "settle" },
+    { op: "batch", entries: [{ id: 7, paint: 1200, duration: 350 }] },
+    { op: "idle" },
+    { op: "hide" },
+  ]);
+  expect(out.spans.map((s) => s.id)).toEqual([7, 14]);
+  expect(out.inp).toEqual({ id: 7, value: 350 });
+});
