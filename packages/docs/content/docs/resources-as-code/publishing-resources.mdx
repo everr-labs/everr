@@ -43,7 +43,9 @@ Apply each repo independently with `everr apply ./everr`, once per repo; each st
 
 ## If you apply from CI
 
-Install the CLI with `everr-action` (CI runners don't include it), then set `EVERR_API_KEY` to an org API key with the `apply` scope: the same `ek_` keys you mint for ingest; the Capabilities column shows what each key can do (the legacy `EVERR_API_TOKEN` is still accepted). Outside CI, `everr apply` uses the session saved by `everr cloud login` and prints the destination org before writing.
+Install the CLI with `everr-action` (CI runners don't include it), then set `EVERR_API_KEY` to an org API key with the `apply` scope. The Capabilities column shows what each `ek_` key can do. The legacy `EVERR_API_TOKEN` is still accepted. A key uses its own organization and rejects a conflicting `--org` or Git link.
+
+With a saved login, `everr apply` and `everr resources` use the [same organization selection](/docs/reference/cli#choose-an-organization) as queries. Check it with `everr cloud status` or supply `--org <id>` on the command. The target stays fixed from the initial diff through confirmation. The Repoid identifies which resources the repository owns within that organization.
 
 With an API key, `EVERR_API_URL` selects the installation. If omitted, the CLI uses the URL in its saved session. CI runners without a saved session must supply both `EVERR_API_KEY` and `EVERR_API_URL`; see [Apply](/docs/reference/cli#apply).
 

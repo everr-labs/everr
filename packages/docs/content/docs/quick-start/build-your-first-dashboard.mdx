@@ -12,13 +12,14 @@ This guide uses [telemetry sent to Everr Cloud](/docs/quick-start/send-productio
 
 ## Connect the CLI to Cloud
 
-Run this once and select the organization receiving your app's telemetry:
+Sign in once and check that the selected organization receives your app's telemetry.
 
 ```sh
 everr cloud login
+everr cloud status
 ```
 
-Your saved session lets the CLI query telemetry and publish resources. Run `everr cloud status` to check the installation and organization. To switch installations, run `everr cloud login --url <app-url>`. See [Authentication](/docs/reference/cli#authentication-and-remote-queries) for session details and [Publishing resources](/docs/resources-as-code/publishing-resources) for automation.
+Your saved session lets the CLI query telemetry and publish resources. To use a different organization for this Git clone, find its ID with `everr cloud org list` and run `everr cloud link --org <id>`. To switch installations, run `everr cloud login --url <app-url>`. See [Authentication](/docs/reference/cli#authentication-and-remote-queries) for session details and [Publishing resources](/docs/resources-as-code/publishing-resources) for automation.
 
 ## Use your coding agent
 

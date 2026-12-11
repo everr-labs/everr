@@ -11,16 +11,36 @@ everr cloud status --json
 everr cloud logout
 ```
 
-Approve the login in your browser and select an organization. The onboarding page
-copies a command with the installation URL. Use `--no-open` to print the
-authorization URL without opening a browser.
+Approve the login in your browser. The CLI selects your only organization
+automatically or asks you to choose a default in the terminal if needed.
+The onboarding command includes the installation URL and `--org <id>` to set
+that workspace as your default. Use `--no-open` to print the authorization URL
+without opening a browser.
 
-The CLI saves one session containing the API URL and token. A successful login
-replaces it; failed logins preserve the previous session. Without `--url`, login
+The CLI saves one login and remembers defaults by account and installation.
+A successful login replaces the previous session. Without `--url`, login
 reuses the saved URL or the build's default when no session exists. Login does not
 create or read repository target configuration. To switch installations or
 accounts, authenticate again with `everr cloud login`. Remote queries use
 `everr cloud query`, including self-hosted installations.
+
+Use the IDs from `everr cloud org list` to switch organizations without signing
+in again. For example, from a client repository:
+
+```sh
+everr cloud org use --org org_personal
+everr cloud link --org org_client
+everr cloud link --check
+everr cloud status --json
+everr cloud query "SELECT count() FROM logs" --org org_personal
+```
+
+Queries, recordings, status, resources and apply honor `--org` for one command,
+then the current clone's local Git setting (`everr.orgId`), then your personal
+default. A link is shared by linked worktrees and stays local to the clone.
+An inaccessible target stops the command. Use `everr cloud org list --json`
+to discover valid IDs even when the link is stale. Older logins require one
+new login before you can switch organizations.
 
 `everr cloud recording show --stream <id> --at <time>` prints the page of a
 recorded browser visit just after a moment, as a bounded outline for agents.
@@ -37,7 +57,9 @@ with an absolute path. Existing session files remain readable.
 
 Use `everr cloud status` to check the installation, account, organization, and
 ingestion endpoint. `--json` returns `url`, account and organization identity, and
-`ingestEndpoint` from the server. Cloud advertises its hosted ingest
+`ingestEndpoint` from the server. `orgSource` indicates which selection won
+(`flag`, `git-local`, or `default`). Git selections also report `configPath`.
+Cloud advertises its hosted ingest
 endpoint; self-hosted installations advertise `EVERR_PUBLIC_INGEST_URL`. A null
 endpoint means it is unconfigured or unavailable on an older server. The ingestion
 endpoint is not stored in the session file. Save it in the application's exporter
@@ -46,7 +68,8 @@ can differ. Ordinary queries use the saved session directly.
 
 For unattended `apply`, set `EVERR_API_KEY` (or the deprecated `EVERR_API_TOKEN`)
 and `EVERR_API_URL`. With a key, an omitted URL falls back to the saved session's
-URL. Other remote commands use the saved session. Exporters use separate ingestion
+URL. The key determines the organization. An explicit target or Git link must
+match it. Other remote commands use the saved session. Exporters use separate ingestion
 keys rather than the CLI session token.
 
 Local commands and the local UI operate independently of remote login. They read
@@ -68,8 +91,6 @@ Detached supervisor and collector output goes to `~/Library/Logs/everr/local.log
 `everr local status` checks both `/health` responses for the expected service, protocol, version, readiness, and instance ID. It prints the same OTLP, SQL, and UI rows as startup, showing a URL for a running service or its state in place of the URL otherwise. It distinguishes starting, stopped, unrecognized listeners, and connection failures, warns about mismatched instances, and exits with code 2 unless the collector and UI are a matching ready instance.
 
 `everr local ui` opens the configured local UI URL in your default browser and prints `ui: <url>`. It requires the same matching ready instance as `local status`. Otherwise, it reports the same diagnostics and exits with code 2, without starting services. If browser launch fails, it exits with code 1 and prints the URL to open manually.
-
-`everr cloud status` checks the saved session with its installation and prints the current user's name, email, organization, installation URL, and ingestion endpoint as `Name:`, `Email:`, `Organization:`, `Installation:`, and `Ingestion endpoint:` rows. `--json` returns these connection details as JSON. Missing or expired sessions and request failures produce an error without changing the saved session. The command does not print the session token.
 
 Install bundled agent skills for your project with `everr skills install --all --project`. Start local telemetry with `everr local start`. Installation sign-in and ingest keys are separate follow-up steps when you want remote telemetry or CI.
 

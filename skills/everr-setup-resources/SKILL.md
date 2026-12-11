@@ -9,6 +9,8 @@ Use the CLI's saved login session. Run commands with the access already availabl
 
 Remote commands use the API URL and token in the saved session. A new agent session reuses that login. Use `everr cloud status --json` to confirm the installation and account or obtain the UI URL; switch installations with `everr cloud login --url <app-url>`.
 
+Check `organizationId` and `orgSource` for the working directory. Both `everr resources` and `everr apply` use `--org <id>`, then the clone's local Git setting `everr.orgId`, then the personal default. For a named organization, look up the ID with `everr cloud org list --json` and pass it consistently to reads, dry runs, previews, and writes. Ask when the intended organization is ambiguous. Do not change defaults or links unless asked. An API key uses its own organization and rejects a conflicting flag or link.
+
 `everr apply` uses the saved login or `EVERR_API_KEY` for unattended application (`EVERR_API_TOKEN` remains an alias). `everr resources` and `everr cloud query` use the login. Follow the CLI's reauthentication hint, or use the installation's onboarding login command for first setup.
 
 Discover real query columns with `everr cloud query "DESCRIBE TABLE traces"` or the `everr-use-telemetry` skill before authoring resource queries.

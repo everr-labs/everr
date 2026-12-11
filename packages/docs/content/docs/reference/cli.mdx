@@ -35,21 +35,50 @@ everr cloud status
 everr cloud logout
 ```
 
-The session file contains only the API URL and token. It is stored at `~/Library/Application Support/everr/session.json` on macOS or `${XDG_CONFIG_HOME:-~/.config}/everr/session.json` on Linux. `EVERR_CONFIG_DIR` overrides the directory and must be an absolute path. Debug builds use `session-dev.json` and default to `http://localhost:5173` when no session is saved. Login does not create repository configuration.
+The CLI stores your session and personal defaults in `~/Library/Application Support/everr/session.json` on macOS or `${XDG_CONFIG_HOME:-~/.config}/everr/session.json` on Linux. `EVERR_CONFIG_DIR` overrides the directory and must be an absolute path. Debug builds use `session-dev.json` and default to `http://localhost:5173` when no session is saved. Login does not create repository configuration.
 
 CLI sessions authenticate queries and resource management. Application exporters use separate ingestion keys and an explicitly configured ingestion endpoint.
+
+### Choose an organization
+
+Approve the login in your browser. The CLI remembers your default for each account and installation. If you have one organization, the CLI selects it automatically. If you have several and no valid default, choose one in the terminal or pass `--org <id>` to login. In a non-interactive shell you can sign in first and set the default later.
+
+For example, to keep a personal default while working on a client project, run these commands from the client's Git checkout. Replace the sample IDs with the IDs from the first command.
+
+```sh
+everr cloud org list
+everr cloud org use --org org_personal
+everr cloud link --org org_client
+everr cloud status --json
+everr cloud query "SELECT count() FROM logs" --org org_personal
+everr cloud link --check
+```
+
+Status, queries, recordings, `everr resources`, and `everr apply` use the first available selection in this order.
+
+1. `--org <id>` applies to this command only.
+2. The current Git clone's `everr.orgId` applies in every subdirectory and linked worktree. A fresh clone has no link.
+3. Your personal default applies everywhere else.
+
+The example query runs against your personal organization. The next query in the client checkout uses the client organization again. If a selected organization is inaccessible or the Git setting is invalid, the command stops. Use `everr cloud org list` to find a valid ID and repair the link with `everr cloud link --org <id>`. To remove the link, run `git config --local --unset-all everr.orgId`.
+
+Older logins remain limited to their original organization. Sign in again to switch organizations. Self-hosted installations need a version that supports organization selection to use a link or an explicit target.
 
 ## Cloud
 
 These commands also work with the self-hosted installation selected by the saved session:
 
 - `everr cloud login`: authenticate in your browser and save one session
+  - `--org <id>`: set the personal default for this account and installation
   - `--url <app-url>`: select another installation. Without this flag, login reuses the saved session's URL or the build default.
   - `--no-open`: print the authorization URL without opening a browser
-- `everr cloud logout`: revoke the saved session and remove the local session file
-- `everr cloud status [--json]`: check the saved session and show the current identity, app URL, and ingestion endpoint
-  - Prints `Name:`, `Email:`, `Organization:`, `Installation:`, and `Ingestion endpoint:` rows. Missing or expired sessions and request failures produce an error without changing the saved session.
-  - `--json`: return `url`, account and organization identity, and `ingestEndpoint`, without the token
+- `everr cloud logout`: revoke the saved session and clear the local login
+- `everr cloud org list [--json]`: list memberships, even if your checkout points to an inaccessible organization. JSON returns an array of `id`, `name`, and `isDefault` values.
+- `everr cloud org use [--org <id>]`: set the personal default by ID or choose it interactively. Existing project links stay in effect.
+- `everr cloud link [--org <id>]`: verify an existing link or create one in the current Git clone. Supply an ID to replace a link. With multiple organizations, creating a link non-interactively requires an ID.
+- `everr cloud link --check`: verify the link without making changes. A missing or invalid link returns a nonzero exit code.
+- `everr cloud status [--json] [--org <id>]`: check the current identity, organization, selection source, app URL, and ingestion endpoint
+  - `--json` includes `url`, `organizationId`, `organizationName`, `ingestEndpoint`, and `orgSource` (`flag`, `git-local`, or `default`). A Git selection also includes `configPath`. The token stays private.
 - `everr cloud query "<SQL>"`: run read-only SQL against the saved session's installation
   - `--format <json|ndjson|table>`: choose the output format (default: `table` in a terminal, `ndjson` otherwise)
 - `everr cloud recording show --stream <id> --at <time>`: print the page of a recorded browser visit 0.75 seconds after a moment, as an outline: its elements, their state, and the text the app did not mask. Clicks, requests, errors, and navigations are in traces and logs: read them with `everr cloud query`. See [Session replay](/docs/session-replay/record-and-replay-sessions#use-replays-with-your-coding-agent)
@@ -119,6 +148,8 @@ The Repoid is inferred from the repository's `origin` remote and normalized to `
 - `--adopt`: adopt resources in the applied directory that another Repoid currently owns. Use `--dry-run` first to review the ownership changes.
 
 Apply uses the saved login session by default. For unattended runs, set `EVERR_API_KEY` to an Organization API Key with the `apply` capability; `EVERR_API_TOKEN` remains a deprecated alias. With a key, `EVERR_API_URL` selects the installation, falling back to the URL in the saved session when omitted. A runner without a saved session must supply `EVERR_API_URL`.
+
+An API key always uses its own organization. If you supply `--org <id>` or run from a linked checkout, the selected ID must match the key's organization. A personal default has no effect on a key-authenticated apply.
 
 ### Inspect and manage live resources
 

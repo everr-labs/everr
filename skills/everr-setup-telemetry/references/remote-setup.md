@@ -4,10 +4,10 @@ Use this for setup or connection troubleshooting with Everr Cloud or a self-host
 
 ## Resolve the connection once during setup
 
-1. Run `everr cloud status --json`. The CLI uses the API URL and token from its saved session. Confirm the returned `url` and organization identity match the requested destination.
-2. If authentication is missing or expired, follow the CLI's login hint. For first setup or switching installations, copy the installation's onboarding login command, or run `everr cloud login --url <app-url>`. Choose the requested organization in the browser. A successful login replaces the previous session; a failed login preserves it.
+1. Run `everr cloud status --json`. Confirm `url`, `organizationId`, and `orgSource` match the requested destination. A project link in local Git configuration overrides the personal default. For a named organization, use `everr cloud org list --json` to find its ID and pass `--org <id>` to status and verification queries. Ask if the choice is ambiguous.
+2. If authentication is missing or expired, follow the CLI's login hint. For first setup or switching installations, copy the installation's onboarding login command, or run `everr cloud login --url <app-url>`. Approve the account in the browser and choose the default in the terminal if prompted. A successful login replaces the previous session. Check the effective destination again after login.
 3. Use the returned `ingestEndpoint` as the exporter's OTLP/HTTP base URL. If it is null, ask the installation administrator to configure `EVERR_PUBLIC_INGEST_URL`, or update an older server that does not advertise it. Resolve this before configuring remote export. The app URL and ingestion endpoint can have different hosts or ports.
-4. Save the resolved endpoint in the application's configuration and document it under **Telemetry**. Keep secret key values in a secret manager or ignored local environment file. The CLI session file stores only the API URL and token; status fetches the ingestion endpoint from the server.
+4. Save the resolved endpoint in the application's configuration and document it under **Telemetry**. Keep secret key values in a secret manager or ignored local environment file. Status fetches the ingestion endpoint from the server.
 
 Later agent sessions reuse the login, exporter configuration, and telemetry documentation. Ordinary `everr cloud query` commands need no discovery preflight. Repeat discovery when setting up another destination, troubleshooting a connection, or refreshing an endpoint that the operator changed.
 

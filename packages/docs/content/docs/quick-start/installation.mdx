@@ -59,7 +59,7 @@ From your repository, run `everr cloud login` to connect to [Everr Cloud](https:
 everr cloud login --url https://observability.acme.com
 ```
 
-Approve the login in your browser and choose your organization. The CLI saves one session in your user configuration directory. A later successful login replaces that session.
+Approve the login in your browser. The CLI selects your only organization automatically or prompts for a default in the terminal if needed. Run `everr cloud org list` to find IDs and `everr cloud link --org <id>` to associate your current Git clone with an organization. The CLI saves one session in your user configuration directory. A later successful login replaces that session.
 
 Run `everr cloud status` to check the current installation, account, organization, and ingestion endpoint. To switch installations, run `everr cloud login --url <app-url>` again. See [Authentication](/docs/reference/cli#authentication-and-remote-queries) for session storage and login options.
 

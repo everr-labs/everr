@@ -19,9 +19,11 @@ The page a user saw at a moment comes from `everr cloud recording show`. Everyth
 
 ## Saved connection
 
-Remote queries use the API URL and token in the saved session, independently of the current directory. A new agent session reuses that login. Switch installations or accounts by authenticating again with `everr cloud login --url <app-url>`.
+Remote queries reuse the saved account and installation. Switch installations or accounts by authenticating again with `everr cloud login --url <app-url>`. The organization comes from `--org <id>`, then the current clone's local Git setting `everr.orgId`, then the personal default.
 
-Use `everr cloud status --json` when diagnosing a connection or resolving the remote UI URL and ingestion endpoint. It fetches `url`, account and organization identity, and `ingestEndpoint` from the server. Follow the CLI's login instructions when authentication expires. Discovery is not a prerequisite for every query.
+For a named organization, resolve its ID with `everr cloud org list --json` and pass the same `--org <id>` to queries and recording reads throughout the task. For “this project”, use the checkout's link. If several organizations could own the project and there is no clear link, ask the user. Membership alone does not establish ownership. Leave the user's default and Git link unchanged unless asked.
+
+Use `everr cloud status --json` when diagnosing a connection or resolving the remote UI URL and ingestion endpoint. Check `url`, `organizationId`, `organizationName`, `orgSource` (`flag`, `git-local`, or `default`), and `ingestEndpoint`. A stale link is a targeting error. Do not retry against the default. Follow the CLI's login instructions when authentication expires. Discovery is not a prerequisite for every query.
 
 ## Choose The Source
 
