@@ -207,6 +207,29 @@ describe("slow interactions", () => {
     expect(slow()).toHaveLength(1);
   });
 
+  it("emits one record for the interactions that end on the same paint", () => {
+    // Chrome on Windows gives one start time to a fast burst of keys. The keys
+    // wait for the same long task and end on the same paint.
+    feed([
+      { name: "keydown", duration: 300, interactionId: 7 },
+      { name: "keydown", duration: 304, interactionId: 14 },
+      { name: "keydown", duration: 296, interactionId: 21 },
+      { name: "keydown", duration: 240, interactionId: 28, startTime: 1_400 },
+    ]);
+    settle();
+    // A late key of the same paint sends nothing. It is the longest
+    // interaction, so the INP vital joins to the span of its paint.
+    feed([{ name: "keydown", duration: 306, interactionId: 35 }]);
+    settle();
+    hide();
+
+    expect(slow().map((s) => s.attrs["everr.browser.interaction.id"])).toEqual([14, 28]);
+    expect(slow()[0].duration).toBe(304);
+    expect(slow()[0].attrs["everr.browser.interaction.count"]).toBe(3);
+    expect(slow()[1].attrs["everr.browser.interaction.count"]).toBe(1);
+    expect(vitals()[0].attrs?.["everr.browser.interaction.id"]).toBe(14);
+  });
+
   it("ignores interactions under 200ms", () => {
     feed([{ duration: 120 }]);
     settle();
