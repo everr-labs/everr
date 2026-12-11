@@ -15,6 +15,7 @@ import { Route as Char91DotChar93wellKnownOauthAuthorizationServerRouteImport } 
 import { Route as Char91DotChar93wellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known/oauth-protected-resource'
 import { Route as routesAuthenticated_organizationRouteImport } from './routes/_authenticated/-_organization'
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
+import { Route as AuthenticatedDeviceRouteImport } from './routes/_authenticated/device'
 import { Route as routesAuthenticatedSettingsRouteImport } from './routes/_authenticated/-settings'
 import { Route as WelcomeGuestRouteImport } from './routes/_welcome/_guest'
 import { Route as routesWelcome_signedInRouteImport } from './routes/_welcome/-_signedIn'
@@ -28,7 +29,6 @@ import { Route as McpConsentRouteImport } from './routes/mcp/consent'
 import { Route as WebhookGithubRouteImport } from './routes/webhook/github'
 import { Route as routesAuthenticatedOrganization_dashboardRouteImport } from './routes/_authenticated/_organization/-_dashboard'
 import { Route as AuthenticatedOrganizationApiKeysRouteImport } from './routes/_authenticated/_organization/api-keys'
-import { Route as AuthenticatedOrganizationDeviceRouteImport } from './routes/_authenticated/_organization/device'
 import { Route as AuthenticatedOrganizationGithubRouteImport } from './routes/_authenticated/_organization/github'
 import { Route as AuthenticatedOrganizationUsersManagementRouteImport } from './routes/_authenticated/_organization/users-management'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
@@ -37,6 +37,8 @@ import { Route as appRoutesWelcomeSignedInAccessRequiredRouteImport } from './ap
 import { Route as WelcomeAuthErrorRouteImport } from './routes/_welcome/auth/error'
 import { Route as WelcomeInviteDotinvitationIdRouteImport } from './routes/_welcome/invite.$invitationId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCliAccountRouteImport } from './routes/api/cli/account'
+import { Route as ApiCliCapabilitiesRouteImport } from './routes/api/cli/capabilities'
 import { Route as ApiCliMeRouteImport } from './routes/api/cli/me'
 import { Route as ApiCliResourcesRouteImport } from './routes/api/cli/resources'
 import { Route as ApiCliSqlRouteImport } from './routes/api/cli/sql'
@@ -61,10 +63,15 @@ import { Route as AuthenticatedSettingsOrganizationAppAccessApiKeysRouteImport }
 import { Route as AuthenticatedSettingsOrganizationAppAccessGeneralRouteImport } from './routes/_authenticated/settings/organization/_appAccess/general'
 import { Route as AuthenticatedSettingsOrganizationAppAccessIntegrationsRouteImport } from './routes/_authenticated/settings/organization/_appAccess/integrations'
 import { Route as AuthenticatedSettingsOrganizationAppAccessMembersRouteImport } from './routes/_authenticated/settings/organization/_appAccess/members'
+import { Route as ApiCliOrgsOrgIdApplyRouteImport } from './routes/api/cli/orgs/$orgId/apply'
+import { Route as ApiCliOrgsOrgIdMeRouteImport } from './routes/api/cli/orgs/$orgId/me'
+import { Route as ApiCliOrgsOrgIdResourcesRouteImport } from './routes/api/cli/orgs/$orgId/resources'
+import { Route as ApiCliOrgsOrgIdSqlRouteImport } from './routes/api/cli/orgs/$orgId/sql'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs'
+import { Route as ApiCliOrgsOrgIdRecordingsSegmentsRouteImport } from './routes/api/cli/orgs/$orgId/recordings/segments'
 import { Route as ApiCliResourcesKindProjectSlugRouteImport } from './routes/api/cli/resources/$kind/$project/$slug'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/logs'
@@ -91,9 +98,11 @@ import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewa
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace'
+import { Route as ApiCliOrgsOrgIdResourcesKindProjectSlugRouteImport } from './routes/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project.$slug'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in.$slug'
+import { Route as ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRouteImport } from './routes/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project.$slug.index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in.$slug.index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project.$slug.index'
@@ -131,6 +140,11 @@ const routesAuthenticated_organizationRoute =
 const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => routes_authenticatedRoute,
+} as any)
+const AuthenticatedDeviceRoute = AuthenticatedDeviceRouteImport.update({
+  id: '/device',
+  path: '/device',
   getParentRoute: () => routes_authenticatedRoute,
 } as any)
 const routesAuthenticatedSettingsRoute =
@@ -198,12 +212,6 @@ const AuthenticatedOrganizationApiKeysRoute =
     path: '/api-keys',
     getParentRoute: () => routesAuthenticated_organizationRoute,
   } as any)
-const AuthenticatedOrganizationDeviceRoute =
-  AuthenticatedOrganizationDeviceRouteImport.update({
-    id: '/device',
-    path: '/device',
-    getParentRoute: () => routesAuthenticated_organizationRoute,
-  } as any)
 const AuthenticatedOrganizationGithubRoute =
   AuthenticatedOrganizationGithubRouteImport.update({
     id: '/github',
@@ -249,6 +257,16 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCliAccountRoute = ApiCliAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => ApiCliRoute,
+} as any)
+const ApiCliCapabilitiesRoute = ApiCliCapabilitiesRouteImport.update({
+  id: '/capabilities',
+  path: '/capabilities',
+  getParentRoute: () => ApiCliRoute,
 } as any)
 const ApiCliMeRoute = ApiCliMeRouteImport.update({
   id: '/me',
@@ -383,6 +401,27 @@ const AuthenticatedSettingsOrganizationAppAccessMembersRoute =
     path: '/members',
     getParentRoute: () => AuthenticatedSettingsOrganizationAppAccessRoute,
   } as any)
+const ApiCliOrgsOrgIdApplyRoute = ApiCliOrgsOrgIdApplyRouteImport.update({
+  id: '/orgs/$orgId/apply',
+  path: '/orgs/$orgId/apply',
+  getParentRoute: () => ApiCliRoute,
+} as any)
+const ApiCliOrgsOrgIdMeRoute = ApiCliOrgsOrgIdMeRouteImport.update({
+  id: '/orgs/$orgId/me',
+  path: '/orgs/$orgId/me',
+  getParentRoute: () => ApiCliRoute,
+} as any)
+const ApiCliOrgsOrgIdResourcesRoute =
+  ApiCliOrgsOrgIdResourcesRouteImport.update({
+    id: '/orgs/$orgId/resources',
+    path: '/orgs/$orgId/resources',
+    getParentRoute: () => ApiCliRoute,
+  } as any)
+const ApiCliOrgsOrgIdSqlRoute = ApiCliOrgsOrgIdSqlRouteImport.update({
+  id: '/orgs/$orgId/sql',
+  path: '/orgs/$orgId/sql',
+  getParentRoute: () => ApiCliRoute,
+} as any)
 const AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRoute =
   AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteImport.update(
     {
@@ -413,6 +452,12 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute =
     path: '/runs',
     getParentRoute: () =>
       AuthenticatedOrganizationDashboardAppAccessProvisionedRoute,
+  } as any)
+const ApiCliOrgsOrgIdRecordingsSegmentsRoute =
+  ApiCliOrgsOrgIdRecordingsSegmentsRouteImport.update({
+    id: '/orgs/$orgId/recordings/segments',
+    path: '/orgs/$orgId/recordings/segments',
+    getParentRoute: () => ApiCliRoute,
   } as any)
 const ApiCliResourcesKindProjectSlugRoute =
   ApiCliResourcesKindProjectSlugRouteImport.update({
@@ -642,6 +687,12 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRout
         AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute,
     } as any,
   )
+const ApiCliOrgsOrgIdResourcesKindProjectSlugRoute =
+  ApiCliOrgsOrgIdResourcesKindProjectSlugRouteImport.update({
+    id: '/$kind/$project/$slug',
+    path: '/$kind/$project/$slug',
+    getParentRoute: () => ApiCliOrgsOrgIdResourcesRoute,
+  } as any)
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute =
   AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRouteImport.update(
     {
@@ -669,6 +720,12 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboard
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRoute,
     } as any,
   )
+const ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute =
+  ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRouteImport.update({
+    id: '/adopt',
+    path: '/adopt',
+    getParentRoute: () => ApiCliOrgsOrgIdResourcesKindProjectSlugRoute,
+  } as any)
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute =
   AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRouteImport.update(
     {
@@ -747,6 +804,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-authorization-server': typeof Char91DotChar93wellKnownOauthAuthorizationServerRouteWithChildren
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
   '/account': typeof AuthenticatedAccountRoute
+  '/device': typeof AuthenticatedDeviceRoute
   '/settings': typeof routesAuthenticatedSettingsRouteWithChildren
   '/setup': typeof appRoutesWelcomeSetupRoute
   '/api/apply': typeof ApiApplyRoute
@@ -757,7 +815,6 @@ export interface FileRoutesByFullPath {
   '/mcp/consent': typeof McpConsentRoute
   '/webhook/github': typeof WebhookGithubRoute
   '/api-keys': typeof AuthenticatedOrganizationApiKeysRoute
-  '/device': typeof AuthenticatedOrganizationDeviceRoute
   '/github': typeof AuthenticatedOrganizationGithubRoute
   '/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
   '/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
@@ -765,6 +822,8 @@ export interface FileRoutesByFullPath {
   '/auth/error': typeof WelcomeAuthErrorRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cli/account': typeof ApiCliAccountRoute
+  '/api/cli/capabilities': typeof ApiCliCapabilitiesRoute
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
@@ -787,7 +846,12 @@ export interface FileRoutesByFullPath {
   '/settings/organization/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
   '/settings/organization/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
   '/settings/organization/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
+  '/api/cli/orgs/$orgId/apply': typeof ApiCliOrgsOrgIdApplyRoute
+  '/api/cli/orgs/$orgId/me': typeof ApiCliOrgsOrgIdMeRoute
+  '/api/cli/orgs/$orgId/resources': typeof ApiCliOrgsOrgIdResourcesRouteWithChildren
+  '/api/cli/orgs/$orgId/sql': typeof ApiCliOrgsOrgIdSqlRoute
   '/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
+  '/api/cli/orgs/$orgId/recordings/segments': typeof ApiCliOrgsOrgIdRecordingsSegmentsRoute
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteWithChildren
   '/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteWithChildren
@@ -809,6 +873,7 @@ export interface FileRoutesByFullPath {
   '/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
   '/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren
   '/alerts/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/dashboards/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/runbooks/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
@@ -816,6 +881,7 @@ export interface FileRoutesByFullPath {
   '/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
   '/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteWithChildren
   '/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteWithChildren
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute
   '/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/dashboards/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/dashboards/built-in/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
@@ -830,6 +896,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-authorization-server': typeof Char91DotChar93wellKnownOauthAuthorizationServerRouteWithChildren
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
   '/account': typeof AuthenticatedAccountRoute
+  '/device': typeof AuthenticatedDeviceRoute
   '/setup': typeof appRoutesWelcomeSetupRoute
   '/api/apply': typeof ApiApplyRoute
   '/api/cli': typeof ApiCliRouteWithChildren
@@ -839,13 +906,14 @@ export interface FileRoutesByTo {
   '/mcp/consent': typeof McpConsentRoute
   '/webhook/github': typeof WebhookGithubRoute
   '/api-keys': typeof AuthenticatedOrganizationApiKeysRoute
-  '/device': typeof AuthenticatedOrganizationDeviceRoute
   '/github': typeof AuthenticatedOrganizationGithubRoute
   '/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
   '/access-required': typeof appRoutesWelcomeSignedInAccessRequiredRoute
   '/auth/error': typeof WelcomeAuthErrorRoute
   '/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cli/account': typeof ApiCliAccountRoute
+  '/api/cli/capabilities': typeof ApiCliCapabilitiesRoute
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
@@ -868,6 +936,11 @@ export interface FileRoutesByTo {
   '/settings/organization/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
   '/settings/organization/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
   '/settings/organization/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
+  '/api/cli/orgs/$orgId/apply': typeof ApiCliOrgsOrgIdApplyRoute
+  '/api/cli/orgs/$orgId/me': typeof ApiCliOrgsOrgIdMeRoute
+  '/api/cli/orgs/$orgId/resources': typeof ApiCliOrgsOrgIdResourcesRouteWithChildren
+  '/api/cli/orgs/$orgId/sql': typeof ApiCliOrgsOrgIdSqlRoute
+  '/api/cli/orgs/$orgId/recordings/segments': typeof ApiCliOrgsOrgIdRecordingsSegmentsRoute
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/errors': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteWithChildren
   '/logs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRoute
@@ -885,11 +958,13 @@ export interface FileRoutesByTo {
   '/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
   '/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren
   '/alerts': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
   '/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute
   '/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute
   '/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
@@ -907,6 +982,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotChar93wellKnownOauthProtectedResourceRoute
   '/_authenticated/_organization': typeof routesAuthenticated_organizationRouteWithChildren
   '/_authenticated/account': typeof AuthenticatedAccountRoute
+  '/_authenticated/device': typeof AuthenticatedDeviceRoute
   '/_authenticated/settings': typeof routesAuthenticatedSettingsRouteWithChildren
   '/_welcome/_guest': typeof WelcomeGuestRouteWithChildren
   '/_welcome/_signedIn': typeof routesWelcome_signedInRouteWithChildren
@@ -920,7 +996,6 @@ export interface FileRoutesById {
   '/webhook/github': typeof WebhookGithubRoute
   '/_authenticated/_organization/_dashboard': typeof routesAuthenticatedOrganization_dashboardRouteWithChildren
   '/_authenticated/_organization/api-keys': typeof AuthenticatedOrganizationApiKeysRoute
-  '/_authenticated/_organization/device': typeof AuthenticatedOrganizationDeviceRoute
   '/_authenticated/_organization/github': typeof AuthenticatedOrganizationGithubRoute
   '/_authenticated/_organization/users-management': typeof AuthenticatedOrganizationUsersManagementRoute
   '/_authenticated/settings/organization': typeof routesAuthenticatedSettingsOrganizationRouteWithChildren
@@ -928,6 +1003,8 @@ export interface FileRoutesById {
   '/_welcome/auth/error': typeof WelcomeAuthErrorRoute
   '/_welcome/invite/$invitationId': typeof WelcomeInviteDotinvitationIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cli/account': typeof ApiCliAccountRoute
+  '/api/cli/capabilities': typeof ApiCliCapabilitiesRoute
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
@@ -953,10 +1030,15 @@ export interface FileRoutesById {
   '/_authenticated/settings/organization/_appAccess/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
   '/_authenticated/settings/organization/_appAccess/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
   '/_authenticated/settings/organization/_appAccess/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
+  '/api/cli/orgs/$orgId/apply': typeof ApiCliOrgsOrgIdApplyRoute
+  '/api/cli/orgs/$orgId/me': typeof ApiCliOrgsOrgIdMeRoute
+  '/api/cli/orgs/$orgId/resources': typeof ApiCliOrgsOrgIdResourcesRouteWithChildren
+  '/api/cli/orgs/$orgId/sql': typeof ApiCliOrgsOrgIdSqlRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
+  '/api/cli/orgs/$orgId/recordings/segments': typeof ApiCliOrgsOrgIdRecordingsSegmentsRoute
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteWithChildren
@@ -979,6 +1061,7 @@ export interface FileRoutesById {
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
@@ -986,6 +1069,7 @@ export interface FileRoutesById {
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteWithChildren
+  '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt': typeof ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
@@ -1002,6 +1086,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
     | '/account'
+    | '/device'
     | '/settings'
     | '/setup'
     | '/api/apply'
@@ -1012,7 +1097,6 @@ export interface FileRouteTypes {
     | '/mcp/consent'
     | '/webhook/github'
     | '/api-keys'
-    | '/device'
     | '/github'
     | '/users-management'
     | '/settings/organization'
@@ -1020,6 +1104,8 @@ export interface FileRouteTypes {
     | '/auth/error'
     | '/invite/$invitationId'
     | '/api/auth/$'
+    | '/api/cli/account'
+    | '/api/cli/capabilities'
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
@@ -1042,7 +1128,12 @@ export interface FileRouteTypes {
     | '/settings/organization/general'
     | '/settings/organization/integrations'
     | '/settings/organization/members'
+    | '/api/cli/orgs/$orgId/apply'
+    | '/api/cli/orgs/$orgId/me'
+    | '/api/cli/orgs/$orgId/resources'
+    | '/api/cli/orgs/$orgId/sql'
     | '/runs'
+    | '/api/cli/orgs/$orgId/recordings/segments'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/dashboards'
     | '/runbooks'
@@ -1064,6 +1155,7 @@ export interface FileRouteTypes {
     | '/dashboards/get-started'
     | '/runbooks/get-started'
     | '/runs/$traceId/trace'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
     | '/alerts/'
     | '/dashboards/'
     | '/runbooks/'
@@ -1071,6 +1163,7 @@ export interface FileRouteTypes {
     | '/workflows/$repo/$workflowName'
     | '/dashboards/$project/$slug'
     | '/dashboards/built-in/$slug'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
     | '/runbooks/$project/$slug/$'
     | '/dashboards/$project/$slug/'
     | '/dashboards/built-in/$slug/'
@@ -1085,6 +1178,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
     | '/account'
+    | '/device'
     | '/setup'
     | '/api/apply'
     | '/api/cli'
@@ -1094,13 +1188,14 @@ export interface FileRouteTypes {
     | '/mcp/consent'
     | '/webhook/github'
     | '/api-keys'
-    | '/device'
     | '/github'
     | '/users-management'
     | '/access-required'
     | '/auth/error'
     | '/invite/$invitationId'
     | '/api/auth/$'
+    | '/api/cli/account'
+    | '/api/cli/capabilities'
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
@@ -1123,6 +1218,11 @@ export interface FileRouteTypes {
     | '/settings/organization/general'
     | '/settings/organization/integrations'
     | '/settings/organization/members'
+    | '/api/cli/orgs/$orgId/apply'
+    | '/api/cli/orgs/$orgId/me'
+    | '/api/cli/orgs/$orgId/resources'
+    | '/api/cli/orgs/$orgId/sql'
+    | '/api/cli/orgs/$orgId/recordings/segments'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/errors'
     | '/logs'
@@ -1140,11 +1240,13 @@ export interface FileRouteTypes {
     | '/dashboards/get-started'
     | '/runbooks/get-started'
     | '/runs/$traceId/trace'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
     | '/alerts'
     | '/dashboards'
     | '/runbooks'
     | '/runs/$traceId'
     | '/workflows/$repo/$workflowName'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
     | '/runbooks/$project/$slug/$'
     | '/dashboards/$project/$slug'
     | '/dashboards/built-in/$slug'
@@ -1161,6 +1263,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/_authenticated/_organization'
     | '/_authenticated/account'
+    | '/_authenticated/device'
     | '/_authenticated/settings'
     | '/_welcome/_guest'
     | '/_welcome/_signedIn'
@@ -1174,7 +1277,6 @@ export interface FileRouteTypes {
     | '/webhook/github'
     | '/_authenticated/_organization/_dashboard'
     | '/_authenticated/_organization/api-keys'
-    | '/_authenticated/_organization/device'
     | '/_authenticated/_organization/github'
     | '/_authenticated/_organization/users-management'
     | '/_authenticated/settings/organization'
@@ -1182,6 +1284,8 @@ export interface FileRouteTypes {
     | '/_welcome/auth/error'
     | '/_welcome/invite/$invitationId'
     | '/api/auth/$'
+    | '/api/cli/account'
+    | '/api/cli/capabilities'
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
@@ -1207,10 +1311,15 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/organization/_appAccess/general'
     | '/_authenticated/settings/organization/_appAccess/integrations'
     | '/_authenticated/settings/organization/_appAccess/members'
+    | '/api/cli/orgs/$orgId/apply'
+    | '/api/cli/orgs/$orgId/me'
+    | '/api/cli/orgs/$orgId/resources'
+    | '/api/cli/orgs/$orgId/sql'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs'
+    | '/api/cli/orgs/$orgId/recordings/segments'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks'
@@ -1233,6 +1342,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/get-started'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/'
@@ -1240,6 +1350,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug'
+    | '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/$'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/'
@@ -1311,6 +1422,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AuthenticatedAccountRouteImport
+      parentRoute: typeof routes_authenticatedRoute
+    }
+    '/_authenticated/device': {
+      id: '/_authenticated/device'
+      path: '/device'
+      fullPath: '/device'
+      preLoaderRoute: typeof AuthenticatedDeviceRouteImport
       parentRoute: typeof routes_authenticatedRoute
     }
     '/_authenticated/settings': {
@@ -1404,13 +1522,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationApiKeysRouteImport
       parentRoute: typeof routesAuthenticated_organizationRoute
     }
-    '/_authenticated/_organization/device': {
-      id: '/_authenticated/_organization/device'
-      path: '/device'
-      fullPath: '/device'
-      preLoaderRoute: typeof AuthenticatedOrganizationDeviceRouteImport
-      parentRoute: typeof routesAuthenticated_organizationRoute
-    }
     '/_authenticated/_organization/github': {
       id: '/_authenticated/_organization/github'
       path: '/github'
@@ -1466,6 +1577,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/cli/account': {
+      id: '/api/cli/account'
+      path: '/account'
+      fullPath: '/api/cli/account'
+      preLoaderRoute: typeof ApiCliAccountRouteImport
+      parentRoute: typeof ApiCliRoute
+    }
+    '/api/cli/capabilities': {
+      id: '/api/cli/capabilities'
+      path: '/capabilities'
+      fullPath: '/api/cli/capabilities'
+      preLoaderRoute: typeof ApiCliCapabilitiesRouteImport
+      parentRoute: typeof ApiCliRoute
     }
     '/api/cli/me': {
       id: '/api/cli/me'
@@ -1635,6 +1760,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsOrganizationAppAccessMembersRouteImport
       parentRoute: typeof AuthenticatedSettingsOrganizationAppAccessRoute
     }
+    '/api/cli/orgs/$orgId/apply': {
+      id: '/api/cli/orgs/$orgId/apply'
+      path: '/orgs/$orgId/apply'
+      fullPath: '/api/cli/orgs/$orgId/apply'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdApplyRouteImport
+      parentRoute: typeof ApiCliRoute
+    }
+    '/api/cli/orgs/$orgId/me': {
+      id: '/api/cli/orgs/$orgId/me'
+      path: '/orgs/$orgId/me'
+      fullPath: '/api/cli/orgs/$orgId/me'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdMeRouteImport
+      parentRoute: typeof ApiCliRoute
+    }
+    '/api/cli/orgs/$orgId/resources': {
+      id: '/api/cli/orgs/$orgId/resources'
+      path: '/orgs/$orgId/resources'
+      fullPath: '/api/cli/orgs/$orgId/resources'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdResourcesRouteImport
+      parentRoute: typeof ApiCliRoute
+    }
+    '/api/cli/orgs/$orgId/sql': {
+      id: '/api/cli/orgs/$orgId/sql'
+      path: '/orgs/$orgId/sql'
+      fullPath: '/api/cli/orgs/$orgId/sql'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdSqlRouteImport
+      parentRoute: typeof ApiCliRoute
+    }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
       path: ''
@@ -1662,6 +1815,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/runs'
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRoute
+    }
+    '/api/cli/orgs/$orgId/recordings/segments': {
+      id: '/api/cli/orgs/$orgId/recordings/segments'
+      path: '/orgs/$orgId/recordings/segments'
+      fullPath: '/api/cli/orgs/$orgId/recordings/segments'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdRecordingsSegmentsRouteImport
+      parentRoute: typeof ApiCliRoute
     }
     '/api/cli/resources/$kind/$project/$slug': {
       id: '/api/cli/resources/$kind/$project/$slug'
@@ -1845,6 +2005,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute
     }
+    '/api/cli/orgs/$orgId/resources/$kind/$project/$slug': {
+      id: '/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
+      path: '/$kind/$project/$slug'
+      fullPath: '/api/cli/orgs/$orgId/resources/$kind/$project/$slug'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRouteImport
+      parentRoute: typeof ApiCliOrgsOrgIdResourcesRoute
+    }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
       path: '/workflows/$repo/$workflowName'
@@ -1865,6 +2032,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboards/built-in/$slug'
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRoute
+    }
+    '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt': {
+      id: '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
+      path: '/adopt'
+      fullPath: '/api/cli/orgs/$orgId/resources/$kind/$project/$slug/adopt'
+      preLoaderRoute: typeof ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRouteImport
+      parentRoute: typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRoute
     }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/'
@@ -2231,7 +2405,6 @@ const routesAuthenticatedOrganization_dashboardRouteWithChildren =
 interface routesAuthenticated_organizationRouteChildren {
   routesAuthenticatedOrganization_dashboardRoute: typeof routesAuthenticatedOrganization_dashboardRouteWithChildren
   AuthenticatedOrganizationApiKeysRoute: typeof AuthenticatedOrganizationApiKeysRoute
-  AuthenticatedOrganizationDeviceRoute: typeof AuthenticatedOrganizationDeviceRoute
   AuthenticatedOrganizationGithubRoute: typeof AuthenticatedOrganizationGithubRoute
   AuthenticatedOrganizationUsersManagementRoute: typeof AuthenticatedOrganizationUsersManagementRoute
 }
@@ -2242,7 +2415,6 @@ const routesAuthenticated_organizationRouteChildren: routesAuthenticated_organiz
       routesAuthenticatedOrganization_dashboardRouteWithChildren,
     AuthenticatedOrganizationApiKeysRoute:
       AuthenticatedOrganizationApiKeysRoute,
-    AuthenticatedOrganizationDeviceRoute: AuthenticatedOrganizationDeviceRoute,
     AuthenticatedOrganizationGithubRoute: AuthenticatedOrganizationGithubRoute,
     AuthenticatedOrganizationUsersManagementRoute:
       AuthenticatedOrganizationUsersManagementRoute,
@@ -2324,6 +2496,7 @@ const routesAuthenticatedSettingsRouteWithChildren =
 interface routes_authenticatedRouteChildren {
   routesAuthenticated_organizationRoute: typeof routesAuthenticated_organizationRouteWithChildren
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
+  AuthenticatedDeviceRoute: typeof AuthenticatedDeviceRoute
   routesAuthenticatedSettingsRoute: typeof routesAuthenticatedSettingsRouteWithChildren
 }
 
@@ -2331,6 +2504,7 @@ const routes_authenticatedRouteChildren: routes_authenticatedRouteChildren = {
   routesAuthenticated_organizationRoute:
     routesAuthenticated_organizationRouteWithChildren,
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
+  AuthenticatedDeviceRoute: AuthenticatedDeviceRoute,
   routesAuthenticatedSettingsRoute:
     routesAuthenticatedSettingsRouteWithChildren,
 }
@@ -2434,18 +2608,63 @@ const ApiCliResourcesRouteWithChildren = ApiCliResourcesRoute._addFileChildren(
   ApiCliResourcesRouteChildren,
 )
 
+interface ApiCliOrgsOrgIdResourcesKindProjectSlugRouteChildren {
+  ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute: typeof ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute
+}
+
+const ApiCliOrgsOrgIdResourcesKindProjectSlugRouteChildren: ApiCliOrgsOrgIdResourcesKindProjectSlugRouteChildren =
+  {
+    ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute:
+      ApiCliOrgsOrgIdResourcesKindProjectSlugAdoptRoute,
+  }
+
+const ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren =
+  ApiCliOrgsOrgIdResourcesKindProjectSlugRoute._addFileChildren(
+    ApiCliOrgsOrgIdResourcesKindProjectSlugRouteChildren,
+  )
+
+interface ApiCliOrgsOrgIdResourcesRouteChildren {
+  ApiCliOrgsOrgIdResourcesKindProjectSlugRoute: typeof ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren
+}
+
+const ApiCliOrgsOrgIdResourcesRouteChildren: ApiCliOrgsOrgIdResourcesRouteChildren =
+  {
+    ApiCliOrgsOrgIdResourcesKindProjectSlugRoute:
+      ApiCliOrgsOrgIdResourcesKindProjectSlugRouteWithChildren,
+  }
+
+const ApiCliOrgsOrgIdResourcesRouteWithChildren =
+  ApiCliOrgsOrgIdResourcesRoute._addFileChildren(
+    ApiCliOrgsOrgIdResourcesRouteChildren,
+  )
+
 interface ApiCliRouteChildren {
+  ApiCliAccountRoute: typeof ApiCliAccountRoute
+  ApiCliCapabilitiesRoute: typeof ApiCliCapabilitiesRoute
   ApiCliMeRoute: typeof ApiCliMeRoute
   ApiCliResourcesRoute: typeof ApiCliResourcesRouteWithChildren
   ApiCliSqlRoute: typeof ApiCliSqlRoute
   ApiCliRecordingsSegmentsRoute: typeof ApiCliRecordingsSegmentsRoute
+  ApiCliOrgsOrgIdApplyRoute: typeof ApiCliOrgsOrgIdApplyRoute
+  ApiCliOrgsOrgIdMeRoute: typeof ApiCliOrgsOrgIdMeRoute
+  ApiCliOrgsOrgIdResourcesRoute: typeof ApiCliOrgsOrgIdResourcesRouteWithChildren
+  ApiCliOrgsOrgIdSqlRoute: typeof ApiCliOrgsOrgIdSqlRoute
+  ApiCliOrgsOrgIdRecordingsSegmentsRoute: typeof ApiCliOrgsOrgIdRecordingsSegmentsRoute
 }
 
 const ApiCliRouteChildren: ApiCliRouteChildren = {
+  ApiCliAccountRoute: ApiCliAccountRoute,
+  ApiCliCapabilitiesRoute: ApiCliCapabilitiesRoute,
   ApiCliMeRoute: ApiCliMeRoute,
   ApiCliResourcesRoute: ApiCliResourcesRouteWithChildren,
   ApiCliSqlRoute: ApiCliSqlRoute,
   ApiCliRecordingsSegmentsRoute: ApiCliRecordingsSegmentsRoute,
+  ApiCliOrgsOrgIdApplyRoute: ApiCliOrgsOrgIdApplyRoute,
+  ApiCliOrgsOrgIdMeRoute: ApiCliOrgsOrgIdMeRoute,
+  ApiCliOrgsOrgIdResourcesRoute: ApiCliOrgsOrgIdResourcesRouteWithChildren,
+  ApiCliOrgsOrgIdSqlRoute: ApiCliOrgsOrgIdSqlRoute,
+  ApiCliOrgsOrgIdRecordingsSegmentsRoute:
+    ApiCliOrgsOrgIdRecordingsSegmentsRoute,
 }
 
 const ApiCliRouteWithChildren =
