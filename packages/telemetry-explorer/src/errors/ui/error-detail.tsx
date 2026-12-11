@@ -15,7 +15,7 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SessionRecordingsHost } from "../../recordings/host";
 import { clipSubjectOfOccurrence } from "../../recordings/subject";
-import { errorIssueOptions } from "../data/options";
+import { errorIssueOptions, resolvedStackOptions } from "../data/options";
 import type { ErrorsRepositoryLike } from "../data/repository";
 import type { ErrorOccurrence } from "../data/types";
 import { ErrorAttributes } from "./error-attributes";
@@ -26,6 +26,7 @@ import { findErrorOccurrenceByKey } from "./error-occurrence-key";
 import { ErrorStacktrace } from "./error-stacktrace";
 
 const OCCURRENCE_LIMIT = 50;
+const NO_STACK_TRACE = "This occurrence has no stack trace.";
 
 export type ErrorDetailProps = {
   repo: ErrorsRepositoryLike;
@@ -127,11 +128,18 @@ export function ErrorDetail({
           {/* The width bound sits on a child: on the viewport it would narrow
             the scroller and pull the scrollbar in with it. */}
           <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 pt-5 pb-10">
-            <ErrorStacktrace
-              stacktrace={selected.exceptionStacktrace}
-              message={selected.exceptionMessage}
-              emptyText="This occurrence has no stack trace."
-            />
+            {repo.symbolicateStack ? (
+              <ResolvedExceptionStacktrace
+                occurrence={selected}
+                symbolicate={repo.symbolicateStack}
+              />
+            ) : (
+              <ErrorStacktrace
+                stacktrace={selected.exceptionStacktrace}
+                message={selected.exceptionMessage}
+                emptyText={NO_STACK_TRACE}
+              />
+            )}
             {recordingSubject && sessionRecordings?.renderPlayer(recordingSubject, "inline")}
             <ErrorStacktrace title="Component stack" stacktrace={componentStack} />
             {renderTracePanel?.({ occurrence: selected })}
@@ -140,6 +148,41 @@ export function ErrorDetail({
         </ScrollArea>
       </div>
     </div>
+  );
+}
+
+/**
+ * The exception's stack trace as the runtime wrote it, then with its frames
+ * resolved once the source maps answer. A failed lookup leaves the raw text.
+ */
+function ResolvedExceptionStacktrace({
+  occurrence,
+  symbolicate,
+}: {
+  occurrence: ErrorOccurrence;
+  symbolicate: NonNullable<ErrorsRepositoryLike["symbolicateStack"]>;
+}) {
+  const input = {
+    service: occurrence.serviceName,
+    version: occurrence.resourceAttributes["service.version"] ?? "",
+    stack: occurrence.exceptionStacktrace,
+  };
+  const framesQuery = useQuery({
+    ...resolvedStackOptions(symbolicate, input),
+    enabled: input.stack.trim().length > 0,
+  });
+
+  return (
+    <ErrorStacktrace
+      stacktrace={occurrence.exceptionStacktrace}
+      message={occurrence.exceptionMessage}
+      emptyText={NO_STACK_TRACE}
+      resolution={
+        framesQuery.data
+          ? { frames: framesQuery.data, service: input.service, version: input.version }
+          : undefined
+      }
+    />
   );
 }
 

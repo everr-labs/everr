@@ -6,7 +6,8 @@ import {
 import { inViewerTimeRange, type TimeRange, toClickHouseDateTime } from "@everr/ui/lib/time-range";
 import type { AttributeFilter } from "../../attribute-filter/schemas";
 import type { ErrorsRepositoryLike } from "./repository";
-import type { ErrorIssueDetail, ErrorIssuesResult, ErrorSort } from "./types";
+import type { SymbolicateStackInput } from "./schemas";
+import type { ErrorIssueDetail, ErrorIssuesResult, ErrorSort, ResolvedFrame } from "./types";
 
 export type ErrorIssuesInfiniteInput = {
   timeRange: TimeRange;
@@ -118,5 +119,15 @@ export function errorServicesOptions(
           attributes: input.attributes,
         }),
       ),
+  });
+}
+
+export function resolvedStackOptions(
+  symbolicate: (input: SymbolicateStackInput) => Promise<ResolvedFrame[]>,
+  input: SymbolicateStackInput,
+) {
+  return dataQueryOptions({
+    queryKey: ["errors", "resolved-stack", input] as const,
+    queryFn: () => symbolicate(input),
   });
 }

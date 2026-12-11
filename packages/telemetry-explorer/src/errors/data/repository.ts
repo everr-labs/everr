@@ -18,12 +18,18 @@ import { ERRORS_ATTRIBUTE_SOURCES, errorsAttributeColumn } from "../sql/attribut
 import { EXCEPTION_LOG_FILTER_SQL } from "../sql/fingerprint";
 import { buildOccurrencesQuery, buildServicesQuery, buildSummaryQuery } from "../sql/issues";
 import type { SqlClient } from "./client";
-import type { GetErrorIssueInput, ListErrorServicesInput, SearchErrorIssuesInput } from "./schemas";
+import type {
+  GetErrorIssueInput,
+  ListErrorServicesInput,
+  SearchErrorIssuesInput,
+  SymbolicateStackInput,
+} from "./schemas";
 import type {
   ErrorIssueDetail,
   ErrorIssueSummary,
   ErrorIssuesResult,
   ErrorOccurrence,
+  ResolvedFrame,
 } from "./types";
 
 type ErrorIssueSummaryRow = Omit<ErrorIssueSummary, "occurrenceCount" | "traceCount" | "trend"> & {
@@ -152,4 +158,11 @@ export class ErrorsRepository {
 export type ErrorsRepositoryLike = Pick<
   ErrorsRepository,
   "searchIssues" | "getIssue" | "listServices" | "attributeKeys" | "attributeValues"
->;
+> & {
+  /**
+   * The frames of a stack trace, resolved through the source maps uploaded for
+   * the service and version. Absent where no source maps are stored, and the
+   * stack trace then shows only as the runtime wrote it.
+   */
+  symbolicateStack?: (input: SymbolicateStackInput) => Promise<ResolvedFrame[]>;
+};
