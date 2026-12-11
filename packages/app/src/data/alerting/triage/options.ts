@@ -1,7 +1,8 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData, type QueryClient } from "@tanstack/react-query";
+import * as z from "zod";
 import {
   getAlertDetail,
   getAlertRuleOptions,
@@ -9,6 +10,10 @@ import {
   getAlertTriage,
   getRuleStateHistory,
 } from "./server";
+
+const alertRuleOptionsSchema = z.array(
+  z.object({ id: z.string(), path: z.string(), project: z.string(), name: z.string() }),
+);
 
 const alertingQueryKey = ["alerting", "triage"] as const;
 
@@ -84,5 +89,5 @@ export const alertRuleOptionsOptions = () =>
     queryFn: () => getAlertRuleOptions(),
     // Rules change by an apply, not by the minute.
     staleTime: 5 * 60_000,
-    persister: persistLocally,
+    persister: localCache.persister(alertRuleOptionsSchema),
   });

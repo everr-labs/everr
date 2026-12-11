@@ -5,6 +5,17 @@ export const PreviewStatusSchema = z.enum(["added", "changed", "conflict", "remo
 
 export type PreviewStatus = z.infer<typeof PreviewStatusSchema>;
 
+/** A dashboard or runbook as its list shows it. */
+export const ListedResourceSchema = z.object({
+  slug: z.string(),
+  project: z.string(),
+  name: z.string(),
+  folderPath: z.string(),
+  previewStatus: PreviewStatusSchema.optional(),
+});
+
+export type ListedResource = z.infer<typeof ListedResourceSchema>;
+
 export interface OverlayResource {
   repoid: string;
   // null marks a live row; a registry id marks a preview row (see `overlayPreview`).

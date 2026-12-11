@@ -11,7 +11,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@everr/ui/components/sidebar";
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { ChevronsUpDown, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { authClient } from "#app/lib/auth-client.ts";
@@ -95,7 +95,7 @@ export function UserMenu({ organizationSwitcher }: UserMenuProps) {
                 void authClient.signOut({
                   fetchOptions: {
                     onSuccess: async () => {
-                      await clearPersistentLocalCache();
+                      await localCache.clear();
                       window.location.href = "/";
                     },
                   },

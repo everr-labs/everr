@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
@@ -53,7 +53,7 @@ describe("attribute options", () => {
 
 describe("attribute options last known list", () => {
   afterEach(async () => {
-    await clearPersistentLocalCache();
+    await localCache.clear();
   });
 
   const withValues = (values: string[]) =>

@@ -1,5 +1,5 @@
 import { productClient } from "@composition/client";
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { entry } from "@composition/entry";
 import { analytics } from "@composition/analytics";
 
@@ -73,7 +73,7 @@ async function loadRootContext(queryClient: QueryClient, pathname: string) {
   const rootContext = await queryClient.ensureQueryData(rootContextQuery);
   // A session can end while no page is open (it expired, or was revoked from
   // another device): what it stored in this browser goes too.
-  if (!rootContext.session) void clearPersistentLocalCache();
+  if (!rootContext.session) void localCache.clear();
   const entryRedirect =
     rootContext.entryState && productClient.getEntryRedirect?.(rootContext.entryState, pathname);
   if (entryRedirect)

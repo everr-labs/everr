@@ -2,7 +2,11 @@ import { notFound } from "@tanstack/react-router";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import * as z from "zod";
 import { identityKey } from "#app/data/as-code/reconcile.ts";
-import { overlayPreview, type PreviewStatus } from "#app/data/previews/overlay.ts";
+import {
+  type ListedResource,
+  overlayPreview,
+  type PreviewStatus,
+} from "#app/data/previews/overlay.ts";
 import { getCoveredRepoids } from "#app/data/previews/repoids.ts";
 import { effectiveRepoid, liveOrPreview, previewJoin } from "#app/data/previews/scope.ts";
 import { db } from "#app/db/client.ts";
@@ -114,7 +118,7 @@ export const listRunbooks = createAuthenticatedServerFn({ method: "GET" })
       folderPath: string;
       displayName: string | null;
       previewStatus?: PreviewStatus;
-    }) => ({
+    }): ListedResource => ({
       slug: row.slug,
       project: row.project,
       name: row.displayName ?? row.slug,

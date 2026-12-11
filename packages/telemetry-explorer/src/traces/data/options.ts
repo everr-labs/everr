@@ -1,9 +1,11 @@
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   appQueryOptions,
   dataInfiniteQueryOptions,
   dataQueryOptions,
 } from "@everr/ui/lib/query-options";
 import { inViewerTimeRange, type TimeRange, toClickHouseDateTime } from "@everr/ui/lib/time-range";
+import { z } from "zod";
 import type { AttributeFilter } from "../../attribute-filter/schemas";
 import type { TracesRepositoryLike } from "./repository";
 import type { SpanStatusFilter } from "./schemas";
@@ -22,6 +24,10 @@ export type TraceSearchOptionsInput = {
   withRecording: boolean;
   limit: number;
 };
+
+const ServiceIdentitiesSchema = z.array(
+  z.object({ serviceNamespace: z.string(), serviceName: z.string() }),
+);
 
 type TraceSearchCursor = {
   startTs: string;
@@ -94,6 +100,7 @@ function serviceIdentitiesQuery(repo: TracesRepositoryLike, input: { timeRange: 
           toTs: toClickHouseDateTime(new Date(timeRange.to)),
         }),
       ),
+    persister: localCache.persister(ServiceIdentitiesSchema),
   };
 }
 

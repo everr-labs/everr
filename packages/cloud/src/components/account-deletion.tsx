@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { deleteCurrentUserAccount } from "@everr/app/account-settings/actions";
 import { DeleteAccountDialog } from "@everr/app/account-settings/dialog";
 import { authClient } from "@everr/app/identity/client";
@@ -35,7 +35,7 @@ export function AccountDeletion() {
             : { confirmation: "DELETE" },
         });
         queryClient.clear();
-        await clearPersistentLocalCache();
+        await localCache.clear();
         await navigate({ to: "/" });
       }}
     >

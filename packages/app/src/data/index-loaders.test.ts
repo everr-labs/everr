@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -30,7 +30,7 @@ const current = { project: "default", slug: "checkout", name: "Checkout", folder
 
 afterEach(async () => {
   expectOrganization(undefined);
-  await clearPersistentLocalCache();
+  await localCache.clear();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
