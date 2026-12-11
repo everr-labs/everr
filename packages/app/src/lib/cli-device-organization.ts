@@ -67,6 +67,28 @@ export function cliDeviceOrganizationPlugin() {
     hooks: {
       before: [
         {
+          // A legacy device and a browser session have the same database shape.
+          // Only browser cookies may change that session's organization, claim
+          // another device, or obtain a refreshed browser session over HTTP.
+          matcher: ({ request, path }) => {
+            if (!request || !/^Bearer /i.test(request.headers.get("authorization") ?? "")) {
+              return false;
+            }
+            return (
+              path === "/get-session" ||
+              path === "/device" ||
+              path === "/device/approve" ||
+              path === "/device/deny" ||
+              (path ?? "").startsWith("/organization/")
+            );
+          },
+          handler: createAuthMiddleware(async () => {
+            throw new APIError("FORBIDDEN", {
+              message: "Sign in through the browser to continue.",
+            });
+          }),
+        },
+        {
           matcher: (context) => context.path === "/device/approve",
           handler: createAuthMiddleware(async (context) => {
             const store = deviceApprovalContext.getStore();

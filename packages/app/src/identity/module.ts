@@ -35,7 +35,6 @@ import {
   cliDeviceOrganizationAdapter,
   cliDeviceOrganizationPlugin,
   getCapturedDeviceApproval,
-  isCliAccountSession,
   runWithDeviceApprovalContext,
 } from "#app/lib/cli-device-organization.ts";
 import type {
@@ -57,26 +56,8 @@ import {
   type RedirectAllowlist,
 } from "./mcp-redirects";
 
-async function getMarkedDeviceOrganizationId(
-  db: Database,
-  userId: string,
-  organizationId?: string | null,
-) {
-  if (!organizationId) {
-    return null;
-  }
-
-  const membership = await db
-    .select({ organizationId: member.organizationId })
-    .from(member)
-    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId)))
-    .limit(1);
-
-  return membership[0]?.organizationId ?? null;
-}
-
 // The org the user most recently had active, read off their latest session.
-// A new login (notably CLI/device login) should land on the same org the user
+// A new browser login should land on the same org the user
 // was last using instead of an arbitrary membership. `session.updatedAt` bumps
 // whenever the active org changes, so the freshest session holds the current org.
 async function getLastUsedOrganizationId(db: Database, session: { userId: string }) {
@@ -254,24 +235,22 @@ export function createApplicationAuth(
       session: {
         create: {
           before: async (session, context) => {
-            const approval =
-              context?.path === "/device/token" ? getCapturedDeviceApproval() : undefined;
-            if (approval?.account)
-              return {
-                data: { token: cliAccountSessionToken(session.token), activeOrganizationId: null },
-              };
-
-            let activeOrganizationId = await getMarkedDeviceOrganizationId(
-              db,
-              session.userId,
-              approval?.organizationId,
-            );
-
-            // Prefer the org the user most recently had active (their "current"
-            // org) so a fresh login reuses it instead of picking the first one.
-            if (!activeOrganizationId) {
-              activeOrganizationId = await getLastUsedOrganizationId(db, session);
+            if (context?.path === "/device/token") {
+              const approval = getCapturedDeviceApproval();
+              if (approval?.account) {
+                return {
+                  data: {
+                    token: cliAccountSessionToken(session.token),
+                    activeOrganizationId: null,
+                  },
+                };
+              }
+              // A legacy approval stays bound to its original target even if access
+              // changes before polling. The CLI API checks membership on every call.
+              return { data: { activeOrganizationId: approval?.organizationId ?? null } };
             }
+
+            let activeOrganizationId = await getLastUsedOrganizationId(db, session);
 
             // A single membership is unambiguous. If there are several and no
             // previous selection, leave the session without an active org so the
@@ -298,7 +277,7 @@ export function createApplicationAuth(
             };
           },
           after: async (session, context) => {
-            if (!isCliAccountSession(session.token)) await onboardSession(session, context);
+            if (context?.path !== "/device/token") await onboardSession(session, context);
           },
         },
       },

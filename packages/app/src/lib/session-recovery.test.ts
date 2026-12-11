@@ -19,6 +19,7 @@ const client = new PGlite();
 const database = drizzle(client) as unknown as Database;
 state.database = database;
 await client.exec(`
+SET TIME ZONE 'UTC';
 CREATE TABLE organization (id text PRIMARY KEY, name text NOT NULL DEFAULT '', metadata text);
 CREATE TABLE member (id text PRIMARY KEY, organization_id text REFERENCES organization(id), user_id text, role text NOT NULL DEFAULT 'member');
 CREATE TABLE session (id text PRIMARY KEY, user_id text, active_organization_id text, expires_at timestamp NOT NULL, updated_at timestamp NOT NULL DEFAULT now());
@@ -64,6 +65,15 @@ it("recovers and persists the only workspace for the authenticated request", asy
   expect(result?.session.activeOrganizationId).toBe("one");
   expect(await selected()).toBe("one");
   expect(auth.api.getSession).toHaveBeenCalledWith({ headers });
+});
+
+it("does not recover a CLI bearer into the remaining workspace", async () => {
+  await memberships("two");
+  await client.exec("UPDATE session SET active_organization_id = 'one'");
+  const headers = new Headers({ authorization: "Bearer legacy-cli" });
+  expect(await getSession({ headers })).toBeNull();
+  expect(auth.api.getSession).not.toHaveBeenCalled();
+  expect(await selected()).toBe("one");
 });
 
 it("preserves a valid choice even when the user belongs to multiple workspaces", async () => {
