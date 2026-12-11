@@ -53,6 +53,7 @@ vi.mock(import("@composition/entry"), async (importOriginal) => {
   const { entry } = await importOriginal();
   return {
     entry: {
+      ...entry,
       get getEntryState() {
         return standalone ? entry.getEntryState : undefined;
       },

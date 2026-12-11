@@ -44,6 +44,7 @@ async function setupDevice() {
   const login = await auth.api.signInEmail({ body: credentials, returnHeaders: true });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!cookie) throw new Error("Missing browser session");
+  const browserHeaders = { cookie };
 
   // Use the HTTP entry point so approval, token issuance and API authorization
   // exercise the same adapter and session hooks as a deployed installation.
@@ -60,11 +61,11 @@ async function setupDevice() {
   }
   async function approve(clientId: string) {
     const code = await device("/code", { client_id: clientId, scope: "openid" });
-    await device(`?user_code=${code.user_code}`, undefined, { cookie });
+    await device(`?user_code=${code.user_code}`, undefined, browserHeaders);
     await device(
       "/approve",
       { userCode: code.user_code },
-      { cookie, "x-everr-device-approval": "account" },
+      { ...browserHeaders, "x-everr-device-approval": "account" },
     );
     return async () => {
       const token = await device("/token", {
