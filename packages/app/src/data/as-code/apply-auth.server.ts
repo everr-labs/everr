@@ -6,13 +6,16 @@ import { db } from "#app/db/client.ts";
 import { organization } from "#app/db/schema/index.ts";
 import { auth } from "#app/identity/server.ts";
 import { hasApiKeyScope } from "#app/lib/api-key-scopes.ts";
+import {
+  assertCliInstallationReady,
+  resolveCliOrganization,
+} from "#app/lib/cli-organization.server.ts";
 import { createClickhouseQuery } from "#app/lib/clickhouse.ts";
 import { createOrganizationSql, type OrganizationSql } from "#app/lib/organization-sql.ts";
 import {
   AuthError,
   assertOrganizationNotSuspended,
   authErrorResponse,
-  resolveOrgSession,
 } from "#app/lib/org-session.server.ts";
 import { HASHED_KEY_CONFIG_ID } from "#app/lib/public-ingest-keys.ts";
 import { mergeTelemetryIdentity } from "#app/telemetry/identity.ts";
@@ -77,13 +80,16 @@ async function resolveKeyOrganization(organizationId: string) {
 /**
  * Resolve apply auth from request headers. Accepts two credentials:
  *  - an organization-scoped API key (prefix `ek_`): org from the key.
- *  - a logged-in session bearer token: org from the session's active org.
+ *  - a logged-in session bearer token: org authorized for this request.
  * The `ek_` prefix decides the path so a session token never hits verifyApiKey.
  * API keys are additionally required to carry the `apply` scope — a key minted
  * for telemetry ingest only must not be able to mutate dashboards, runbooks,
  * or alerts even though both use the same `ek_` configId.
  */
-export async function resolveApplyAuth(headers: Headers): Promise<ApplyAuth> {
+export async function resolveApplyAuth(
+  headers: Headers,
+  targetOrganizationId?: string,
+): Promise<ApplyAuth> {
   const credential = extractBearerKey(headers);
   if (!credential) throw new AuthError("Missing credential", 401);
 
@@ -100,21 +106,26 @@ export async function resolveApplyAuth(headers: Headers): Promise<ApplyAuth> {
       throw new AuthError("API key is not authorized to apply resources", 403);
     }
     const organizationId = result.key.referenceId;
+    if (targetOrganizationId !== undefined && targetOrganizationId !== organizationId) {
+      throw new AuthError("API key is not authorized for the requested organization", 403);
+    }
+    await assertCliInstallationReady();
+    const organizationAccess = await resolveKeyOrganization(organizationId);
     mergeTelemetryIdentity({ organizationId });
     return {
       organizationId,
-      ...(await resolveKeyOrganization(organizationId)),
+      ...organizationAccess,
       principalId: `apikey:${result.key.id}`,
       applyActions: result.key.permissions?.apply ?? [],
     };
   }
 
-  const { organization, session } = await resolveOrgSession(headers);
+  const { organization, user } = await resolveCliOrganization(headers, targetOrganizationId);
   return {
     organizationId: organization.id,
     organizationName: organization.name,
     sql: createOrganizationSql(organization.id, organization.metadata),
-    principalId: `user:${session.user.id}`,
+    principalId: `user:${user.id}`,
     applyActions: null,
   };
 }

@@ -5,8 +5,8 @@ import {
   getResource,
   ReservedProjectError,
 } from "#app/data/as-code/resource-admin.server.ts";
-import { getRouteHandler } from "../../../-test-utils";
-import { Route } from "./$slug";
+import { cliOrganizationContext } from "../../../-test-utils";
+import { resourceHandlers } from "#app/routes/api/cli/resources/-resource.server.ts";
 
 vi.mock("#app/db/client.ts", () => ({
   db: { select: vi.fn(), delete: vi.fn(), update: vi.fn() },
@@ -21,33 +21,16 @@ vi.mock("#app/data/as-code/resource-admin.server.ts", async (importOriginal) => 
 const mockedGet = vi.mocked(getResource);
 const mockedDelete = vi.mocked(deleteResource);
 
-type Ctx = {
-  session: { session: { activeOrganizationId: string } };
-};
-type Handler = (args: {
-  request: Request;
-  context: Ctx;
-  params: { kind: string; project: string; slug: string };
-}) => Promise<Response>;
-
-const url = "http://localhost/api/cli/resources/dashboard/default/errors";
 const params = { kind: "dashboard", project: "default", slug: "errors" };
-const rwCtx: Ctx = {
-  session: { session: { activeOrganizationId: "org-42" } },
-};
+const context = cliOrganizationContext();
 
 beforeEach(() => vi.clearAllMocks());
 
 describe("GET .../$kind/$project/$slug", () => {
-  function get(): Handler {
-    return getRouteHandler<Handler>(Route, "GET", "show");
-  }
-
   it("returns the stored document", async () => {
     mockedGet.mockResolvedValueOnce({ kind: "Dashboard", metadata: {} });
-    const res = await get()({
-      request: new Request(url),
-      context: rwCtx,
+    const res = await resourceHandlers.GET({
+      context,
       params,
     });
     expect(res.status).toBe(200);
@@ -57,18 +40,16 @@ describe("GET .../$kind/$project/$slug", () => {
 
   it("404s when the resource is missing", async () => {
     mockedGet.mockResolvedValueOnce(null);
-    const res = await get()({
-      request: new Request(url),
-      context: rwCtx,
+    const res = await resourceHandlers.GET({
+      context,
       params,
     });
     expect(res.status).toBe(404);
   });
 
   it("400s on unknown kind", async () => {
-    const res = await get()({
-      request: new Request(url),
-      context: rwCtx,
+    const res = await resourceHandlers.GET({
+      context,
       params: { ...params, kind: "nope" },
     });
     expect(res.status).toBe(400);
@@ -76,9 +57,8 @@ describe("GET .../$kind/$project/$slug", () => {
   });
 
   it("serves a built-in dashboard from the catalog, not the database", async () => {
-    const res = await get()({
-      request: new Request(url),
-      context: rwCtx,
+    const res = await resourceHandlers.GET({
+      context,
       params: { kind: "dashboard", project: "built-in", slug: "log-overview" },
     });
     expect(res.status).toBe(200);
@@ -91,9 +71,8 @@ describe("GET .../$kind/$project/$slug", () => {
     { kind: "dashboard", slug: "nope" },
     { kind: "runbook", slug: "log-overview" },
   ])("404s built-in $kind/$slug without touching the database", async ({ kind, slug }) => {
-    const res = await get()({
-      request: new Request(url),
-      context: rwCtx,
+    const res = await resourceHandlers.GET({
+      context,
       params: { kind, project: "built-in", slug },
     });
     expect(res.status).toBe(404);
@@ -102,15 +81,10 @@ describe("GET .../$kind/$project/$slug", () => {
 });
 
 describe("DELETE .../$kind/$project/$slug", () => {
-  function del(): Handler {
-    return getRouteHandler<Handler>(Route, "DELETE", "delete");
-  }
-
   it("deletes and returns ok", async () => {
     mockedDelete.mockResolvedValueOnce(true);
-    const res = await del()({
-      request: new Request(url, { method: "DELETE" }),
-      context: rwCtx,
+    const res = await resourceHandlers.DELETE({
+      context,
       params,
     });
     expect(res.status).toBe(200);
@@ -124,9 +98,8 @@ describe("DELETE .../$kind/$project/$slug", () => {
 
   it("404s when nothing was deleted", async () => {
     mockedDelete.mockResolvedValueOnce(false);
-    const res = await del()({
-      request: new Request(url, { method: "DELETE" }),
-      context: rwCtx,
+    const res = await resourceHandlers.DELETE({
+      context,
       params,
     });
     expect(res.status).toBe(404);
@@ -134,9 +107,8 @@ describe("DELETE .../$kind/$project/$slug", () => {
 
   it("403s when the admin layer rejects the reserved project", async () => {
     mockedDelete.mockRejectedValueOnce(new ReservedProjectError("deleted"));
-    const res = await del()({
-      request: new Request(url, { method: "DELETE" }),
-      context: rwCtx,
+    const res = await resourceHandlers.DELETE({
+      context,
       params: { kind: "dashboard", project: "built-in", slug: "log-overview" },
     });
     expect(res.status).toBe(403);

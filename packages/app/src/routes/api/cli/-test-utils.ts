@@ -25,10 +25,10 @@ const CLI_TEST_ORG_ID = "org-42";
 
 /**
  * Builds the minimal `context` object that CLI route handlers expect after
- * the auth middleware has populated the active session.
+ * CLI authorization has resolved the target organization.
  */
-export function cliSessionContext(organizationId: string = CLI_TEST_ORG_ID) {
+export function cliOrganizationContext(organizationId: string = CLI_TEST_ORG_ID) {
   return {
-    session: { session: { activeOrganizationId: organizationId } },
+    organization: { id: organizationId, name: "Test Organization", metadata: null },
   };
 }

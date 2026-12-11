@@ -17,6 +17,7 @@ import {
 } from "./apply-auth.server";
 
 const { assertStorageReady } = storage;
+vi.mock("@composition/entry", () => ({ entry: {} }));
 vi.mock("@composition/storage", () => ({
   storage: { assertStorageReady: vi.fn() },
 }));
@@ -130,7 +131,7 @@ describe("resolveApplyAuth", () => {
   it("rejects a signed-in session for a suspended organization", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u" },
-      session: { id: "s", activeOrganizationId: "org-1" },
+      session: { id: "s", token: "legacy-token", activeOrganizationId: "org-1" },
     });
     access = "suspended";
     const error = await resolveApplyAuth(headers({ authorization: "Bearer session-token" })).catch(
@@ -198,7 +199,7 @@ describe("resolveApplyAuth", () => {
     });
 
     getSession.mockResolvedValueOnce({
-      session: { activeOrganizationId: "org-1" },
+      session: { token: "legacy-token", activeOrganizationId: "org-1" },
       user: { id: "u1" },
     });
     const viaSession = await resolveApplyAuth(headers({ authorization: "Bearer session-token" }));
@@ -230,7 +231,7 @@ describe("resolveApplyAuth", () => {
   it("resolves a session bearer to the active org (+name)", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { activeOrganizationId: "org-9" },
+      session: { token: "legacy-token", activeOrganizationId: "org-9" },
     });
     findOrganizationForMember.mockResolvedValueOnce({
       id: "org-9",
@@ -252,7 +253,7 @@ describe("resolveApplyAuth", () => {
   it("throws when the session has no active org", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { activeOrganizationId: null },
+      session: { token: "legacy-token", activeOrganizationId: null },
     });
     await expect(resolveApplyAuth(headers({ authorization: "Bearer sess_token" }))).rejects.toThrow(
       /no active organization/i,
@@ -262,7 +263,7 @@ describe("resolveApplyAuth", () => {
   it("throws when the user is no longer a member of the active org", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { activeOrganizationId: "org-1" },
+      session: { token: "legacy-token", activeOrganizationId: "org-1" },
     });
     findOrganizationForMember.mockResolvedValueOnce(undefined);
     await expect(resolveApplyAuth(headers({ authorization: "Bearer sess_token" }))).rejects.toThrow(
@@ -382,7 +383,7 @@ describe("requireOrgOrApiKeyMiddleware", () => {
   it("throws a 403 Response when the session has no active org", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { activeOrganizationId: null },
+      session: { token: "legacy-token", activeOrganizationId: null },
     });
     let thrown: unknown;
     try {

@@ -14,24 +14,15 @@ vi.mock("#app/data/replay/index.ts", async (importActual) => ({
 }));
 
 import { readSegments } from "#app/data/replay/index.ts";
-import { cliSessionContext, getRouteHandler } from "../-test-utils";
-import { Route } from "./segments";
+import { cliOrganizationContext } from "../-test-utils";
+import { segmentsHandlers } from "#app/routes/api/cli/recordings/-segments.server.ts";
 
 const mockedReadSegments = vi.mocked(readSegments);
 
-type GetHandler = (args: {
-  request: Request;
-  context: ReturnType<typeof cliSessionContext>;
-}) => Promise<Response>;
-
 function callSegments(query: string, headers: Record<string, string> = {}) {
-  return getRouteHandler<GetHandler>(
-    Route,
-    "GET",
-    "segments route",
-  )({
+  return segmentsHandlers.GET({
     request: new Request(`http://localhost/api/cli/recordings/segments?${query}`, { headers }),
-    context: cliSessionContext(),
+    context: cliOrganizationContext(),
   });
 }
 

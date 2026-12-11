@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { getRouteHandler } from "./-test-utils";
-import { Route } from "./me";
+import { meHandlers } from "#app/routes/api/cli/-me.server.ts";
 
 const configuration = vi.hoisted(() => ({
   endpoint: undefined as string | undefined,
@@ -13,13 +12,6 @@ vi.mock("@composition/deployment", () => ({
   },
 }));
 
-type GetHandler = (args: {
-  context: {
-    session: { user: { id: string; email: string; name: string | null } };
-    organization: { id: string; name: string };
-  };
-}) => Response;
-
 describe("/api/cli/me", () => {
   it.each([
     {
@@ -27,21 +19,23 @@ describe("/api/cli/me", () => {
       displayName: "Alice Smith",
       endpoint: "https://telemetry.example.test/otlp",
     },
-    { name: null, displayName: "alice@example.com", endpoint: undefined },
+    { name: "", displayName: "alice@example.com", endpoint: undefined },
   ])(
     "returns the account identity with display name $displayName",
     ({ name, displayName, endpoint }) => {
       configuration.endpoint = endpoint;
-      const response = getRouteHandler<GetHandler>(
-        Route,
-        "GET",
-        "/api/cli/me",
-      )({
+      const response = meHandlers.GET({
         context: {
-          session: {
-            user: { id: "user-alice", email: "alice@example.com", name },
+          user: {
+            id: "user-alice",
+            email: "alice@example.com",
+            name,
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
           },
-          organization: { id: "org-active", name: "Active Organization" },
+          organization: { id: "org-active", name: "Active Organization", metadata: null },
+          memberRole: "member",
         },
       });
 

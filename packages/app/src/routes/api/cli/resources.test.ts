@@ -1,8 +1,8 @@
 import type * as ResourceAdminServerTypes from "#app/data/as-code/resource-admin.server.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { listResources } from "#app/data/as-code/resource-admin.server.ts";
-import { getRouteHandler } from "./-test-utils";
-import { Route } from "./resources";
+import { cliOrganizationContext } from "./-test-utils";
+import { resourcesHandlers } from "#app/routes/api/cli/resources/-list.server.ts";
 
 vi.mock("#app/db/client.ts", () => ({
   db: { select: vi.fn(), delete: vi.fn(), update: vi.fn() },
@@ -15,20 +15,7 @@ vi.mock("#app/data/as-code/resource-admin.server.ts", async (importOriginal) => 
 
 const mockedList = vi.mocked(listResources);
 
-type Handler = (args: {
-  request: Request;
-  context: {
-    session: { session: { activeOrganizationId: string } };
-  };
-}) => Promise<Response>;
-
-function handler(): Handler {
-  return getRouteHandler<Handler>(Route, "GET", "/api/cli/resources");
-}
-
-const context = {
-  session: { session: { activeOrganizationId: "org-42" } },
-};
+const context = cliOrganizationContext();
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -44,7 +31,7 @@ describe("GET /api/cli/resources", () => {
       },
     ]);
 
-    const res = await handler()({
+    const res = await resourcesHandlers.GET({
       request: new Request("http://localhost/api/cli/resources"),
       context,
     });
@@ -67,7 +54,7 @@ describe("GET /api/cli/resources", () => {
 
   it("passes kind and repoid filters through", async () => {
     mockedList.mockResolvedValueOnce([]);
-    await handler()({
+    await resourcesHandlers.GET({
       request: new Request("http://localhost/api/cli/resources?kind=runbook&repoid="),
       context,
     });
@@ -78,7 +65,7 @@ describe("GET /api/cli/resources", () => {
   });
 
   it("rejects an unknown kind with 400", async () => {
-    const res = await handler()({
+    const res = await resourcesHandlers.GET({
       request: new Request("http://localhost/api/cli/resources?kind=nope"),
       context,
     });

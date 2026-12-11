@@ -6,7 +6,8 @@ import { StorageNotReadyError } from "#app/common/storage-readiness.ts";
 
 import { querySqlApi } from "#app/lib/clickhouse.ts";
 import { SCHEMA_PROBE_MESSAGE } from "#app/lib/sql-api-error.ts";
-import { Route } from "./sql";
+import { cliOrganizationContext } from "./-test-utils";
+import { sqlHandlers } from "#app/routes/api/cli/-sql.server.ts";
 
 const { assertStorageReady } = storage;
 vi.mock("@composition/storage", () => ({
@@ -18,27 +19,7 @@ vi.mock("#app/lib/clickhouse.ts", () => ({
 
 const mockedQuerySqlApi = vi.mocked(querySqlApi);
 
-type PostHandler = (args: {
-  request: Request;
-  context: {
-    organization: { metadata: unknown };
-    session: { session: { activeOrganizationId: string } };
-  };
-}) => Promise<Response>;
-
-function getHandler(): PostHandler {
-  const routeOptions = Route.options as unknown as {
-    server?: { handlers?: { POST?: PostHandler } };
-  };
-  const handler = routeOptions.server?.handlers?.POST;
-  if (!handler) throw new Error("Missing POST handler for /api/cli/sql.");
-  return handler;
-}
-
-const context = {
-  organization: { metadata: null },
-  session: { session: { activeOrganizationId: "org-42" } },
-};
+const context = cliOrganizationContext();
 const span = { setAttribute: vi.fn(), setStatus: vi.fn() };
 
 beforeEach(() => {
@@ -51,18 +32,18 @@ describe("/api/cli/sql", () => {
     vi.mocked(assertStorageReady).mockImplementationOnce(() => {
       throw new StorageNotReadyError();
     });
-    const response = await getHandler()({
+    const response = await sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body: "SELECT 1",
       }),
       context: {
         ...context,
-        organization: { metadata: { clickhouseReady: false } },
+        organization: { ...context.organization, metadata: '{"clickhouseReady":false}' },
       },
     });
     expect(mockedQuerySqlApi).not.toHaveBeenCalled();
-    expect(assertStorageReady).toHaveBeenCalledWith({ clickhouseReady: false });
+    expect(assertStorageReady).toHaveBeenCalledWith('{"clickhouseReady":false}');
     expect(response.status).toBe(503);
     expect(response.headers.get("Retry-After")).toBe("5");
     expect(await response.json()).toEqual({
@@ -75,7 +56,7 @@ describe("/api/cli/sql", () => {
   it("returns NDJSON rows for valid SQL", async () => {
     mockedQuerySqlApi.mockResolvedValue([{ ok: 1 }]);
 
-    const response = await getHandler()({
+    const response = await sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body: "SELECT 1 AS ok",
@@ -91,7 +72,7 @@ describe("/api/cli/sql", () => {
   });
 
   it("returns 400 for empty SQL before checking storage readiness", async () => {
-    const response = await getHandler()({
+    const response = await sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body: "   ",
@@ -112,7 +93,7 @@ describe("/api/cli/sql", () => {
   ])("passes through SQL with %s", async (_name, sql) => {
     mockedQuerySqlApi.mockResolvedValue([{ ok: 1 }]);
 
-    const response = await getHandler()({
+    const response = await sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body: sql,
@@ -128,7 +109,7 @@ describe("/api/cli/sql", () => {
   it("returns 400 when ClickHouse rejects the SQL", async () => {
     mockedQuerySqlApi.mockRejectedValue(new Error("Syntax error near nope"));
 
-    const response = await getHandler()({
+    const response = await sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body: "SELECT nope",
@@ -144,7 +125,7 @@ describe("/api/cli/sql", () => {
   });
 
   async function postSql(body: string) {
-    return getHandler()({
+    return sqlHandlers.POST({
       request: new Request("http://localhost/api/cli/sql", {
         method: "POST",
         body,
