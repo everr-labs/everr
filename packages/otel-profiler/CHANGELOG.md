@@ -1,5 +1,11 @@
 # @everr/otel-profiler
 
+## 0.14.0
+
+### Patch Changes
+
+- 0b25413: Samples from a span started under an invalid parent span, such as the no-op span of suppressed tracing, now carry that span's name as `everr.root_span.name`, and its `http.route` when the span has one. Before, these samples had neither, so they were missing from per-route views.
+
 ## 0.13.0
 
 ### Minor Changes
