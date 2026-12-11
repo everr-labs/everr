@@ -24,6 +24,8 @@ export function withoutTtl(statement: string): string {
 
 export interface MigratedChdbStore {
   run(sql: string): string;
+  /** `sql` with `{name:Type}` placeholders bound to `params`, one object per row. */
+  query<T>(sql: string, params: Record<string, unknown>): T[];
   close(): void;
 }
 
@@ -52,6 +54,10 @@ export function openMigratedChdbStore(prefix: string): MigratedChdbStore {
 
   return {
     run,
+    query<T>(sql: string, params: Record<string, unknown>) {
+      const out = String(session.queryBind(sql, params, "JSONEachRow") ?? "").trim();
+      return out ? out.split("\n").map((line) => JSON.parse(line) as T) : [];
+    },
     close() {
       session.cleanup();
       rmSync(dataDir, { recursive: true, force: true });

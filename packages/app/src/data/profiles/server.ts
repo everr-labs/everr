@@ -20,7 +20,7 @@ function repoFromContext(clickhouse: {
   const client: SqlClient = {
     execute: (sql, params) => clickhouse.query(sql, params),
   };
-  return new ProfilesRepository(client);
+  return new ProfilesRepository(client, { sourceMaps: true });
 }
 
 export const listProfileServices = createAuthenticatedServerFn({ method: "GET" })

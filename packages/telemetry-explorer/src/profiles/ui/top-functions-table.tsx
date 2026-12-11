@@ -53,27 +53,31 @@ export function TopFunctionsTable({
   );
 
   return (
-    <table className="w-full table-fixed border-collapse text-xs">
-      <caption className="sr-only">Top functions</caption>
-      <thead className="bg-background sticky top-0 z-[1]">
-        <tr className="text-muted-foreground border-b text-left">
-          <th scope="col" className="px-3 py-1.5 font-medium">
-            Function
-          </th>
-          <SortHeader label="Self" sortKey="self" active={sortKey} onSort={setSortKey} />
-          <SortHeader label="Total" sortKey="total" active={sortKey} onSort={setSortKey} />
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.key} {...rowProps(row.key, actions)}>
-            <FunctionCell row={row} {...actions} />
-            <ValueCell value={row.self} unit={unit} total={total} />
-            <ValueCell value={row.total} unit={unit} total={total} />
+    // In a narrow container, such as the span details panel, the names keep
+    // half the width, the percentages hide and a long value wraps.
+    <div className="@container">
+      <table className="w-full border-collapse text-xs @md:table-fixed">
+        <caption className="sr-only">Top functions</caption>
+        <thead className="bg-background sticky top-0 z-[1]">
+          <tr className="text-muted-foreground border-b text-left">
+            <th scope="col" className="w-1/2 px-3 py-1.5 font-medium @md:w-auto">
+              Function
+            </th>
+            <SortHeader label="Self" sortKey="self" active={sortKey} onSort={setSortKey} />
+            <SortHeader label="Total" sortKey="total" active={sortKey} onSort={setSortKey} />
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} {...rowProps(row.key, actions)}>
+              <FunctionCell row={row} {...actions} />
+              <ValueCell value={row.self} unit={unit} total={total} />
+              <ValueCell value={row.total} unit={unit} total={total} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -100,47 +104,49 @@ export function DiffFunctionsTable({
     [rows],
   );
   return (
-    <table className="w-full table-fixed border-collapse text-xs">
-      <caption className="sr-only">Functions by change in self time</caption>
-      <thead className="bg-background sticky top-0 z-[1]">
-        <tr className="text-muted-foreground border-b text-left">
-          <th scope="col" className="px-3 py-1.5 font-medium">
-            Function
-          </th>
-          <th scope="col" className="w-44 px-3 py-1.5 text-right font-medium">
-            Baseline self
-          </th>
-          <th scope="col" className="w-44 px-3 py-1.5 text-right font-medium">
-            Self
-          </th>
-          <th
-            scope="col"
-            aria-sort="descending"
-            className="text-foreground w-28 px-3 py-1.5 text-right font-medium"
-          >
-            Change
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {sorted.map((row) => (
-          <tr key={row.key} {...rowProps(row.key, actions)}>
-            <FunctionCell row={row} {...actions} />
-            <ValueCell value={row.baselineSelf} unit={unit} total={baselineTotal} />
-            <ValueCell value={row.comparisonSelf} unit={unit} total={total} />
-            <td
-              className={cn(
-                "px-3 py-1 text-right tabular-nums whitespace-nowrap",
-                row.selfDelta > 0.0001 && "text-destructive",
-                row.selfDelta < -0.0001 && "text-emerald-600 dark:text-emerald-400",
-              )}
+    <div className="@container">
+      <table className="w-full table-fixed border-collapse text-xs">
+        <caption className="sr-only">Functions by change in self time</caption>
+        <thead className="bg-background sticky top-0 z-[1]">
+          <tr className="text-muted-foreground border-b text-left">
+            <th scope="col" className="px-3 py-1.5 font-medium">
+              Function
+            </th>
+            <th scope="col" className="w-44 px-3 py-1.5 text-right font-medium">
+              Baseline self
+            </th>
+            <th scope="col" className="w-44 px-3 py-1.5 text-right font-medium">
+              Self
+            </th>
+            <th
+              scope="col"
+              aria-sort="descending"
+              className="text-foreground w-28 px-3 py-1.5 text-right font-medium"
             >
-              {formatShareDelta(row.selfDelta)}
-            </td>
+              Change
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {sorted.map((row) => (
+            <tr key={row.key} {...rowProps(row.key, actions)}>
+              <FunctionCell row={row} {...actions} />
+              <ValueCell value={row.baselineSelf} unit={unit} total={baselineTotal} />
+              <ValueCell value={row.comparisonSelf} unit={unit} total={total} />
+              <td
+                className={cn(
+                  "px-3 py-1 text-right tabular-nums whitespace-nowrap",
+                  row.selfDelta > 0.0001 && "text-destructive",
+                  row.selfDelta < -0.0001 && "text-emerald-600 dark:text-emerald-400",
+                )}
+              >
+                {formatShareDelta(row.selfDelta)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -166,7 +172,7 @@ function FunctionCell({
 }: { row: FunctionStat | FunctionDiff } & RowActions) {
   const sourceUrl = sourceUrlOf(row.key);
   return (
-    <td className="px-3 py-1 font-mono">
+    <td className="max-w-0 px-3 py-1 font-mono">
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
@@ -228,7 +234,7 @@ function SortHeader({
     <th
       scope="col"
       aria-sort={isActive ? "descending" : "none"}
-      className="w-44 px-3 py-1.5 text-right font-medium"
+      className="px-3 py-1.5 text-right font-medium whitespace-nowrap @md:w-44"
     >
       <button
         type="button"
@@ -247,9 +253,9 @@ function SortHeader({
 
 function ValueCell({ value, unit, total }: { value: number; unit: string; total: number }) {
   return (
-    <td className="px-3 py-1 text-right tabular-nums whitespace-nowrap">
+    <td className="px-3 py-1 text-right tabular-nums @md:whitespace-nowrap">
       {formatProfileValue(value, unit)}
-      <span className="text-muted-foreground ml-1.5 inline-block w-14">
+      <span className="text-muted-foreground ml-1.5 hidden w-14 @md:inline-block">
         {formatPercent(value, total)}
       </span>
     </td>
