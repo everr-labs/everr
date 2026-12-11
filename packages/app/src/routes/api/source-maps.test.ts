@@ -103,6 +103,26 @@ describe("POST /api/source-maps", () => {
     expect(storeSourceMap).not.toHaveBeenCalled();
   });
 
+  it("stores one map at a time", async () => {
+    let finishFirst = () => {};
+    storeSourceMap.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishFirst = () => resolve({ mapId: "first", segments: 1 });
+        }),
+    );
+    const first = post(MAP);
+    const second = post(MAP);
+    await vi.waitFor(() => expect(storeSourceMap).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(storeSourceMap).toHaveBeenCalledTimes(1);
+
+    finishFirst();
+    expect(await (await first).json()).toEqual({ mapId: "first", segments: 1 });
+    expect(await (await second).json()).toEqual({ mapId: "abc", segments: 1 });
+    expect(storeSourceMap).toHaveBeenCalledTimes(2);
+  });
+
   it("answers a map that cannot be stored with its reason", async () => {
     storeSourceMap.mockRejectedValue(new SourceMapError("The source map is not valid JSON."));
     const res = await post("{");

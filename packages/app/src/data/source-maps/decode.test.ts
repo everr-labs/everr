@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { decodeSourceMap, SourceMapError } from "./decode";
+import { decodeSourceMap, MAX_SOURCE_MAP_SEGMENTS, SourceMapError } from "./decode";
 
 // One segment per source, each on its own generated line.
 const map = (sources: string[], extra: Record<string, unknown> = {}) =>
@@ -56,5 +56,18 @@ describe("decodeSourceMap", () => {
     ["a segment past the sources", JSON.stringify({ version: 3, sources: [], mappings: "AAAA" })],
   ])("rejects %s", (_, raw) => {
     expect(() => decodeSourceMap(raw, "")).toThrow(SourceMapError);
+  });
+
+  it("rejects a map over the segment limit, counting segments across lines", () => {
+    const lines = (segments: number) =>
+      `${"C,".repeat(segments / 2 - 1)}C;;${"C,".repeat(segments / 2 - 1)}C`;
+    const raw = (segments: number) => map(["../src/main.ts"], { mappings: lines(segments) });
+
+    expect(() => decodeSourceMap(raw(MAX_SOURCE_MAP_SEGMENTS + 2), "")).toThrow(
+      "The source map has 2,000,002 segments, over the limit of 2,000,000. Split the bundle into smaller chunks.",
+    );
+    expect(decodeSourceMap(raw(MAX_SOURCE_MAP_SEGMENTS), "").segments).toHaveLength(
+      MAX_SOURCE_MAP_SEGMENTS,
+    );
   });
 });

@@ -80,7 +80,7 @@ The command exits nonzero when any map fails, after it tries the rest. Uploading
 - the repository and commit from git
 - the map's directory relative to the repository root, so source paths resolve to files in your repository
 
-Everr stores the positions and names in each map, not `sourcesContent`. A map can be up to 32 MiB. Index maps (with `sections`) are not supported. Maps are kept as long as your longest telemetry retention, counted from the upload.
+Everr stores the positions and names in each map, not `sourcesContent`. A map can be up to 32 MiB and 2,000,000 segments (mapped positions); split a larger bundle into chunks. Index maps (with `sections`) are not supported. Maps are kept as long as your longest telemetry retention, counted from the upload.
 
 Serve the build under a path? Pass it:
 

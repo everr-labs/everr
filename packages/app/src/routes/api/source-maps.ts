@@ -9,11 +9,22 @@ import { SourceMapError } from "#app/data/source-maps/decode.ts";
 import { storeSourceMap } from "#app/data/source-maps/store.ts";
 
 /**
- * The most a map may hold once decompressed. Decoding takes about 500 bytes
- * per segment, and a map's segment count follows its bundle's size, not the
- * sourcesContent that makes up most of a large map.
+ * The most a map may hold once decompressed. Decode memory follows the
+ * segment count, which decode.ts limits, not the bytes.
  */
 export const MAX_SOURCE_MAP_BYTES = 32 << 20;
+
+let turn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Run uploads one at a time in this instance, so their decoded segments never
+ * add up. A waiting upload has not read its body yet, so it holds no memory.
+ */
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const result = turn.then(work);
+  turn = result.catch(() => {});
+  return result;
+}
 
 const text = z.string().max(1024);
 
@@ -70,33 +81,36 @@ export const Route = createFileRoute("/api/source-maps")({
         if (encoding !== "gzip" && encoding !== "identity") {
           return error(415, `Unsupported Content-Encoding: ${encoding}`);
         }
-        if (!request.body) return error(400, "The request has no source map.");
+        const body = request.body;
+        if (!body) return error(400, "The request has no source map.");
 
-        let map: string | null;
-        if (encoding === "gzip") {
-          try {
-            map = await readMap(request.body.pipeThrough(new DecompressionStream("gzip")));
-          } catch {
-            return error(400, "The request body is not valid gzip.");
+        return oneAtATime(async () => {
+          let map: string | null;
+          if (encoding === "gzip") {
+            try {
+              map = await readMap(body.pipeThrough(new DecompressionStream("gzip")));
+            } catch {
+              return error(400, "The request body is not valid gzip.");
+            }
+          } else {
+            map = await readMap(body);
           }
-        } else {
-          map = await readMap(request.body);
-        }
-        if (map === null) {
-          return error(413, `The source map is over ${MAX_SOURCE_MAP_BYTES >> 20} MiB.`);
-        }
+          if (map === null) {
+            return error(413, `The source map is over ${MAX_SOURCE_MAP_BYTES >> 20} MiB.`);
+          }
 
-        try {
-          const stored = await storeSourceMap({
-            organizationId: context.organization.id,
-            ...query.data,
-            map,
-          });
-          return Response.json(stored);
-        } catch (cause) {
-          if (cause instanceof SourceMapError) return error(400, cause.message);
-          throw cause;
-        }
+          try {
+            const stored = await storeSourceMap({
+              organizationId: context.organization.id,
+              ...query.data,
+              map,
+            });
+            return Response.json(stored);
+          } catch (cause) {
+            if (cause instanceof SourceMapError) return error(400, cause.message);
+            throw cause;
+          }
+        });
       },
     },
   },

@@ -22,7 +22,14 @@ export interface DecodedSourceMap {
   segments: SourceMapSegment[];
 }
 
-/** The map cannot be stored: not JSON, not a version 3 map, or an index map. */
+/**
+ * The most segments a map may hold. Decoding keeps every segment in memory,
+ * about 250 bytes each, so this bounds one decode at about 500 MB of heap. The
+ * whole Everr app client, 4.8 MB minified in 286 chunks, holds 776,000.
+ */
+export const MAX_SOURCE_MAP_SEGMENTS = 2_000_000;
+
+/** The map cannot be stored: not JSON, not a version 3 map, an index map, or too many segments. */
 export class SourceMapError extends Error {
   override name = "SourceMapError";
 }
@@ -53,6 +60,21 @@ function resolveSource(source: string | null, sourceRoot: string, mapDir: string
   return rooted.startsWith("/") ? rooted : posix.join(mapDir, rooted);
 }
 
+/** The segments in `mappings`, counted without decoding them. */
+function countSegments(mappings: string): number {
+  let count = 0;
+  let inSegment = false;
+  for (let i = 0; i < mappings.length; i++) {
+    const c = mappings.charCodeAt(i);
+    if (c === 44 || c === 59) inSegment = false; // , or ;
+    else if (!inSegment) {
+      inSegment = true;
+      count++;
+    }
+  }
+  return count;
+}
+
 /**
  * Decode a source map into the rows app.source_map_segments stores.
  *
@@ -74,6 +96,12 @@ export function decodeSourceMap(raw: string, mapDir: string): DecodedSourceMap {
     throw new SourceMapError(`Not a version 3 source map: ${z.prettifyError(parsed.error)}`);
   }
   const { names, mappings, sourceRoot } = parsed.data;
+  const count = countSegments(mappings);
+  if (count > MAX_SOURCE_MAP_SEGMENTS) {
+    throw new SourceMapError(
+      `The source map has ${count.toLocaleString("en-US")} segments, over the limit of ${MAX_SOURCE_MAP_SEGMENTS.toLocaleString("en-US")}. Split the bundle into smaller chunks.`,
+    );
+  }
   const sources = parsed.data.sources.map((source) => resolveSource(source, sourceRoot, mapDir));
 
   const segments: SourceMapSegment[] = [];
