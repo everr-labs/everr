@@ -376,6 +376,16 @@ describe("ClickHouse migrations", () => {
     ).toEqual({ name: "sql_api", password: "secret" });
   });
 
+  it("leaves a parameterized view's parameters to its readers", () => {
+    expect(
+      statementParams(
+        "0019-create-source-maps.sql",
+        "\nCREATE OR REPLACE VIEW app.v AS SELECT {stack:String} AS s",
+        {},
+      ),
+    ).toEqual({});
+  });
+
   it("names the migration and parameter a statement is missing", () => {
     expect(() =>
       statementParams("0001-setup.sql", "CREATE USER a BY {password:String}", {}),
