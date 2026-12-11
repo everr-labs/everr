@@ -65,7 +65,8 @@ func requireOrganization(account *api.AccountResponse, id, baseURL string) (api.
 	return api.Organization{}, fmt.Errorf("organization %q is unavailable to your account on %s; review your memberships with `everr cloud org list`", id, baseURL)
 }
 
-func chooseOrganization(account *api.AccountResponse, baseURL string, explicit *string, remembered string, pick OrganizationPicker, title string) (api.Organization, error) {
+func chooseOrganization(ctx context.Context, client *api.Client, account *api.AccountResponse, explicit *string, remembered string, pick OrganizationPicker, title string) (api.Organization, error) {
+	baseURL := client.BaseURL()
 	if explicit != nil {
 		return requireOrganization(account, *explicit, baseURL)
 	}
@@ -81,7 +82,18 @@ func chooseOrganization(account *api.AccountResponse, baseURL string, explicit *
 		if err != nil {
 			return api.Organization{}, err
 		}
-		return requireOrganization(account, id, baseURL)
+		// Membership can change while the user is choosing a target.
+		current, err := getAccount(ctx, client)
+		if err != nil {
+			return api.Organization{}, err
+		}
+		if current == nil {
+			return api.Organization{}, unsupportedOrganizationError(baseURL)
+		}
+		if account.UserID != current.UserID {
+			return api.Organization{}, fmt.Errorf("the active account on %s changed while selecting an organization; retry the command", baseURL)
+		}
+		return requireOrganization(current, id, baseURL)
 	default:
 		return api.Organization{}, nil
 	}
@@ -161,7 +173,7 @@ func UseOrganization(ctx context.Context, out io.Writer, explicit *string, pick 
 	if account == nil {
 		return unsupportedOrganizationError(baseURL)
 	}
-	selected, err := chooseOrganization(account, baseURL, explicit, "", pick, "Select your personal default organization")
+	selected, err := chooseOrganization(ctx, client, account, explicit, "", pick, "Select your personal default organization")
 	if err != nil {
 		return err
 	}
@@ -232,7 +244,7 @@ func LinkOrganization(ctx context.Context, out io.Writer, explicit *string, chec
 	if selection == nil {
 		fmt.Fprintf(out, "Project link location: %s\n", config.Path)
 	}
-	selected, err := chooseOrganization(account, baseURL, selection, "", pick, "Select the organization for this project")
+	selected, err := chooseOrganization(ctx, client, account, selection, "", pick, "Select the organization for this project")
 	if err != nil {
 		return err
 	}

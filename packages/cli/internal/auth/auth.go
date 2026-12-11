@@ -138,7 +138,7 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 		return nil
 	}
 	if account.LegacyOrganizationID != nil {
-		selected, err := chooseOrganization(account, apiBaseURL, opts.Organization, "", nil, "")
+		selected, err := chooseOrganization(ctx, client, account, opts.Organization, "", nil, "")
 		if err != nil {
 			return err
 		}
@@ -157,7 +157,7 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 	if err != nil {
 		return err
 	}
-	selected, err := chooseOrganization(account, apiBaseURL, opts.Organization, remembered, opts.PickOrganization, "Select your personal default organization")
+	selected, err := chooseOrganization(ctx, client, account, opts.Organization, remembered, opts.PickOrganization, "Select your personal default organization")
 	if err != nil {
 		return err
 	}

@@ -27,7 +27,7 @@ func FindOrganizationConfig(ctx context.Context, dir string) (*OrganizationConfi
 			return nil, fmt.Errorf("could not find the local Git configuration: %w", inspectErr)
 		}
 		if possible {
-			return nil, errors.New("Git is required to read the project link; install Git or pass `--org <id>`")
+			return nil, errors.New("Git is required to read the project link; install Git and retry")
 		}
 		return nil, nil
 	}

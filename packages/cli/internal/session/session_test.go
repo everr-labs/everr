@@ -92,3 +92,43 @@ func TestConfigDirMustBeAbsolute(t *testing.T) {
 		t.Fatal("relative EVERR_CONFIG_DIR was accepted")
 	}
 }
+
+func TestChangingTheDefaultKeepsNewLoginsAndLogout(t *testing.T) {
+	store := At(t.TempDir())
+	first := Session{APIBaseURL: "https://example.test", Token: "first-token", UserID: "one"}
+	second := Session{APIBaseURL: first.APIBaseURL, Token: "second-token", UserID: "two"}
+	if err := store.SaveLogin(first, "org-one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveLogin(second, "org-two"); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.SetDefault(first, first.UserID, "org-other"); err != nil || changed {
+		t.Fatalf("stale preference update = %t, %v", changed, err)
+	}
+	got, defaultID, err := store.LoadWithDefault()
+	if err != nil || got == nil || *got != second || defaultID != "org-two" {
+		t.Fatalf("active session and default = %+v, %q, %v", got, defaultID, err)
+	}
+	if changed, err := store.SetDefault(second, second.UserID, "org-three"); err != nil || !changed {
+		t.Fatalf("active preference update = %t, %v", changed, err)
+	}
+	if cleared, err := store.Clear(second); err != nil || !cleared {
+		t.Fatalf("clear = %t, %v", cleared, err)
+	}
+	if changed, err := store.SetDefault(second, second.UserID, "org-other"); err != nil || changed {
+		t.Fatalf("preference update after logout = %t, %v", changed, err)
+	}
+	if saved, err := store.Load(); err != nil || saved != nil {
+		t.Fatalf("session after logout = %+v, %v", saved, err)
+	}
+	for _, tc := range []struct {
+		account Session
+		want    string
+	}{{first, "org-one"}, {second, "org-three"}} {
+		id, err := store.DefaultOrganization(tc.account.APIBaseURL, tc.account.UserID)
+		if err != nil || id != tc.want {
+			t.Errorf("default for user %s = %q, %v; want %q", tc.account.UserID, id, err, tc.want)
+		}
+	}
+}

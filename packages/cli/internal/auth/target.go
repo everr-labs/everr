@@ -96,7 +96,7 @@ func resolveTarget(ctx context.Context, baseURL string, explicit *string, defaul
 	}
 	config, err := git.FindOrganizationConfig(ctx, ".")
 	if err != nil {
-		return OrganizationTarget{}, fmt.Errorf("selecting an organization on %s: %w", baseURL, err)
+		return OrganizationTarget{}, fmt.Errorf("selecting an organization on %s: %w. Pass `--org <id>` to select a target for this command.", baseURL, err)
 	}
 	if config != nil {
 		id, linked, err := readProjectLink(ctx, config, baseURL)

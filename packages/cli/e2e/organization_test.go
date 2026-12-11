@@ -194,6 +194,92 @@ func TestCloudOrganizationsProtectLegacyAndUnsupportedSessions(t *testing.T) {
 	srv.expect(t, "POST /api/apply", 0, "")
 }
 
+func TestCloudOrganizationsLegacyApprovalPreservesThePersonalDefault(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	srv.route("POST /api/cli/sql", reply{Body: `{"data":"legacy"}` + "\n"})
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-client").Success(t)
+	srv.route("GET /api/cli/account", reply{Body: strings.Replace(oneOrganization, `"legacyOrganizationId":null`, `"legacyOrganizationId":"org-personal"`, 1)})
+	login := env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	assertContains(t, login.Stdout, "Using organization: Projects (org-personal)", "limited to its original organization")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "legacy")
+	listing := env.Run("cloud", "org", "list", "--json").Success(t).JSON(t)
+	want := []any{map[string]any{"name": "Projects", "id": "org-personal", "isDefault": true}}
+	if !reflect.DeepEqual(listing, want) {
+		t.Errorf("legacy membership list = %v, want %v", listing, want)
+	}
+	srv.route("GET /api/cli/account", reply{Body: twoOrganizations})
+	login = env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	assertContains(t, login.Stdout, "Personal default: Projects (org-client)")
+}
+
+func TestCloudOrganizationsRejectBrokenGitAndAllowExplicitOverrides(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	repo := filepath.Join(env.HomeDir, "broken")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git"), []byte("gitdir: non-existent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
+	assertContains(t, inDirectory(t, env, repo, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
+
+	repo = env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	organizationGit(t, repo, "config", "--local", "everr.orgId", "org-client")
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env.Setenv("PATH", env.TempDir)
+	res = inDirectory(t, env, nested, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "Git is required to read the project link")
+	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
+	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "org-personal")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "new-token")
+	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 2, "new-token")
+}
+
+func TestCloudOrganizationsVerifyScopedSupportAfterAnInstallationDowngrade(t *testing.T) {
+	srv := organizationServer(t, oneOrganization)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	srv.route("GET /api/cli/capabilities", reply{Status: http.StatusNotFound})
+	for _, args := range [][]string{
+		{"cloud", "query", "SELECT 1"},
+		{"apply", resourceDir(t, env), "--yes"},
+		{"resources", "delete", "dashboard", "cpu"},
+		{"resources", "adopt", "dashboard", "cpu", "--yes"},
+	} {
+		res := env.Run(args...).Failure(t, 1)
+		assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
+	}
+	srv.expect(t, "GET /api/cli/capabilities", 4, "")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 0, "")
+}
+
+func TestCloudOrganizationsRejectResourcePathDelimitersBeforeRequests(t *testing.T) {
+	srv := organizationServer(t, oneOrganization)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	for _, tc := range []struct {
+		args []string
+		part string
+	}{
+		{[]string{"show", "dashboard", "cpu?kind=alert"}, "slug"},
+		{[]string{"show", "dashboard", "cpu#fragment"}, "slug"},
+		{[]string{"delete", "dashboard", "cpu", "--project", "../org-client"}, "project"},
+		{[]string{"adopt", "dashboard", "%2e%2e", "--yes"}, "slug"},
+	} {
+		res := env.Run(append([]string{"resources"}, tc.args...)...).Failure(t, 2)
+		assertContains(t, res.Stderr, "invalid resource "+tc.part)
+	}
+	srv.expect(t, "GET /api/cli/capabilities", 0, "")
+}
+
 func TestCloudOrganizationsKeepBothApplyPassesOnTheirOriginalTarget(t *testing.T) {
 	srv := organizationServer(t, twoOrganizations)
 	env := NewEnv(t)
@@ -236,6 +322,46 @@ func TestCloudOrganizationsKeepBothApplyPassesOnTheirOriginalTarget(t *testing.T
 	assertContains(t, env.Run("cloud", "query", "SELECT 1").Success(t).Stdout, "org-client")
 	srv.expect(t, "POST /api/cli/orgs/org-client/apply", 0, "")
 	srv.expect(t, "POST /api/apply", 0, "")
+}
+
+func TestCloudOrganizationsKeepConcurrentQueriesOnTheirExplicitTargets(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	for _, id := range []string{"org-personal", "org-client"} {
+		srv.route("POST /api/cli/orgs/"+id+"/sql", reply{
+			Body: `{"data":"` + id + `"}` + "\n",
+			BeforeReply: func(ctx context.Context) {
+				started <- id
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			},
+		})
+	}
+	personal := StartCmd(t, env.Command("cloud", "query", "SELECT 1", "--org", "org-personal"))
+	client := StartCmd(t, env.Command("cloud", "query", "SELECT 1", "--org", "org-client"))
+	seen := map[string]bool{}
+	deadline := time.After(5 * time.Second)
+	for range 2 {
+		select {
+		case id := <-started:
+			seen[id] = true
+		case <-deadline:
+			close(release)
+			t.Fatalf("queries did not reach both organizations: %v; results %+v, %+v", seen, personal(), client())
+		}
+	}
+	changed := env.Run("cloud", "org", "use", "--org", "org-client")
+	close(release)
+	changed.Success(t)
+	assertContains(t, personal().Success(t).Stdout, "org-personal")
+	assertContains(t, client().Success(t).Stdout, "org-client")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 1, "new-token")
+	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 1, "new-token")
 }
 
 func TestCloudOrganizationsRespectAPIKeyTargetsAndIgnorePersonalDefaults(t *testing.T) {
