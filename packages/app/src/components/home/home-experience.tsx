@@ -154,7 +154,7 @@ function HomeContent({
   const view = homeView(status, setupRequested);
   const busy = complete.isPending;
   const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const loginCommand = `everr cloud login --url ${shellQuote(status.appUrl)}`;
+  const loginCommand = `everr cloud login --url ${shellQuote(status.appUrl)} --org ${shellQuote(organizationId)}`;
 
   async function finish() {
     try {
@@ -399,9 +399,9 @@ function HomeContent({
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Connect the CLI</h3>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Run this command and approve the login in your browser. The CLI saves one session for
-              future queries and agent sessions. Logging in again replaces the previous connection.
-              Exporters use a separate ingestion key.
+              Approve the login in your browser to set this workspace as your CLI default.
+              Repositories linked to another workspace keep their own selection. Exporters use a
+              separate ingestion key.
             </p>
             <CopyBlock text={loginCommand} label="Copy CLI login command" />
           </div>

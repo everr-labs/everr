@@ -471,12 +471,12 @@ it("keeps verification explicit and offers recovery without marking onboarding c
   expect(screen.getByRole("button", { name: "Copy local status command" })).toBeVisible();
 });
 
-it("copies the installation login command and shows its ingestion endpoint", async () => {
+it("copies the login command for this installation and workspace and shows its ingestion endpoint", async () => {
   persisted.appUrl = "https://observability.example.test";
   persisted.ingestEndpoint = "https://telemetry.example.test/otlp";
   seedProgress("production");
   const { user } = mount();
-  const command = "everr cloud login --url 'https://observability.example.test'";
+  const command = "everr cloud login --url 'https://observability.example.test' --org 'one'";
   expect(screen.getByText(command)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Copy CLI login command" }));
   expect(await navigator.clipboard.readText()).toBe(command);
