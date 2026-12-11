@@ -31,7 +31,8 @@ import { emitVital, scriptAttrs, whenIdleOrHidden } from "./shared.js";
 //    `everr.browser.interaction.*` and `everr.element.*` names as the
 //    slow_interaction span, and it does not use the key names from web-vitals.
 //    The `everr.browser.interaction.id` attribute connects it to the
-//    slow_interaction span of the same paint.
+//    slow_interaction span that counted the interaction. An interaction that
+//    a span did not count connects to the span of its paint.
 //
 // This code comes from the GoogleChrome/web-vitals library
 // (https://github.com/GoogleChrome/web-vitals, copyright Google LLC, Apache
@@ -148,7 +149,10 @@ export function startInp(
     timer: ReturnType<typeof setTimeout>;
   };
   const pendingSlow = new Map<number, PendingSlow>();
-  const sentSlow = new Set<number>();
+  // The interactionId of each completed slow interaction, and the id of the
+  // span that counted it. A later entry can move the interaction to another
+  // paint, and the INP vital still joins to that span.
+  const sentSlow = new Map<number, number>();
 
   // --- The page views and their start times. The browser can give an entry
   // after the handler of its input navigated. Thus the code finds the page from
@@ -289,14 +293,20 @@ export function startInp(
     }
   };
 
+  // The entries that the observer gave and the code did not process yet.
+  let queued: PerformanceEventTiming[] = [];
+  const drain = () => {
+    if (stopped) return;
+    const entries = queued;
+    queued = [];
+    for (const entry of entries) processEntry(entry);
+    cleanup();
+  };
   const handleEntries = (entries: PerformanceEventTiming[]) => {
     // The code waits for the next idle period. Thus the browser probably gave
     // each entry between the interaction and its next paint.
-    whenIdleOrHidden(() => {
-      if (stopped) return;
-      for (const entry of entries) processEntry(entry);
-      cleanup();
-    });
+    queued = queued.concat(entries);
+    whenIdleOrHidden(drain);
   };
 
   // The callers control the timers. The code clears a timer at each new
@@ -306,17 +316,19 @@ export function startInp(
   // that has a span already sends nothing more.
   const finalizeSlow = (frame: Frame) => {
     let top: Interaction | undefined;
-    let count = 0;
+    const ids: number[] = [];
     for (const [id, { interaction, timer }] of pendingSlow) {
       if (interaction.frame !== frame) continue;
       clearTimeout(timer);
       pendingSlow.delete(id);
-      sentSlow.add(id);
-      count++;
+      ids.push(id);
       if (!top || interaction.latency > top.latency) top = interaction;
     }
-    if (!top || frame.slowId) return;
-    frame.slowId = top.id;
+    if (!top) return;
+    const sent = frame.slowId;
+    const slowId = (frame.slowId ||= top.id);
+    for (const id of ids) sentSlow.set(id, slowId);
+    if (sent) return;
     const { id, entry, latency, attrs, page } = top;
     // The span goes from the input to the next paint. The startTime value gives
     // its position on the trace timeline, and the latency is its duration. Thus
@@ -330,7 +342,7 @@ export function startInp(
           ...attrs,
           "everr.browser.interaction.id": id,
           "everr.browser.interaction.name": entry.name,
-          "everr.browser.interaction.count": count,
+          "everr.browser.interaction.count": ids.length,
           ...phaseAttrs(entry, frame, intersectingLoAFs),
         },
       })
@@ -360,7 +372,7 @@ export function startInp(
       restored,
       {
         ...pageAttrs(page),
-        "everr.browser.interaction.id": frame.slowId ?? id,
+        "everr.browser.interaction.id": sentSlow.get(id) ?? frame.slowId ?? id,
         "everr.browser.interaction.name": entry.name,
         ...attrs,
         ...phaseAttrs(entry, frame, intersectingLoAFs),
@@ -400,12 +412,15 @@ export function startInp(
 
   const onVisibilityChange = () => {
     if (document.visibilityState !== "hidden") return;
-    // The code processes the entries that the observer received but did not
-    // give. Then it completes each slow record that waits. Then it sends the
-    // INP record. All these steps occur before the hidden listener of the
-    // emitter does the exit flush, because the SDK registers that listener
+    // The code processes the entries that wait for the idle period, and the
+    // entries that the observer received but did not give. The idle listener
+    // of a batch is registered after this listener, so it is too late for the
+    // INP record. Then the code completes each slow record that waits. Then it
+    // sends the INP record. All these steps occur before the hidden listener of
+    // the emitter does the exit flush, because the SDK registers that listener
     // later.
-    handleEntries(po.takeRecords() as PerformanceEventTiming[]);
+    queued = queued.concat(po.takeRecords() as PerformanceEventTiming[]);
+    drain();
     // oxlint-disable-next-line unicorn/no-useless-spread -- Preserve the original snapshot while finalizeSlow removes entries and invokes tracer callbacks.
     for (const { interaction } of [...pendingSlow.values()]) finalizeSlow(interaction.frame);
     reportVital();
