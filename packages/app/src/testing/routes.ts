@@ -35,5 +35,5 @@ export const sharedRouteModules = {
   logs: moduleReference(
     "../routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/logs.tsx",
   ),
-  device: moduleReference("../routes/_authenticated/_organization/device.tsx"),
+  device: moduleReference("../routes/_authenticated/device.tsx"),
 };

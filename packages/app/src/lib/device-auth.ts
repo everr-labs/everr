@@ -1,4 +1,8 @@
 import { authClient } from "#app/lib/auth-client.ts";
+import {
+  CLI_ACCOUNT_APPROVAL_HEADER,
+  CLI_ACCOUNT_APPROVAL_VALUE,
+} from "#app/lib/cli-device-client.ts";
 
 export type DeviceActionResult = { ok: true } | { ok: false; message: string };
 
@@ -20,26 +24,14 @@ async function verifyDeviceCode(userCode: string): Promise<DeviceActionResult> {
   return { ok: true };
 }
 
-export async function approveDevice(
-  userCode: string,
-  organizationId: string,
-): Promise<DeviceActionResult> {
+export async function approveDevice(userCode: string): Promise<DeviceActionResult> {
   const verified = await verifyDeviceCode(userCode);
   if (!verified.ok) return verified;
 
-  // The approval hook binds the browser session's active organization to the
-  // device. Activate the selection immediately before approving the code.
-  const activation = await authClient.organization.setActive({
-    organizationId,
+  const result = await authClient.device.approve({
+    userCode,
+    fetchOptions: { headers: { [CLI_ACCOUNT_APPROVAL_HEADER]: CLI_ACCOUNT_APPROVAL_VALUE } },
   });
-  if (activation.error) {
-    return {
-      ok: false,
-      message: activation.error.message ?? "Could not select this organization.",
-    };
-  }
-
-  const result = await authClient.device.approve({ userCode });
   if (result.error || !result.data?.success) {
     return {
       ok: false,

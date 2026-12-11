@@ -193,6 +193,17 @@ it("sends a fresh device login to signup with its code preserved", async () => {
   expect(router.state.location.pathname).toBe("/auth/sign-up");
   expect(router.state.location.search.redirect).toBe("/device?user_code=ABCD");
 });
+it("opens device approval without an active organization or membership lookup", async () => {
+  state.session = {
+    user: { id: "user" },
+    session: { activeOrganizationId: null },
+  };
+  state.member = false;
+  const router = await open("/device?user_code=ABCD");
+  expect(router.state.location.pathname).toBe("/device");
+  expect(state.load).toHaveBeenCalledWith(sharedRouteModules.device, undefined);
+  expect(state.membershipReads).not.toHaveBeenCalled();
+});
 it("keeps signed-in creation accessible without an organization", async () => {
   state.session = {
     user: { id: "user" },
