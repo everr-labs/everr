@@ -43,7 +43,7 @@ function makeEmitter() {
     }),
   );
   const emitter = createEmitter(
-    fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", undefined),
+    fetchSend("https://ingest.example", undefined),
     true,
     {},
     { name: "@everr/otel-web", version: "test" },

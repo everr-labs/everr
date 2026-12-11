@@ -3,8 +3,7 @@ import { ContextMenuItem, ContextMenuSeparator } from "@everr/ui/components/cont
 import { Copy, ExternalLink, Highlighter, Layers, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { FlameNode } from "../model/flame-tree";
-import type { FunctionRef } from "../model/sandwich";
+import { type FlameNode, type FunctionRef, frameLocation } from "../model/flame-tree";
 
 type KeyedFunction = FunctionRef & { key: string };
 
@@ -57,7 +56,10 @@ export function PinnedFunction({ fn, onClear }: { fn: FunctionRef; onClear: () =
   return (
     <span className="bg-muted inline-flex min-w-0 items-center gap-1 rounded-md py-0.5 pr-0.5 pl-2">
       <Highlighter className="text-muted-foreground size-3 shrink-0" />
-      <span className="truncate font-mono" title={fn.file ? `${fn.name}\n${fn.file}` : fn.name}>
+      <span
+        className="truncate font-mono"
+        title={fn.file ? `${fn.name}\n${frameLocation(fn)}` : fn.name}
+      >
         {fn.name}
       </span>
       <Button

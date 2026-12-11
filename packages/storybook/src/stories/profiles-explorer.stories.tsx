@@ -16,7 +16,7 @@ function syntheticStacks(): ProfileStack[] {
     seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
     return seed / 2 ** 31;
   };
-  const frame = (name: string, file = "") => ({ name, file, line: 0 });
+  const frame = (name: string, file = "") => ({ name, file, line: 0, column: 0 });
   const base = [frame("runtime.goexit"), frame("net/http.(*conn).serve", "net/http/server.go")];
   const handlers = [
     "github.com/acme/api.(*Server).ListOrders",

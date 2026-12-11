@@ -103,7 +103,7 @@ describe("instrumentation runtime", () => {
     expect(a["url.path"]).toBe("/overridden");
   });
 
-  it("exposes exactly the ten context members", () => {
+  it("exposes exactly the eleven context members", () => {
     let ctx: InstrumentationContext | undefined;
     start({
       instrumentations: [
@@ -116,6 +116,7 @@ describe("instrumentation runtime", () => {
       "dev",
       "emit",
       "emitNow",
+      "emitProfile",
       "ids",
       "onHide",
       "onNavigation",

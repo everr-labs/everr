@@ -62,7 +62,7 @@ function makeEmitter(
     }),
   );
   return createEmitter(
-    fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", {
+    fetchSend("https://ingest.example", {
       Authorization: "Bearer key",
     }),
     true,
@@ -228,7 +228,7 @@ describe("createEmitter", () => {
   it("swallows transport failures", async () => {
     stubTransportFetch(vi.fn(() => Promise.reject(new Error("network down"))));
     const [failingEmit, failingFlush] = createEmitter(
-      fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", undefined),
+      fetchSend("https://ingest.example", undefined),
       true,
       {},
       { name: "s", version: "v" },
@@ -567,7 +567,7 @@ describe("exit budget and transport hardening", () => {
       }),
     );
     const [emitB, flushB, exitFlushB, emitSpanB] = createEmitter(
-      fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", undefined),
+      fetchSend("https://ingest.example", undefined),
       true,
       {},
       { name: "@everr/otel-web", version: "test" },
@@ -754,8 +754,7 @@ describe("emitNow delivery", () => {
       }),
     );
     const [, , , , emitNow] = createEmitter(
-      send ??
-        fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", undefined),
+      send ?? fetchSend("https://ingest.example", undefined),
       !send,
       {},
       { name: "@everr/otel-web", version: "test" },

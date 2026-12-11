@@ -3,7 +3,15 @@ export type ProfileFrame = {
   file: string;
   /** 0 when unknown. */
   line: number;
+  /** 1-based, 0 when unknown. Only browser frames have one. */
+  column: number;
 };
+
+/**
+ * Identifies a function. Browser frames add their start position: minified
+ * bundles reuse names such as `e`, so a name and a file are not enough.
+ */
+export type FunctionRef = { name: string; file: string; line?: number; column?: number };
 
 /** One distinct call stack with its summed sample weight. Frames are root first. */
 export type ProfileStack = {
@@ -35,13 +43,28 @@ export function rowToStack(row: ProfileStackRow): ProfileStack {
   const frames: ProfileFrame[] = [];
   for (let i = depth - 1; i >= 0; i--) {
     const mapping = row.mappingFileNames[i] ?? "";
+    const file = row.fileNames[i] || mapping;
+    const column = scriptColumn(file, row.addresses[i]);
     frames.push({
-      name: row.functionNames[i] || hexAddress(row.addresses[i]) || mapping || "unknown",
-      file: row.fileNames[i] || mapping,
+      name:
+        row.functionNames[i] ||
+        (column > 0 ? "(anonymous)" : hexAddress(row.addresses[i]) || mapping || "unknown"),
+      file,
       line: row.lineNumbers[i] ?? 0,
+      column,
     });
   }
   return { frames, value: Number(row.value) };
+}
+
+/**
+ * The exporter has no column field, so the browser SDK stores a frame's
+ * column in its address. Its frames are the ones whose file is a script URL;
+ * native frames carry real addresses and Node frames file paths.
+ */
+function scriptColumn(file: string, address: string | undefined): number {
+  if (!/^https?:\/\//.test(file)) return 0;
+  return Number.parseInt(address ?? "", 16) || 0;
 }
 
 function hexAddress(hex: string | undefined): string {
@@ -61,6 +84,7 @@ export type FlameNode = {
   file: string;
   /** 0 when unknown or when the merged frames disagree. */
   line: number;
+  column: number;
   total: number;
   self: number;
   depth: number;
@@ -78,8 +102,24 @@ export type FlameTree = {
 
 const ROOT_FRAME_NAME = "total";
 
-export function frameKey(frame: Pick<ProfileFrame, "name" | "file">): string {
-  return `${frame.name}\u0000${frame.file}`;
+export function frameKey(fn: FunctionRef): string {
+  const key = `${fn.name}\u0000${fn.file}`;
+  return fn.column ? `${key}\u0000${fn.line}:${fn.column}` : key;
+}
+
+/** The fields of a frame that identify its function, for a selection to carry. */
+export function functionRef(frame: ProfileFrame): FunctionRef {
+  const { name, file, line, column } = frame;
+  return column ? { name, file, line, column } : { name, file };
+}
+
+/** `file:line:column`, as much of it as is known. */
+export function frameLocation(frame: FunctionRef): string {
+  if (!frame.file) return "";
+  if (!frame.line) return frame.file;
+  return frame.column
+    ? `${frame.file}:${frame.line}:${frame.column}`
+    : `${frame.file}:${frame.line}`;
 }
 
 function createNode(key: string, frame: ProfileFrame, parent: FlameNode | undefined): FlameNode {
@@ -89,6 +129,7 @@ function createNode(key: string, frame: ProfileFrame, parent: FlameNode | undefi
     name: frame.name,
     file: frame.file,
     line: frame.line,
+    column: frame.column,
     total: 0,
     self: 0,
     depth: parent ? parent.depth + 1 : 0,
@@ -101,7 +142,7 @@ function createNode(key: string, frame: ProfileFrame, parent: FlameNode | undefi
 /** `rootFrame` names the root, for a tree of one function's callers or callees. */
 export function buildFlameTree(
   stacks: readonly ProfileStack[],
-  rootFrame: ProfileFrame = { name: ROOT_FRAME_NAME, file: "", line: 0 },
+  rootFrame: ProfileFrame = { name: ROOT_FRAME_NAME, file: "", line: 0, column: 0 },
 ): FlameTree {
   const root = createNode("", rootFrame, undefined);
   const childIndex = new Map<FlameNode, Map<string, FlameNode>>();
@@ -188,6 +229,7 @@ export type FunctionStat = {
   file: string;
   /** 0 when unknown or when the stacks disagree. */
   line: number;
+  column: number;
   self: number;
   total: number;
   /** The first stack's `source`, for a link to the code. */
@@ -212,6 +254,7 @@ export function functionStats(stacks: readonly ProfileStack[]): FunctionStat[] {
           name: frame.name,
           file: frame.file,
           line: frame.line,
+          column: frame.column,
           self: 0,
           total: 0,
           ...(stack.source !== undefined ? { source: stack.source } : {}),

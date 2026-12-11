@@ -164,6 +164,8 @@ export const pageviews = (): Instrumentation => inert;
 export const interactions = (): Instrumentation => inert;
 /** Does nothing on the server. The performance capture belongs to the browser. */
 export const performance = (_options?: PerformanceOptions): Instrumentation => inert;
+/** Does nothing on the server. The profiling of interactions belongs to the browser. */
+export const profiling = (): Instrumentation => inert;
 /** Does nothing on the server. Network instrumentation belongs to the browser. */
 export const network = (_options?: NetworkOptions): Instrumentation => inert;
 

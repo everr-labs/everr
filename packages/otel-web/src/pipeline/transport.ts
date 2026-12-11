@@ -18,7 +18,9 @@
 // because a consumer builds our source. But minification does not keep the
 // tuple indexes.
 
-export type Signal = "logs" | "traces";
+// Profiles are a development-stage OTLP signal. Their path carries the stage,
+// the same as the OTLP receiver of the collector.
+export type Signal = "logs" | "traces" | "profiles";
 
 /**
  * One OTLP/JSON payload for one signal. The `keepalive` value is for the exit
@@ -45,15 +47,11 @@ type TransportConfig = [send: Send, truncateAtExit: boolean];
 // in fetchSend is too late when an earlier instance already patched fetch.
 const doFetch = globalThis.fetch;
 
-/** Sends each batch with POST to the OTLP endpoint that the code found. */
-export function fetchSend(
-  logsUrl: string,
-  tracesUrl: string,
-  extraHeaders: Record<string, string> | undefined,
-): Send {
+/** Sends each batch with POST to the OTLP path of its signal under `base`. */
+export function fetchSend(base: string, extraHeaders: Record<string, string> | undefined): Send {
   const headers = { "Content-Type": "application/json", ...extraHeaders };
   return (signal, body, keepalive, gzipped) =>
-    doFetch(signal === "logs" ? logsUrl : tracesUrl, {
+    doFetch(`${base}/v1${signal === "profiles" ? "development" : ""}/${signal}`, {
       method: "POST",
       headers: gzipped ? { ...headers, "Content-Encoding": "gzip" } : headers,
       body: gzipped ?? body,
@@ -83,12 +81,5 @@ export function resolveTransport(options: {
   const base =
     endpoint || (key ? "https://ingest.everr.dev" : options.dev ? "http://127.0.0.1:54418" : null);
   if (!base) return null;
-  return [
-    fetchSend(
-      `${base}/v1/logs`,
-      `${base}/v1/traces`,
-      key ? { Authorization: `Bearer ${key}` } : undefined,
-    ),
-    true,
-  ];
+  return [fetchSend(base, key ? { Authorization: `Bearer ${key}` } : undefined), true];
 }
