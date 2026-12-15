@@ -72,7 +72,7 @@ beforeEach(() => {
     .mockResolvedValue([{ id: "org_123", metadata: null, memberRole: "owner" }]);
 });
 
-async function loadModule() {
+async function loadModule({ requireEmailVerification = false } = {}) {
   function makeMiddleware(handlers: FunctionMiddlewareHandler[] = []) {
     return {
       middleware: (definitions: Array<{ __handler?: FunctionMiddlewareHandler }>) =>
@@ -107,6 +107,7 @@ async function loadModule() {
     getRequest: mocked.getRequest,
   }));
   vi.doMock("#app/identity/server.ts", () => ({
+    requireEmailVerification,
     auth: {
       api: {
         getActiveMemberRole: mocked.getActiveMemberRole,
@@ -314,6 +315,36 @@ describe("the organization the page shows", () => {
 });
 
 describe("authMiddleware", () => {
+  it.each([
+    "createOrganizationAdminAllowingSuspendedServerFn",
+    "createPartiallyAuthenticatedServerFn",
+  ] as const)(
+    "blocks unverified Cloud checkout requests before %s runs its handler",
+    async (name) => {
+      const functions = await loadModule({ requireEmailVerification: true });
+      const sessions = await import("#app/lib/session.server.ts");
+      const { getSession } = await vi.importActual<typeof sessions>("#app/lib/session.server.ts");
+      const sessionLookup = vi.spyOn(sessions, "getSession").mockImplementationOnce(getSession);
+      mocked.getSession.mockResolvedValue({
+        user: { id: "owner", emailVerified: false },
+        session: { id: "session", activeOrganizationId: "org" },
+      });
+      const next = vi.fn();
+      try {
+        await expect(
+          serverFnChain(functions[name])({
+            request: new Request("http://localhost/_server", { method: "POST" }),
+            next,
+          }),
+        ).rejects.toMatchObject({ status: 403 });
+        expect(mocked.getOrganization).not.toHaveBeenCalled();
+        expect(next).not.toHaveBeenCalled();
+      } finally {
+        sessionLookup.mockRestore();
+      }
+    },
+  );
+
   it("authenticates and populates context with the active organization", async () => {
     await loadModule();
     const request = new Request("http://localhost/_server");

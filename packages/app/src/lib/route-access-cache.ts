@@ -121,7 +121,7 @@ export async function applyAccessChange(
 function identityOf(context: RootContext | undefined) {
   const session = context?.session;
   return session
-    ? `${session.user.id}:${session.session.id}:${session.session.activeOrganizationId ?? ""}`
+    ? `${session.user.id}:${session.session.id}:${session.session.activeOrganizationId ?? ""}:${context?.requireEmailVerification && session.user.emailVerified}`
     : "";
 }
 

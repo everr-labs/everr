@@ -11,7 +11,7 @@ import { organizationLifecycleAdapter } from "../../organization-provisioning/ad
 import { waitForOrganizationProvisioning } from "../../organization-provisioning/fast-path";
 import { parseOrganizationMetadata } from "../../organization-provisioning/metadata";
 import { identityPolicy } from "../identity-policy.server";
-import { createSessionOnboardingHook } from "../onboarding";
+import { createSessionOnboardingHook, createVerifiedSessionOnboardingPlugin } from "../onboarding";
 
 async function afterCreateOrganization({
   organization,
@@ -29,6 +29,7 @@ async function afterCreateOrganization({
 }
 
 export const identity = {
+  requireEmailVerification: true,
   policy: identityPolicy,
   provider: {
     withIdentityRequest: withBillingRequest,
@@ -40,6 +41,9 @@ export const identity = {
       beforeCreateOrganization: beforeCreateCheckoutOrganization,
       afterCreateOrganization,
     }),
-    authPlugins: (createOrganization) => [billingAuthPlugin(createOrganization)],
+    authPlugins: (createOrganization) => [
+      billingAuthPlugin(createOrganization),
+      createVerifiedSessionOnboardingPlugin((body) => createOrganization({ body })),
+    ],
   },
 } satisfies ApplicationIdentity;

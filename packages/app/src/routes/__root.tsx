@@ -4,6 +4,7 @@ import { entry } from "@composition/entry";
 import { analytics } from "@composition/analytics";
 
 import { getGithubConfiguration } from "#app/integrations/github/configuration.ts";
+import { requireEmailVerification } from "#app/identity/server.ts";
 import { expectOrganization } from "#app/lib/expected-organization.ts";
 import { socialProviders } from "#app/lib/auth-providers.server.ts";
 import { mailer } from "#app/lib/mailer.server.ts";
@@ -12,7 +13,8 @@ import {
   rootContextKey,
   routeAccessQuery,
 } from "#app/lib/route-access-cache.ts";
-import { getSession } from "#app/lib/session.server.ts";
+import { getRootSession } from "#app/lib/session.server.ts";
+import { requireVerifiedEmailForPage } from "#app/lib/email-verification-access.ts";
 import favicon from "@everr/ui/assets/favicon.svg?url";
 import { Toaster } from "@everr/ui/components/sonner";
 import { TooltipProvider } from "@everr/ui/components/tooltip";
@@ -31,7 +33,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect } from "react";
 import { createIsomorphicFn, createServerFn } from "@tanstack/react-start";
-import { getCookie, getRequestHeaders } from "@tanstack/react-start/server";
+import { getCookie, getRequestHeaders, getRequestUrl } from "@tanstack/react-start/server";
 import appCss from "#app/styles/app.css?url";
 import { CONSENT_COOKIE, isConsentDecision } from "#app/telemetry/consent.ts";
 import { NavigationProgress } from "#app/components/navigation-progress.tsx";
@@ -46,12 +48,13 @@ function withoutToken<T extends { token: string }>({ token: _token, ...session }
 // Load session and consent together so auth guards see the same session.
 const getRootContext = createServerFn({ method: "GET" }).handler(async () => {
   const [session, entryState] = await Promise.all([
-    getSession({ headers: getRequestHeaders() }),
+    getRootSession({ headers: getRequestHeaders() }),
     entry.getEntryState?.(),
   ]);
   const consentValue = getCookie(CONSENT_COOKIE);
   return {
     emailEnabled: mailer !== null,
+    requireEmailVerification,
     googleSignInEnabled: Boolean(socialProviders?.google),
     githubEnabled: Boolean(getGithubConfiguration()),
     session:
@@ -67,15 +70,25 @@ const rootContextQuery = routeAccessQuery(rootContextKey, () => getRootContext()
 
 export type RootContext = Awaited<ReturnType<typeof getRootContext>>;
 
-async function loadRootContext(queryClient: QueryClient, pathname: string) {
+async function loadRootContext(
+  queryClient: QueryClient,
+  location: RootBeforeLoadOptions["location"],
+  documentLocation?: Pick<URL, "pathname" | "search">,
+) {
   // Until an organization guard sets it again for the page being opened.
   expectOrganization(undefined);
   const rootContext = await queryClient.ensureQueryData(rootContextQuery);
   // A session can end while no page is open (it expired, or was revoked from
   // another device): what it stored in this browser goes too.
   if (!rootContext.session) void clearPersistentLocalCache();
+  requireVerifiedEmailForPage(
+    rootContext,
+    location,
+    documentLocation?.pathname === location.pathname ? documentLocation.search : undefined,
+  );
   const entryRedirect =
-    rootContext.entryState && productClient.getEntryRedirect?.(rootContext.entryState, pathname);
+    rootContext.entryState &&
+    productClient.getEntryRedirect?.(rootContext.entryState, location.pathname);
   if (entryRedirect)
     throw "href" in entryRedirect
       ? redirect({ href: entryRedirect.href, replace: true })
@@ -84,7 +97,7 @@ async function loadRootContext(queryClient: QueryClient, pathname: string) {
 }
 
 type RootBeforeLoadOptions = {
-  location: { pathname: string };
+  location: { pathname: string; href: string; search: Record<string, unknown> };
   context: { queryClient: QueryClient };
 };
 
@@ -96,13 +109,18 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           session: null,
           consent: undefined,
           emailEnabled: false,
+          requireEmailVerification: false,
           googleSignInEnabled: false,
           githubEnabled: false,
         };
-      return loadRootContext(context.queryClient, location.pathname);
+      return loadRootContext(context.queryClient, location, getRequestUrl());
     })
     .client(({ location, context }: RootBeforeLoadOptions) =>
-      loadRootContext(context.queryClient, location.pathname),
+      loadRootContext(
+        context.queryClient,
+        location,
+        typeof window !== "undefined" ? window.location : undefined,
+      ),
     ),
   head: () => ({
     meta: [

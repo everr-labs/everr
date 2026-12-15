@@ -173,6 +173,7 @@ vi.mock("#app/lib/serverFn.ts", async () => {
 // ---------------------------------------------------------------------------
 
 vi.mock("#app/identity/server.ts", () => ({
+  requireEmailVerification: false,
   auth: {
     deleteAccount: vi.fn(),
     api: {
@@ -237,7 +238,9 @@ afterAll(() => {
 // Consumer tests use the configured auth double. Session recovery has database-backed tests.
 vi.mock("#app/lib/session.server.ts", async () => {
   const { auth } = await import("#app/identity/server.ts");
+  const getSession = (options: { headers: Headers }) => auth.api.getSession(options);
   return {
-    getSession: (options: { headers: Headers }) => auth.api.getSession(options),
+    getSession,
+    getRootSession: getSession,
   };
 });

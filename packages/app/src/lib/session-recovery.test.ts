@@ -3,16 +3,25 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Database } from "#app/db/client.ts";
 
-const state = vi.hoisted(() => ({ database: undefined as unknown }));
+const state = vi.hoisted(() => ({
+  database: undefined as unknown,
+  requireEmailVerification: false,
+  getAuthSession: vi.fn(),
+}));
 vi.mock("#app/db/client.ts", () => ({
   get db() {
     return state.database;
   },
 }));
+vi.mock("#app/identity/server.ts", () => ({
+  get requireEmailVerification() {
+    return state.requireEmailVerification;
+  },
+  auth: { api: { getSession: state.getAuthSession } },
+}));
 vi.unmock("#app/lib/session.server.ts");
 
-import { auth } from "#app/identity/server.ts";
-import { getSession } from "#app/lib/session.server.ts";
+import { getRootSession, getSession } from "#app/lib/session.server.ts";
 import { resolveSessionOrganization } from "#app/lib/session-organization.server.ts";
 
 const client = new PGlite();
@@ -26,6 +35,7 @@ CREATE TABLE session (id text PRIMARY KEY, user_id text, active_organization_id 
 afterAll(() => client.close());
 beforeEach(async () => {
   vi.clearAllMocks();
+  state.requireEmailVerification = false;
   await client.exec(`
     TRUNCATE member, organization, session CASCADE;
     INSERT INTO organization(id) VALUES ('one'), ('two'), ('three');
@@ -53,17 +63,57 @@ async function selected() {
   ).rows[0]?.active_organization_id;
 }
 
-it("recovers and persists the only workspace for the authenticated request", async () => {
+it("recovers and persists the only workspace for a verified Cloud session", async () => {
+  state.requireEmailVerification = true;
   await memberships("one");
-  vi.mocked(auth.api.getSession).mockResolvedValue({
-    user: { id: "user" },
+  state.getAuthSession.mockResolvedValue({
+    user: { id: "user", emailVerified: true },
     session: identity,
-  } as never);
+  });
   const headers = new Headers();
   const result = await getSession({ headers });
   expect(result?.session.activeOrganizationId).toBe("one");
   expect(await selected()).toBe("one");
-  expect(auth.api.getSession).toHaveBeenCalledWith({ headers });
+  expect(state.getAuthSession).toHaveBeenCalledWith({ headers });
+});
+
+it("denies private access to an unverified Cloud session before recovering its workspace", async () => {
+  state.requireEmailVerification = true;
+  await memberships("one");
+  state.getAuthSession.mockResolvedValue({
+    user: { id: "user", emailVerified: false },
+    session: identity,
+  });
+
+  await expect(getSession({ headers: new Headers() })).rejects.toMatchObject({ status: 403 });
+  expect(await selected()).toBeNull();
+});
+
+it("keeps the Cloud identity in the root session and recovers its workspace after verification", async () => {
+  state.requireEmailVerification = true;
+  await memberships("one");
+  await client.exec("UPDATE session SET active_organization_id = 'two'");
+  const user = { id: "user", emailVerified: false };
+  const session = { ...identity, activeOrganizationId: "two" };
+  const headers = new Headers();
+  state.getAuthSession.mockResolvedValue({ user, session });
+
+  expect(await getRootSession({ headers })).toEqual({ user, session: identity });
+  expect(await selected()).toBe("two");
+
+  state.getAuthSession.mockResolvedValue({ user: { ...user, emailVerified: true }, session });
+  expect((await getSession({ headers }))?.session.activeOrganizationId).toBe("one");
+});
+
+it("recovers workspace access for an unverified self-hosted session", async () => {
+  await memberships("one");
+  state.getAuthSession.mockResolvedValue({
+    user: { id: "user", emailVerified: false },
+    session: identity,
+  });
+
+  expect((await getSession({ headers: new Headers() }))?.session.activeOrganizationId).toBe("one");
+  expect(await selected()).toBe("one");
 });
 
 it("preserves a valid choice even when the user belongs to multiple workspaces", async () => {
@@ -131,6 +181,6 @@ it("does not revive an expired session while repairing its selection", async () 
 it("does not create a missing session or authenticate a signed-out request", async () => {
   await client.exec("DELETE FROM session");
   expect(await resolveSessionOrganization(identity, database)).toBeNull();
-  vi.mocked(auth.api.getSession).mockResolvedValue(null);
+  state.getAuthSession.mockResolvedValue(null);
   expect(await getSession({ headers: new Headers() })).toBeNull();
 });

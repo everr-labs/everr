@@ -9,10 +9,11 @@ import {
   routeAccessQuery,
 } from "./route-access-cache";
 
-function rootContext(organizationId: string): RootContext {
+function rootContext(organizationId: string, emailVerified = false): RootContext {
   return {
+    requireEmailVerification: true,
     session: {
-      user: { id: "user-1" },
+      user: { id: "user-1", emailVerified },
       session: { id: "session-1", activeOrganizationId: organizationId },
     },
   } as RootContext;
@@ -37,6 +38,14 @@ it("leaves the tab alone when the session and organization are unchanged", async
 
   expect(router.invalidate).not.toHaveBeenCalled();
   expect(queryClient.getQueryData(["logs"])).toEqual(["from org-a"]);
+});
+
+it("re-runs the Cloud guards after the same session verifies its email in another tab", async () => {
+  const { queryClient, router } = setup("org-a");
+  await revalidateRootAccess(queryClient, router, () =>
+    Promise.resolve(rootContext("org-a", true)),
+  );
+  expect(router.invalidate).toHaveBeenCalledOnce();
 });
 
 it("re-runs the guards and drops the old data when another tab switched organization", async () => {

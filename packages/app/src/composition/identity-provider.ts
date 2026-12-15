@@ -27,7 +27,7 @@ export interface IdentityProvider {
     this: void,
     createOrganization: (input: {
       body: { name: string; slug: string; userId: string };
-    }) => Promise<unknown>,
+    }) => Promise<{ id: string } | null>,
   ): BetterAuthPlugin[];
   createSessionOnboardingHook: SessionOnboardingHookFactory;
 }

@@ -4,6 +4,7 @@ import {
   seedPersistentLocalCache,
 } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient } from "@tanstack/react-query";
+import { defaultParseSearch } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { Route } from "./__root";
@@ -11,9 +12,14 @@ import { Route } from "./__root";
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   entry: { getEntryState: vi.fn() as ((...args: unknown[]) => unknown) | undefined },
-  productClient: { getEntryRedirect: vi.fn() as ((...args: unknown[]) => unknown) | undefined },
+  productClient: {
+    entryRoutes: [],
+    getEntryRedirect: vi.fn() as ((...args: unknown[]) => unknown) | undefined,
+  },
   getCookie: vi.fn(),
+  getRequestUrl: vi.fn(() => new URL("https://everr.example")),
   headers: new Headers(),
+  requireEmailVerification: false,
   // Production renders no route on the server: only page-shell prerendering
   // and the dev server take the server branch.
   side: "client" as "server" | "client",
@@ -27,10 +33,14 @@ vi.mock("#app/integrations/github/configuration.ts", () => ({
   getGithubConfiguration: () => ({}),
 }));
 vi.mock("#app/identity/server.ts", () => ({
+  get requireEmailVerification() {
+    return mocks.requireEmailVerification;
+  },
   auth: { api: { getSession: mocks.getSession } },
 }));
 vi.mock("@tanstack/react-start/server", () => ({
   getRequestHeaders: () => mocks.headers,
+  getRequestUrl: mocks.getRequestUrl,
   getCookie: mocks.getCookie,
 }));
 vi.mock("@tanstack/react-start", () => ({
@@ -49,6 +59,7 @@ vi.mock("@tanstack/react-start", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.side = "client";
+  mocks.requireEmailVerification = false;
   mocks.entry.getEntryState = vi.fn(() => Promise.resolve({ setupRequired: false }));
   mocks.productClient.getEntryRedirect = vi.fn();
   vi.stubEnv("TSS_PRERENDERING", "false");
@@ -60,12 +71,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function loadContext(pathname = "/", queryClient = new QueryClient()) {
+async function loadContext(href = "/", queryClient = new QueryClient()) {
+  const { pathname, search: searchStr } = new URL(href, "https://everr.example");
   return (Route.options.beforeLoad as (options: unknown) => unknown)({
-    location: { pathname },
+    location: { pathname, href, searchStr, search: defaultParseSearch(searchStr) },
     context: { queryClient },
   });
 }
+
+const unverifiedSession = {
+  user: { id: "user-1", emailVerified: false },
+  session: { id: "session-1", activeOrganizationId: null },
+};
 
 it("resolves the session, consent and entry state before auth guards run", async () => {
   const session = { user: { id: "user-1" }, session: { id: "session-1" } };
@@ -76,6 +93,7 @@ it("resolves the session, consent and entry state before auth guards run", async
     session,
     consent: "granted",
     emailEnabled: true,
+    requireEmailVerification: false,
     googleSignInEnabled: true,
     githubEnabled: true,
     entryState: { setupRequired: false },
@@ -91,6 +109,63 @@ it("keeps signed-out requests signed out", async () => {
   expect(mocks.getSession).toHaveBeenCalledOnce();
 });
 
+it.each([
+  "/logs?service=api#results",
+  "/device?user_code=ABCD1234",
+  "/invite/invitation-123",
+  "/settings/account/profile",
+])("requires Cloud email verification before loading %s", async (href) => {
+  mocks.requireEmailVerification = true;
+  mocks.getSession.mockResolvedValue(unverifiedSession);
+
+  await expect(loadContext(href)).rejects.toMatchObject({
+    options: { to: "/auth/verify-email", search: { redirect: href }, replace: true },
+  });
+});
+
+it.each(["client", "server"] as const)(
+  "keeps the original signed MCP query on the %s",
+  async (side) => {
+    mocks.side = side;
+    mocks.requireEmailVerification = true;
+    mocks.getSession.mockResolvedValue(unverifiedSession);
+    const href = "/mcp/consent?client_id=client&scope=observability%3Aread+offline_access";
+    const rawHref = `${href}&ba_param=client_id&ba_param=scope&code_challenge=challenge&sig=signed`;
+    const url = new URL(rawHref, "https://everr.example");
+    if (side === "client") vi.stubGlobal("window", { location: url });
+    else mocks.getRequestUrl.mockReturnValueOnce(url);
+
+    await expect(loadContext(href)).rejects.toMatchObject({
+      options: { to: "/auth/verify-email", search: { redirect: rawHref } },
+    });
+  },
+);
+
+it.each(["/auth/verify-email", "/auth/forgot-password", "/auth/reset-password?token=example"])(
+  "keeps %s available to an unverified Cloud session",
+  async (href) => {
+    mocks.requireEmailVerification = true;
+    mocks.getSession.mockResolvedValue(unverifiedSession);
+
+    await expect(loadContext(href)).resolves.toMatchObject({ session: unverifiedSession });
+  },
+);
+
+it.each([
+  { visitor: "a signed-out Cloud visitor", cloud: true, session: null },
+  {
+    visitor: "a verified Cloud user",
+    cloud: true,
+    session: { ...unverifiedSession, user: { id: "user-1", emailVerified: true } },
+  },
+  { visitor: "an unverified self-hosted user", cloud: false, session: unverifiedSession },
+])("leaves /logs accessible for $visitor", async ({ cloud, session }) => {
+  mocks.requireEmailVerification = cloud;
+  mocks.getSession.mockResolvedValue(session);
+
+  await expect(loadContext("/logs")).resolves.toMatchObject({ session });
+});
+
 it("generates the prerendered shell without looking up runtime data", async () => {
   mocks.side = "server";
   vi.stubEnv("TSS_PRERENDERING", "true");
@@ -99,6 +174,7 @@ it("generates the prerendered shell without looking up runtime data", async () =
     session: null,
     consent: undefined,
     emailEnabled: false,
+    requireEmailVerification: false,
     googleSignInEnabled: false,
     githubEnabled: false,
   });

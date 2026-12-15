@@ -3,17 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const state = vi.hoisted(() => ({
   memberships: [] as { organizationId: string }[],
   invitations: [] as { id: string }[],
+  checkoutIntents: [] as { id: string }[],
+  emailVerified: true,
   lock: Promise.resolve(),
   updateSession: vi.fn(),
 }));
 
 vi.mock("@everr/app/db/client", async () => {
   const { member, user } = await import("@everr/app/db/schema");
+  const { proOrganizationCheckout } = await import("./db/schema");
   return {
     db: {
       update: () => ({
         set: (data: unknown) => ({
-          where: async () => state.updateSession(data),
+          where: () => ({ returning: async () => state.updateSession(data) }),
         }),
       }),
       transaction: async (run: (tx: unknown) => Promise<unknown>) => {
@@ -31,7 +34,15 @@ vi.mock("@everr/app/db/client", async () => {
               where: () => ({
                 limit: async () => {
                   if (table === member) return [...state.memberships];
-                  if (table === user) return [{ name: "Jane", email: "jane@example.com" }];
+                  if (table === proOrganizationCheckout) return [...state.checkoutIntents];
+                  if (table === user)
+                    return [
+                      {
+                        name: "Jane",
+                        email: "jane@example.com",
+                        emailVerified: state.emailVerified,
+                      },
+                    ];
                   return [...state.invitations];
                 },
               }),
@@ -56,15 +67,39 @@ import {
 beforeEach(() => {
   state.memberships = [];
   state.invitations = [];
+  state.checkoutIntents = [];
+  state.emailVerified = true;
   state.lock = Promise.resolve();
-  state.updateSession.mockClear();
+  state.updateSession.mockReset().mockResolvedValue([{ id: "session" }]);
 });
 
 describe("automatic organization creation", () => {
+  it("leaves an unverified session without creating or selecting an organization", async () => {
+    state.emailVerified = false;
+    const create = vi.fn().mockResolvedValue({ id: "org-1" });
+    const session = { id: "legacy", userId: "user-1", activeOrganizationId: null };
+    const hook = createAutomaticOrganizationSessionHook(create);
+
+    await hook(session);
+
+    expect(create).not.toHaveBeenCalled();
+    expect(state.updateSession).not.toHaveBeenCalled();
+    expect(session.activeOrganizationId).toBeNull();
+  });
+
   it("preserves the organization chooser if several memberships appeared", async () => {
     state.memberships = [{ organizationId: "org-1" }, { organizationId: "org-2" }];
     const create = vi.fn();
     expect(await ensureAutomaticOrganization("user-1", create)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("leaves new organizations to a pending checkout while preserving existing memberships", async () => {
+    state.checkoutIntents = [{ id: "reserved-org" }];
+    const create = vi.fn();
+    expect(await ensureAutomaticOrganization("user-1", create)).toBeNull();
+    state.memberships = [{ organizationId: "existing-org" }];
+    expect(await ensureAutomaticOrganization("user-1", create)).toBe("existing-org");
     expect(create).not.toHaveBeenCalled();
   });
 

@@ -13,7 +13,9 @@ event history, persistent projection or automatic reconciliation. A later event 
 manual full sync repairs current state; neither promises complete event history.
 
 Handlers reread authoritative source state. User and Organization snapshots use
-short read-only repeatable-read transactions. Provider calls and backpressure never
+short read-only repeatable-read transactions. A new Brevo Contact is created
+once the user's email is verified. Existing Contacts continue to receive updates.
+Provider calls and backpressure never
 hold a source transaction. Plan, subscription, effective access and provisioning
 remain separate fields. Readiness has no direct CRM route and refreshes through
 another lifecycle event or manual sync.

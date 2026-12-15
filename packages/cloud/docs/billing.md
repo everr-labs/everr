@@ -37,8 +37,9 @@ updated, including signed-out email verification, and requires verified email.
 
 ## Checkout and recovery
 
-New Pro checkout persists a reserved organization ID, creator, name, and slug
-before contacting Polar. One incomplete attempt is allowed per creator and trimmed
+New Pro checkout requires a verified email before reserving an organization ID
+or contacting Polar. It persists the creator, organization name, and slug
+alongside the reservation. One incomplete attempt is allowed per creator and trimmed
 name. The attempt deliberately has no organization or creator foreign key, so it
 can precede organization creation and survive later creator deletion.
 

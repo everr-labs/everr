@@ -1,6 +1,10 @@
 import { getActiveOrgPolicy } from "@everr/app/data/product";
 import { resetRouteAccess } from "@everr/app/lib/route-access-cache";
-import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
+import {
+  productRouteFiles,
+  requireVerifiedEmailForPage,
+  sharedRouteModules,
+} from "@everr/app/testing/routes";
 import { fakeExploreBackend } from "@everr/telemetry-explorer/testing";
 import { QueryClient } from "@tanstack/react-query";
 import {
@@ -13,10 +17,10 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   session: {
-    user: { id: "user" },
+    user: { id: "user", emailVerified: true },
     session: { activeOrganizationId: "org" as string | null },
   } as {
-    user: { id: string };
+    user: { id: string; emailVerified: boolean };
     session: { activeOrganizationId: string | null };
   } | null,
   createdOrganizationId: null as string | null,
@@ -70,9 +74,11 @@ for (const path of [
     Route:
       path === sharedRouteModules.root
         ? createRootRoute({
-            beforeLoad: () => ({
-              session: state.session,
-            }),
+            beforeLoad: ({ location }) => {
+              const context = { session: state.session, requireEmailVerification: true };
+              requireVerifiedEmailForPage(context, location);
+              return context;
+            },
           })
         : createFileRoute()({
             staticData: path === sharedRouteModules.device ? { authEntry: "/auth/sign-up" } : {},
@@ -85,7 +91,7 @@ const { routeTree } = await import("@composition/routes");
 
 beforeEach(() => {
   state.session = {
-    user: { id: "user" },
+    user: { id: "user", emailVerified: true },
     session: { activeOrganizationId: "org" },
   };
   state.createdOrganizationId = null;
@@ -112,6 +118,20 @@ it("blocks data loaders and preserves the entire destination for pending organiz
   expect(router.state.location.search.returnTo).toBe("/logs?service=api#results");
   expect(state.load.mock.calls.some(([path]) => path === sharedRouteModules.logs)).toBe(false);
 });
+it("stops navigation from verification before reading the active organization or loading logs", async () => {
+  state.session = {
+    user: { id: "user", emailVerified: false },
+    session: { activeOrganizationId: "org" },
+  };
+  const router = await open("/auth/verify-email");
+  const destination = "/logs?service=api#results";
+  await router.navigate({ href: destination });
+
+  expect(router.state.location.pathname).toBe("/auth/verify-email");
+  expect(router.state.location.search.redirect).toBe(destination);
+  expect(state.membershipReads).not.toHaveBeenCalled();
+  expect(state.load.mock.calls.some(([path]) => path === sharedRouteModules.logs)).toBe(false);
+});
 it("redirects suspended organizations before loading telemetry", async () => {
   state.suspended = true;
   const router = await open("/logs?service=api");
@@ -131,7 +151,7 @@ it.each([
 });
 it("keeps account settings accessible without an organization", async () => {
   state.session = {
-    user: { id: "user" },
+    user: { id: "user", emailVerified: true },
     session: { activeOrganizationId: null },
   };
   state.member = false;
@@ -181,7 +201,7 @@ it("allows invitations before organization selection and after signup", async ()
   const router = await open("/invite/one");
   expect(router.state.location.pathname).toBe("/invite/one");
   state.session = {
-    user: { id: "invited" },
+    user: { id: "invited", emailVerified: true },
     session: { activeOrganizationId: null },
   };
   await router.invalidate();
@@ -195,7 +215,7 @@ it("sends a fresh device login to signup with its code preserved", async () => {
 });
 it("keeps signed-in creation accessible without an organization", async () => {
   state.session = {
-    user: { id: "user" },
+    user: { id: "user", emailVerified: true },
     session: { activeOrganizationId: null },
   };
   expect((await open("/create-organization?returnTo=%2Flogs")).state.location.pathname).toBe(
@@ -213,7 +233,7 @@ it("passes verified organization context to data loaders", async () => {
 });
 it("preserves the destination when no organization is selected", async () => {
   state.session = {
-    user: { id: "user" },
+    user: { id: "user", emailVerified: true },
     session: { activeOrganizationId: null },
   };
   const router = await open("/logs?service=api#results");

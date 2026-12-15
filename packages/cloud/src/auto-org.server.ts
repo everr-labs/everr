@@ -1,9 +1,12 @@
+import { getOrganizationCreationVerification } from "@everr/app/common/email-verification";
 import { type Database, db } from "@everr/app/db/client";
 import { invitation, member, session as sessionTable, user } from "@everr/app/db/schema";
 import { exceptionAttributes, serverLogger } from "@everr/app/telemetry/logger";
 import type { GenericEndpointContext } from "better-auth";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { getOAuthState } from "better-auth/api";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { deriveOrgName, generateOrgSlug } from "./common/organization-name";
+import { proOrganizationCheckout } from "./db/schema";
 import { lockOrganizationOwnership } from "./organization-lock.server";
 
 type CreateAutomaticOrganization = (body: {
@@ -32,6 +35,16 @@ export function createAutomaticOrganizationSessionHook(
   ) => {
     if (session.activeOrganizationId) return;
     try {
+      // Verification started from the creation form must leave the plan choice to the user.
+      const callback =
+        context?.path === "/verify-email" ? context.query?.callbackURL : context?.body?.callbackURL;
+      if (getOrganizationCreationVerification(callback)) return;
+      if (
+        context?.path?.startsWith("/callback/") &&
+        getOrganizationCreationVerification((await getOAuthState())?.callbackURL)
+      )
+        return;
+
       let createdOrganizationId: string | undefined;
       const activeOrganizationId = await ensureAutomaticOrganization(
         session.userId,
@@ -43,11 +56,19 @@ export function createAutomaticOrganizationSessionHook(
         database,
       );
       if (!activeOrganizationId) return;
-      await database
+      const selected = await database
         .update(sessionTable)
         .set({ activeOrganizationId })
-        .where(eq(sessionTable.id, session.id));
-      session.activeOrganizationId = activeOrganizationId;
+        .where(
+          and(
+            eq(sessionTable.id, session.id),
+            eq(sessionTable.userId, session.userId),
+            isNull(sessionTable.activeOrganizationId),
+            gt(sessionTable.expiresAt, new Date()),
+          ),
+        )
+        .returning({ id: sessionTable.id });
+      if (selected.length > 0) session.activeOrganizationId = activeOrganizationId;
       if (createdOrganizationId === activeOrganizationId)
         await onCreated?.({ id: session.id, activeOrganizationId }, context);
     } catch (error) {
@@ -67,6 +88,26 @@ export async function ensureAutomaticOrganization(
   return database.transaction(async (tx) => {
     await lockOrganizationOwnership(tx, userId);
 
+    const [userRecord] = await tx
+      .select({ name: user.name, email: user.email, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+    if (!userRecord?.emailVerified) return null;
+
+    // A completing checkout adds its membership before marking the intent
+    // complete. Read the intent first so one of those two records is visible.
+    const [pendingCheckout] = await tx
+      .select({ id: proOrganizationCheckout.orgId })
+      .from(proOrganizationCheckout)
+      .where(
+        and(
+          eq(proOrganizationCheckout.ownerId, userId),
+          isNull(proOrganizationCheckout.completedAt),
+        ),
+      )
+      .limit(1);
+
     // Another sign-in, explicit creation, or downgrade may have added a
     // membership while this request waited for the ownership lock.
     const memberships = await tx
@@ -77,13 +118,7 @@ export async function ensureAutomaticOrganization(
     if (memberships.length > 0) {
       return memberships.length === 1 ? memberships[0].organizationId : null;
     }
-
-    const [userRecord] = await tx
-      .select({ name: user.name, email: user.email })
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
-    if (!userRecord) return null;
+    if (pendingCheckout) return null;
 
     // Invited users should join their destination instead of getting an
     // unrelated personal organization during sign-in.
