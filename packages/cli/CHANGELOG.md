@@ -1,5 +1,17 @@
 # @everr/cli
 
+## 0.14.0
+
+### Patch Changes
+
+- d297365: The `--at` flag's help and its error for an unreadable time now call relative times such as `now-6h` "datemath", the name the docs use for them.
+- eb4746f: The "new version available" notice now prints to stderr on every command, including piped and `--json` output, so you see it even when an agent or script runs the CLI. Machine-readable stdout stays clean, and the notice prints before any error message. The daily release check runs while your command does, and a failed check is recorded so it is not retried for a day. When the CLI's data directory is read-only, as in some sandboxes, it records the check in a private directory under the system temp directory instead. Set `EVERR_NO_UPDATE_NOTICE=1` to turn the notice off. It is also off when the `CI` environment variable is set (`CI=false` or `CI=0` keeps it on), and for `everr upgrade`, `everr uninstall` and `everr wrap`. API, login, release check and upgrade requests from the CLI now carry an `everr-cli/<version>` User-Agent.
+- 13e7c7b: The `everr-setup-telemetry` skill can now instrument PHP apps on PHP-FPM with the official OpenTelemetry PHP extension and packages. Any PHP app gets PHP runtime metrics for the PHP Runtime dashboard, and apps without a framework also get traces named after route templates, database queries, Monolog logs, and one error per uncaught exception or fatal error. Symfony apps also get one error per failed request, console command, or Messenger message (without counting 404s or retries), Messenger jobs in the trace of the request that dispatched them, and metrics for deliveries, failures, and retries. An existing Messenger worker can also report queue depth, including the failure transport, without a separate scheduled command. Laravel apps on PHP-FPM can now trace routes, SQL queries, and queued jobs, including retries, and link reported HTTP exceptions to the request that failed.
+- 05c00e0: The `everr-setup-telemetry` skill now limits the CSRF middleware it adds to TanStack Start apps to server functions. Before, it checked every request, so opening a page from a bookmark or the address bar could return 403. Before adding the middleware to an app that has none, the skill also checks whether any server function is called from another origin, since those calls would start failing.
+- 47685cc: The traces and errors lists load the next page again when you scroll to the end. Before, they stopped at the first 50 rows until you changed the time range or refreshed. On a screen taller than the loaded rows, the traces, errors and logs lists now keep loading pages until the list fills it.
+
+  When loading more logs fails, the logs you already loaded stay on screen with a Retry banner above them, as on the traces and errors pages. Before, the error replaced the whole list. The Retry banner on the logs, traces, errors and metrics pages no longer shows the raw error text.
+
 ## 0.13.0
 
 ### Minor Changes

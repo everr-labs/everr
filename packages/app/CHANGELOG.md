@@ -1,5 +1,36 @@
 # @everr/app
 
+## 0.14.0
+
+### Minor Changes
+
+- b44e5d6: Account's and Organization's settings now have their dedicated sidebar, improving the navigation.
+- e01e9fe: The GitHub integration page no longer offers importing past workflow history. Connected repositories keep sending new GitHub Actions runs as before.
+
+### Patch Changes
+
+- da92411: Active sessions in Security settings no longer fail to load when you signed in more than a day ago. Everr asks for your password in place (or Google, for accounts without one), then shows the list. In Everr Cloud, the analytics switch in Profile settings applies as soon as you change it, with no Save button.
+- d297365: Documentation links in the app, such as those on the home page, the API keys page, the alerts and notification pages, the dashboards and runbooks setup pages, and the MCP connection settings, now open the matching page of the reorganized docs instead of a page that no longer exists.
+- 08e519d: A record that has no route in `everr.route.pattern` when it's captured now gets one when it's sent, from the page it belongs to. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. A resolver that learns a page's pattern late (Inertia with `encryptHistory`, for example) now routes that page's page view too. Request spans captured before your resolver exists also get their page's route.
+
+  A `beforeSend` hook doesn't see the route on these records, because it's added after the hook runs. Set `everr.route.pattern` to `null` in the hook to keep it off.
+
+- efc37b8: Self-hosted builds no longer include browser telemetry, so they no longer show the cookie consent banner or the Privacy preferences section on the Profile page. The `VITE_EVERR_PUBLIC_INGEST_KEY` and `VITE_EVERR_INGEST_ENDPOINT` build variables no longer have an effect on self-hosted builds. Everr Cloud is unchanged.
+- 47685cc: The traces and errors lists load the next page again when you scroll to the end. Before, they stopped at the first 50 rows until you changed the time range or refreshed. On a screen taller than the loaded rows, the traces, errors and logs lists now keep loading pages until the list fills it.
+
+  When loading more logs fails, the logs you already loaded stay on screen with a Retry banner above them, as on the traces and errors pages. Before, the error replaced the whole list. The Retry banner on the logs, traces, errors and metrics pages no longer shows the raw error text.
+
+- Updated dependencies [08e519d]
+- Updated dependencies [0b25413]
+- Updated dependencies [35157e4]
+- Updated dependencies [7c5e40a]
+- Updated dependencies [736d1c0]
+- Updated dependencies [01ea4f7]
+  - @everr/otel-web@0.14.0
+  - @everr/otel-profiler@0.14.0
+  - @everr/tanstack-start-otel@0.14.0
+  - @everr/otel-errors@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
