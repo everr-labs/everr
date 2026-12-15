@@ -379,6 +379,11 @@ describe("MetricsExplorer", () => {
           : Promise.resolve([0.5, 0.95]),
       series,
     } as unknown as MetricsRepositoryLike;
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const tick = () => act(() => vi.advanceTimersByTimeAsync(50));
     const client = new QueryClient();
     const page = (service: string[]) => (
       <QueryClientProvider client={client}>
@@ -390,9 +395,9 @@ describe("MetricsExplorer", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(page([]));
-    await settle();
+    await tick();
     rerender(page(["worker"]));
-    await settle();
+    await tick();
 
     const forWorker = series.mock.calls
       .map(([input]) => input)
