@@ -94,6 +94,13 @@ type libSession struct {
 	conn *cConnection
 }
 
+// CloudCompatibility is the `compatibility` setting of the Everr Cloud
+// ClickHouse service. Cloud keeps the setting defaults of that version while
+// its server version moves on, so local queries use it too to return what the
+// same query returns in Cloud. Change it when the Cloud service's setting
+// changes.
+const CloudCompatibility = "25.10"
+
 func newLibSession(libraryPath, dataPath string) (Session, error) {
 	if err := loadLibrary(libraryPath); err != nil {
 		return nil, err
@@ -103,7 +110,7 @@ func newLibSession(libraryPath, dataPath string) (Session, error) {
 	}
 	// Timestamp columns carry no zone, so results would otherwise render in
 	// the machine's zone while readers treat them as UTC.
-	argv := []string{"clickhouse", "--path=" + dataPath, "--session_timezone=UTC"}
+	argv := []string{"clickhouse", "--path=" + dataPath, "--session_timezone=UTC", "--compatibility=" + CloudCompatibility}
 	cArgv := make([]*byte, len(argv))
 	for i, arg := range argv {
 		bytes := append([]byte(arg), 0)
