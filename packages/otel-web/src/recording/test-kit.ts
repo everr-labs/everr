@@ -46,6 +46,8 @@ export async function start(
   const sent: { signal: string; body: string }[] = [];
   const client = new sdk.WebSDK({
     serviceName: "recording-test",
+    // Recording runs only outside anonymized mode.
+    anonymized: false,
     send: (signal, body) => void sent.push({ signal, body }),
     ...sdkOptions,
     instrumentations: [

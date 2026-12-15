@@ -2,6 +2,7 @@
 
 export type { BuiltinDashboard } from "../data/dashboards/built-in/types";
 export type { Product } from "../product/module";
+export type { ApplicationAnalytics, ConsentGateProps } from "./analytics";
 export type { ProductClient } from "./client";
 export type { ApplicationDashboards } from "./dashboards";
 export type { ApplicationDeployment } from "./deployment";

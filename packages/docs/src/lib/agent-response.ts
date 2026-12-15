@@ -56,7 +56,13 @@ function asHtmlRequest(request: Request) {
 
   const headers = new Headers(request.headers);
   headers.set("accept", HTML);
-  return new Request(request.url, { method: request.method, headers, signal: request.signal });
+  const html = new Request(request.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+  });
+  // srvx resolves the client IP on its own request; telemetry reads it for client.address
+  return "ip" in request ? Object.assign(html, { ip: request.ip }) : html;
 }
 
 /**

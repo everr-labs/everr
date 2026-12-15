@@ -79,6 +79,7 @@ export const createRequestTelemetryMiddleware = ({
         // the span roots itself.
         attributes: attrs({
           "url.scheme": new URL(request.url).protocol.replace(/:$/, ""),
+          ...clientAttributes(request),
         }),
         kind: SpanKind.SERVER,
       },
@@ -133,3 +134,17 @@ export const createRequestTelemetryMiddleware = ({
     );
   });
 };
+
+/**
+ * Who sent the request. `client.address` comes from the runtime's `ip`
+ * (srvx, which Start serves on), because only the server knows which
+ * `X-Forwarded-For` hops to trust; the raw header is never read here.
+ */
+function clientAttributes(request: Request): Attributes {
+  const userAgent = request.headers.get("user-agent");
+  const address = "ip" in request && typeof request.ip === "string" ? request.ip : undefined;
+  return {
+    ...(userAgent ? { "user_agent.original": userAgent } : {}),
+    ...(address ? { "client.address": address } : {}),
+  };
+}

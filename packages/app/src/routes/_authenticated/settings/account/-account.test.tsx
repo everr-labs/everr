@@ -75,7 +75,10 @@ function session(id: string) {
   };
 }
 
-function renderPage(route: { options: { component?: unknown } } = SecurityRoute) {
+function renderPage(
+  route: { options: { component?: unknown } } = SecurityRoute,
+  { withConsentGate = true } = {},
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -85,9 +88,13 @@ function renderPage(route: { options: { component?: unknown } } = SecurityRoute)
   const Component = route.options.component as React.ComponentType;
   render(
     <QueryClientProvider client={client}>
-      <ConsentGate initialConsent="denied">
+      {withConsentGate ? (
+        <ConsentGate initialConsent="denied">
+          <Component />
+        </ConsentGate>
+      ) : (
         <Component />
-      </ConsentGate>
+      )}
     </QueryClientProvider>,
   );
 }
@@ -131,6 +138,16 @@ beforeEach(() => {
 });
 
 describe("Account settings", () => {
+  it("shows privacy preferences with a consent gate", () => {
+    renderPage(ProfileRoute);
+    expect(screen.getByText("Privacy preferences")).toBeInTheDocument();
+  });
+
+  it("hides privacy preferences without a consent gate", () => {
+    renderPage(ProfileRoute, { withConsentGate: false });
+    expect(screen.queryByText("Privacy preferences")).not.toBeInTheDocument();
+  });
+
   it("edits the display name, retains the draft after failure, and keeps email read-only", async () => {
     const user = userEvent.setup();
     mocks.updateUser.mockResolvedValueOnce({

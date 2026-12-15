@@ -58,7 +58,9 @@ module.exports = [
     path: "dist/index.js",
     import: "{ WebSDK, performance }",
     gzip: true,
-    limit: "8.1 KB",
+    // Raised for one slow_interaction span per paint with its interaction
+    // count.
+    limit: "8.2 KB",
   },
   {
     name: "core + network",

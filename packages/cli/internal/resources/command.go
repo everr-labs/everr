@@ -88,7 +88,6 @@ func listCommand() *cobra.Command {
 		}
 		return printList(cmd.OutOrStdout(), resources, asJSON)
 	}
-	cmdutil.SetHumanStdout(cmd, func(bool) bool { return !asJSON })
 	return cmd
 }
 
@@ -150,7 +149,6 @@ func showCommand() *cobra.Command {
 		}
 		return printYAML(cmd.OutOrStdout(), document)
 	}
-	cmdutil.SetHumanStdout(cmd, func(bool) bool { return !asJSON })
 	return cmd
 }
 
@@ -174,7 +172,6 @@ func deleteCommand() *cobra.Command {
 		fmt.Fprintln(w, "note: if this resource is still defined in your as-code tree, the next `everr apply` will recreate it.")
 		return nil
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 
@@ -220,7 +217,6 @@ func adoptCommand() *cobra.Command {
 			t.kind, t.slug, t.project, t.slug, t.kind)
 		return nil
 	}
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 

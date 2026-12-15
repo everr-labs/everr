@@ -1,12 +1,12 @@
-// The recording entry. This stub imports the recorder chunk with rrweb when
-// the instrumentation starts, so a Session that `sampled()` refuses never
-// downloads it. The chunk keeps the page in memory, aiming for the last 5
-// minutes and 10 MB, and nothing leaves the page until a Clip. Refer to
-// docs/specs/2026-10-22-otel-web-recording.md.
+// The recording entry. This stub imports the recorder chunk with rrweb only
+// outside anonymized mode, so an anonymized Session, or one that `sampled()`
+// refuses, never downloads it. The chunk keeps the page in memory, aiming for
+// the last 5 minutes and 10 MB, and nothing leaves the page until a Clip. Refer
+// to docs/specs/2026-10-22-otel-web-recording.md.
 
 import type { Instrumentation } from "@everr/otel-web";
 import type { Stream } from "./recording/recorder.js";
-import { onClearIdentity } from "./state/session.js";
+import { onIdentityChange } from "./state/session.js";
 
 export type RecordingOptions = {
   maskAllText?: boolean;
@@ -93,29 +93,44 @@ export const recorder = {
   },
 };
 
+const loadRecorder = () => import("./recording/recorder.js");
+
 export function recording(options: RecordingOptions = {}): Instrumentation {
   return function recording(ctx) {
     if (page) return;
     const state: { stream?: Stream } = {};
     page = state;
     // The Stream of the page load is for the Session at setup. A Stream that
-    // starts after clearIdentity() reads the Session at its first Clip: a read
-    // at the call writes new ids to the store that the user refused.
-    let session: string | undefined = ctx.ids().sessionId;
-    let start = () => {};
-    import("./recording/recorder.js")
-      .then(({ startStream }) => {
-        start = () => {
-          state.stream = startStream(ctx, session, options, paused);
-        };
-        if (page === state) start();
-      })
-      // A failed chunk load or start only means no recording. It is never an app error.
-      .catch(() => {});
-    onClearIdentity(() => {
+    // starts later reads the Session at its first Clip: a read at the call
+    // writes new ids to the store that the user refused.
+    let session: string | undefined;
+    // True while the mode lets a Stream run. It guards the chunk that arrives
+    // after the mode changed back.
+    let wanted = false;
+    let chunk: ReturnType<typeof loadRecorder> | undefined;
+    const begin = () => {
+      wanted = true;
+      (chunk ??= loadRecorder())
+        .then(({ startStream }) => {
+          if (page === state && wanted && !state.stream) {
+            state.stream = startStream(ctx, session, options, paused);
+          }
+        })
+        // A failed chunk load or start only means no recording. It is never an app error.
+        .catch(() => {});
+    };
+    // A visitor id exists only outside anonymized mode.
+    const ids = ctx.ids();
+    if (ids.visitorId !== undefined) {
+      session = ids.sessionId;
+      begin();
+    }
+    onIdentityChange((anonymized) => {
+      wanted = false;
       state.stream?.end(true);
+      state.stream = undefined;
       session = undefined;
-      start();
+      if (!anonymized) begin();
     });
     const stopRecord = ctx.onRecord((item) => state.stream?.observe(item));
     // A hidden tab can come back: its open Clips send what they have and go
@@ -124,7 +139,7 @@ export function recording(options: RecordingOptions = {}): Instrumentation {
       unload ? state.stream?.hide() : state.stream?.flush(),
     );
     return () => {
-      onClearIdentity(undefined);
+      onIdentityChange(undefined);
       stopHide();
       stopRecord();
       state.stream?.end();

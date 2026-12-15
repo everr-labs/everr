@@ -1,6 +1,5 @@
 import { getActiveOrganizationAccess } from "@everr/app/data/organization-access";
 import { organizationAccessKey, routeAccessQuery } from "@everr/app/lib/route-access-cache";
-import { ConsentGate } from "@everr/app/telemetry/consent-gate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
 import {
@@ -148,9 +147,7 @@ async function visit(
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
-      <ConsentGate initialConsent="denied">
-        <RouterProvider router={router} />
-      </ConsentGate>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return router;

@@ -49,7 +49,6 @@ func NewCommand() *cobra.Command {
 	opts.preview = cmdutil.OptionalValue(cmd, "preview", "Reconcile into a preview instead of live state. With no value the current git branch is used; pass a name where no branch is available (CI, detached HEAD)")
 	cmdutil.ValueName(cmd, "preview", "NAME")
 	flags.BoolVar(&opts.adopt, "adopt", false, "Adopt resources owned by another Repoid into this repository. Without it, ownership collisions abort the apply")
-	cmdutil.SetHumanStdout(cmd, cmdutil.HumanAlways)
 	return cmd
 }
 

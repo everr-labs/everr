@@ -94,6 +94,29 @@ describe("createRequestTelemetryMiddleware", () => {
     expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
   });
 
+  it("records the user agent and the client address the server resolved", async () => {
+    const request = Object.assign(
+      new Request("http://localhost/api/cli/sql", {
+        headers: { "user-agent": "curl/8.7.1", "x-forwarded-for": "198.51.100.9" },
+      }),
+      { ip: "203.0.113.7" },
+    );
+    await runRequest(request, () => new Response("{}", { status: 200 }));
+
+    expect(telemetryMocks.startActiveSpan).toHaveBeenCalledWith(
+      "GET /api/cli/sql",
+      {
+        attributes: expect.objectContaining({
+          "client.address": "203.0.113.7",
+          "user_agent.original": "curl/8.7.1",
+        }),
+        kind: 1,
+      },
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
   it("names an unmatched path by method only, with no http.route", async () => {
     const response = await runRequest(
       new Request("http://localhost/wp-login.php"),
@@ -159,6 +182,19 @@ describe("createRequestTelemetryMiddleware", () => {
       "http.route",
       "/_serverFn/getSession",
     );
+    expect(response.headers.get("x-everr-route")).toBe("/_serverFn/getSession");
+  });
+
+  it("keeps the requested function's name when it calls another server function", async () => {
+    const response = await runRequest(
+      new Request("http://localhost/_serverFn/c4d3d0c28997f144965eeaca", { method: "POST" }),
+      () => {
+        recordServerFunctionName("getSession");
+        recordServerFunctionName("getActiveOrganization");
+        return new Response("{}", { status: 200 });
+      },
+    );
+
     expect(response.headers.get("x-everr-route")).toBe("/_serverFn/getSession");
   });
 

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { MetricsRepositoryLike } from "../data/repository";
 import type { MetricAggregation } from "../data/schemas";
 import { MetricsExplorer, type MetricsExplorerSearch } from "./metrics-explorer";
@@ -207,6 +207,13 @@ describe("MetricsExplorer", () => {
         <Page initial={oneQuery} metrics={withExemplar} agg={agg} />
       </QueryClientProvider>
     );
+    // Mid-minute, so every render reads the range in one step-long bucket.
+    // Crossing into the next minute would give the queries new keys.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:30.000Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     // Both aggregations loaded once, so switching back is instant.
     const { rerender } = render(page("avg"));
     await settle();

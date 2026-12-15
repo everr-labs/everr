@@ -2,16 +2,19 @@
 
 interface ImportMetaEnv {
   /**
-   * Public (origin-bound, ingest-only) `ek_` key used to send browser error
-   * telemetry to Everr. Safe to ship in the client bundle. When unset in a
-   * production build, browser error tracking stays off.
+   * Public (origin-bound, ingest-only) `ek_` key used to send browser
+   * telemetry to Everr. Safe to ship in the client bundle. Read only by Cloud
+   * builds, whose analytics adapter starts the browser SDK.
    */
   readonly VITE_EVERR_PUBLIC_INGEST_KEY?: string;
   /**
-   * OTLP endpoint for browser telemetry. Required in production;
-   * development can use the local collector.
+   * OTLP endpoint for browser telemetry, read only by Cloud builds. Without
+   * it, a key sends to hosted ingest; development uses the local collector.
    */
   readonly VITE_EVERR_INGEST_ENDPOINT?: string;
-  /** `service.version` of the browser telemetry. The image build sets it. */
+  /**
+   * Build version: the browser local cache key, and the browser telemetry
+   * `service.version` in Cloud. The image build sets it.
+   */
   readonly VITE_SERVICE_VERSION?: string;
 }

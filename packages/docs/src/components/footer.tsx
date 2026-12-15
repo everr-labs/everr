@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { LanguageMenu } from "@/components/language-switch";
 import { Mascot } from "@/components/mascot";
+import { NewsletterForm } from "@/components/newsletter-form";
 import { DISCORD_URL, GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, X_URL } from "@/constants";
 import { m } from "@/paraglide/messages";
 
@@ -41,9 +42,9 @@ export function Footer() {
 function FooterDirectory() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
-      <div className="grid grid-cols-2 gap-8 text-center md:grid-cols-5 md:text-left">
+      <div className="grid grid-cols-3 gap-x-4 gap-y-8 text-center md:grid-cols-5 md:gap-8 md:text-left lg:grid-cols-7">
         {/* Brand */}
-        <div className="col-span-2 mb-4 md:col-span-2 md:mb-0">
+        <div className="col-span-3 md:col-span-2">
           <span className="flex w-full items-center justify-center gap-0.5 font-heading text-3xl font-semibold sm:justify-start">
             <Mascot
               reach={30}
@@ -110,8 +111,8 @@ function FooterDirectory() {
           </p>
         </div>
 
-        {/* Product */}
-        <div>
+        {/* Link columns: on phones they share one row, after the newsletter */}
+        <div className="max-md:order-1">
           <h3 className="mb-4 text-sm font-medium font-heading">{m.footer_product()}</h3>
           <ul className="space-y-3">
             <li>
@@ -142,14 +143,13 @@ function FooterDirectory() {
           </ul>
         </div>
 
-        {/* Resources */}
-        <div>
+        <div className="max-md:order-1">
           <h3 className="mb-4 text-sm font-medium font-heading">{m.footer_resources()}</h3>
           <ul className="space-y-3">
             <li>
               <Link
                 to="/docs/$"
-                params={{ _splat: "cli" }}
+                params={{ _splat: "reference/cli" }}
                 className="text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
               >
                 {m.footer_cli_docs()}
@@ -167,8 +167,7 @@ function FooterDirectory() {
             </li>
           </ul>
         </div>
-        {/* Company: on its own row, centered, while the grid has two columns */}
-        <div className="col-span-2 md:col-span-1">
+        <div className="max-md:order-1">
           <h3 className="mb-4 text-sm font-medium font-heading">{m.footer_company()}</h3>
           <ul className="space-y-3">
             <li>
@@ -190,6 +189,12 @@ function FooterDirectory() {
               </Link>
             </li>
           </ul>
+        </div>
+        {/* Newsletter: own band under the brand on phones, full row below the links on tablets */}
+        <div className="col-span-3 border-y border-fd-border py-8 md:col-span-5 md:border-0 md:py-0 lg:col-span-2">
+          <h3 className="mb-4 text-sm font-medium font-heading">{m.footer_newsletter_heading()}</h3>
+          <p className="mb-4 text-sm text-fd-muted-foreground">{m.footer_newsletter_body()}</p>
+          <NewsletterForm />
         </div>
       </div>
     </div>

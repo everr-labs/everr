@@ -35,7 +35,7 @@ Preconditions:
   agent-browser wait --text 'Verify workspace'
   ```
 
-  The owner is signed in and the app shell shows the workspace name. Dismiss any consent banner with `Deny`, then `ab_save installation-01-owner "Self-hosted workspace setup signed in its owner"`.
+  The owner is signed in and the app shell shows the workspace name. App shows no consent banner (only Cloud collects browser analytics). Then `ab_save installation-01-owner "Self-hosted workspace setup signed in its owner"`.
 - **Reload and inspect storage.** Run `agent-browser reload`, wait for the workspace name, then `$V web-psql installation-owner "select email from \"user\" where email = '$VERIFY_EMAIL'"`. One row contains the owner's email. Capture `ab_save installation-02-persist "Self-hosted workspace persists after reload"`.
 - **Ingest.** Follow [Web API keys](web-api-keys.md) to create and save an ingest key, then run `$V web-seed`. Expect three logs and three spans in App's ClickHouse. Open `/logs?service=%5B%22verify-seed-api%22%5D`, wait for `verify-seed: checkout started`, and capture it. Cloud remains a separate, empty database in the same graph.
 - **Proof.** `web/installation-*`, `db/installation-owner/`, and `seed/seed.txt`.

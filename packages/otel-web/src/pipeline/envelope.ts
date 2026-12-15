@@ -15,12 +15,23 @@ import type { AttrValue } from "./emitter.js";
 // with the OTel semconv when a convention exists. The other names have the
 // `everr.` prefix.
 
+const pageUrls = new Map<string, string>();
+
+/** The URL of a page that a record named in `everr.page_view.id`. */
+export const pageUrl = (pageViewId: string): string | undefined => pageUrls.get(pageViewId);
+
 /**
  * The envelope keys for one page. A signal can move a record to a different
  * page, and it uses these keys. For example, page_leave replaces the envelope
  * with the context of the page that the user leaves.
  */
 export function pageAttrs(page: PageContext): Record<string, string | null | undefined> {
+  // The emitter reads the URL back in the same call, for a record that gets no
+  // route here, so a short list of the pages named last is enough. A page that
+  // a signal keeps for a long time (INP) comes back to the front here.
+  pageUrls.delete(page.pageViewId);
+  pageUrls.set(page.pageViewId, page.url);
+  if (pageUrls.size > 8) pageUrls.delete(pageUrls.keys().next().value ?? "");
   return {
     "everr.page_view.id": page.pageViewId,
     "url.full": page.url,

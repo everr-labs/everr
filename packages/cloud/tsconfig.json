@@ -3,6 +3,7 @@
   "include": ["src", "*.ts", "scripts", "node_modules/@everr/app/src"],
   "compilerOptions": {
     "paths": {
+      "@composition/analytics": ["./src/app/composition/analytics.ts"],
       "@composition/storage": ["./src/app/composition/storage.ts"],
       "@composition/identity": ["./src/app/composition/identity.ts"],
       "@composition/layouts": ["./src/app/composition/layouts.tsx"],

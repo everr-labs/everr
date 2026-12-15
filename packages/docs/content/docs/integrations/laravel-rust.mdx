@@ -123,7 +123,7 @@ Import it first in `resources/js/app.tsx`, so the resolver is set before the app
 import "./telemetry";
 ```
 
-Page views, page leaves, errors, and web vitals then carry the page's route as `everr.route.pattern`. With Inertia's `encryptHistory` option on, page views after the first miss it, because the SDK records them before Inertia's `navigate` event, but each page's other records still carry it.
+Page views, page leaves, errors, and web vitals then carry the page's route as `everr.route.pattern`. With Inertia's `encryptHistory` option on, a page view sent before Inertia's `navigate` event misses it.
 
 ## Configure the endpoint
 
