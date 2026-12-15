@@ -48,7 +48,7 @@ func newInstance(t *testing.T) *instance {
 		Setenv("EVERR_INTERNAL_TELEMETRY_ENDPOINT", i.otlp)
 	// Reuse the library the collector tests download instead of extracting
 	// the embedded copy into every test's fresh HOME.
-	if lib, err := filepath.Abs("../../../target/chdb/v26.7.3-extract/libchdb.so"); err == nil {
+	if lib, err := filepath.Abs("../../../target/chdb/v26.11.1-extract/libchdb.so"); err == nil {
 		if _, err := os.Stat(lib); err == nil {
 			i.Setenv("CHDB_LIB_PATH", lib)
 		}
