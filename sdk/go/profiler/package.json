@@ -1,0 +1,7 @@
+{
+  "name": "@everr/go-profiler",
+  "version": "0.13.0",
+  "private": true,
+  "description": "Versions the github.com/everr-labs/everr/sdk/go/profiler Go module through changesets. Releases are Go module tags, not npm packages.",
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,49 @@
+name: Build & Test Go SDK
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  profiler:
+    name: Profiler
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: ./sdk/go/profiler
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Collect resource usage
+        uses: ./.github/actions/everr-action
+        with:
+          check-run-id: ${{ job.check_run_id }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdk/go/profiler/go.mod
+          cache-dependency-path: sdk/go/profiler/go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Not gofmt-formatted:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Check go.mod is tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum || (echo 'go.mod is not tidy. Run go mod tidy and commit the changes' && exit 1)
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
