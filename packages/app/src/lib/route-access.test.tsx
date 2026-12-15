@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { readActivePersistentLocalCache } from "@everr/ui/testing/persistent-local-cache";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -24,7 +24,12 @@ import { organizationAccessQuery, requireOrganization } from "./route-access";
 
 type Session = Parameters<typeof requireOrganization>[0]["context"]["session"];
 
-const dashboard = (name: string) => ({ project: "default", slug: name.toLowerCase(), name });
+const dashboard = (name: string) => ({
+  project: "default",
+  slug: name.toLowerCase(),
+  name,
+  folderPath: "",
+});
 const neverAnswers = () => new Promise(() => {});
 
 function Dashboards() {
@@ -94,7 +99,7 @@ const storedList = () =>
 afterEach(async () => {
   server.listDashboards.mockReset();
   expectOrganization(undefined);
-  await clearPersistentLocalCache();
+  await localCache.clear();
 });
 
 it("opens an organization page with the list of the last visit, before the server answers", async () => {

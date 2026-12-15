@@ -1,10 +1,14 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions } from "@everr/ui/lib/query-options";
 import type { QueryClient } from "@tanstack/react-query";
+import * as z from "zod";
+import { ListedResourceSchema } from "#app/data/previews/overlay.ts";
 import { findPage } from "./pages";
 import { getRunbook, listRunbooks } from "./server";
 
 const runbooksQueryKey = ["runbooks"] as const;
+
+const runbookListSchema = z.array(ListedResourceSchema);
 
 export const runbookOptions = (project: string, slug: string, preview?: string) =>
   appQueryOptions({
@@ -16,7 +20,7 @@ export const runbookListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...runbooksQueryKey, "list", preview ?? ""],
     queryFn: () => listRunbooks({ data: { preview } }),
-    persister: persistLocally,
+    persister: localCache.persister(runbookListSchema),
   });
 
 /** From the cached document, else the cached list row (which has no page titles). */

@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import {
   readPersistentLocalCache,
   seedPersistentLocalCache,
@@ -12,7 +12,7 @@ import { routeAccessQuery } from "./route-access-cache";
 
 afterEach(async () => {
   vi.useRealTimers();
-  await clearPersistentLocalCache();
+  await localCache.clear();
   vi.unstubAllGlobals();
 });
 
