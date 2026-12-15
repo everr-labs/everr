@@ -17,6 +17,18 @@ export function isAccessControl(statement: string): boolean {
   );
 }
 
+/**
+ * The Everr Cloud ClickHouse service keeps the setting defaults of this
+ * version while its server version moves on, so test sessions use it too.
+ * The local collector pins the same value (`CloudCompatibility` in
+ * `collector/internal/localgateway/chdb`).
+ */
+export function newCloudCompatibleSession(dataDir: string): Session {
+  const session = new Session(dataDir);
+  session.query("SET compatibility = '25.10'");
+  return session;
+}
+
 export function withoutTtl(statement: string): string {
   return statement.replace(/\nTTL [\s\S]*?(?=\nSETTINGS )/, "\n");
 }
@@ -33,7 +45,7 @@ export interface MigratedChdbStore {
  */
 export function openMigratedChdbStore(prefix: string): MigratedChdbStore {
   const dataDir = mkdtempSync(join(tmpdir(), prefix));
-  const session = new Session(dataDir);
+  const session = newCloudCompatibleSession(dataDir);
   const run = (sql: string) => String(session.query(sql, "JSONEachRow") ?? "").trim();
 
   run("CREATE DATABASE IF NOT EXISTS otel");
