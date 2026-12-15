@@ -120,7 +120,6 @@ it("removes the database of earlier releases when it loads", async () => {
     legacy.onsuccess = resolve;
   });
   legacy.result.close();
-  // A fresh module, as on a page load.
   vi.resetModules();
   await import("./persistent-local-cache");
 

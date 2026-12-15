@@ -5,7 +5,6 @@ export const PreviewStatusSchema = z.enum(["added", "changed", "conflict", "remo
 
 export type PreviewStatus = z.infer<typeof PreviewStatusSchema>;
 
-/** A dashboard or runbook as its list shows it. */
 export const ListedResourceSchema = z.object({
   slug: z.string(),
   project: z.string(),
