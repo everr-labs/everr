@@ -57,6 +57,7 @@ describe("query", () => {
       format: "JSONEachRow",
       clickhouse_settings: {
         max_execution_time: 30,
+        session_timezone: "UTC",
         SQL_everr_tenant_id: ORG,
       },
     });
@@ -68,6 +69,7 @@ describe("query", () => {
     });
 
     expect(mockQuery.mock.calls[0][0].clickhouse_settings).toEqual({
+      session_timezone: "UTC",
       SQL_everr_tenant_id: ORG,
     });
   });

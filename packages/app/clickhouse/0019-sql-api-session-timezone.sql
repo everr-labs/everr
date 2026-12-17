@@ -1,0 +1,25 @@
+-- The read-only SQL API cannot set its time zone per query.
+-- ALTER replaces the entire settings list, so retain all limits from 0008.
+ALTER SETTINGS PROFILE sql_api_profile SETTINGS
+  readonly = 1 READONLY,
+  max_execution_time = 30 READONLY,
+  max_memory_usage = 5000000000 READONLY,
+  max_memory_usage_for_user = 10000000000 READONLY,
+  max_rows_to_read = 1000000000 READONLY,
+  max_bytes_to_read = 100000000000 READONLY,
+  read_overflow_mode = 'throw' READONLY,
+  max_result_rows = 25000 READONLY,
+  max_result_bytes = 4194304 READONLY,
+  result_overflow_mode = 'throw' READONLY,
+  max_threads = 8 READONLY,
+  max_concurrent_queries_for_user = 20 READONLY,
+  max_network_bandwidth = 50000000 READONLY,
+  max_network_bandwidth_for_user = 100000000 READONLY,
+  max_ast_elements = 10000 READONLY,
+  max_expanded_ast_elements = 100000 READONLY,
+  max_query_size = 262144 READONLY,
+  timeout_before_checking_execution_speed = 10 READONLY,
+  min_execution_speed = 1000000 READONLY,
+  allow_ddl = 0 READONLY,
+  allow_introspection_functions = 0 READONLY,
+  session_timezone = 'UTC' READONLY;
