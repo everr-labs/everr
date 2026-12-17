@@ -4,7 +4,7 @@ import { appEnv } from "../env";
 
 export const storage: ApplicationStorage = {
   appQuerySettings(_organizationId, settings) {
-    return settings;
+    return { ...settings, session_timezone: "UTC" };
   },
   sqlApiAccess() {
     return {

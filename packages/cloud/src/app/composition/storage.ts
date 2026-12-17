@@ -4,7 +4,7 @@ import { assertOrganizationProvisioned } from "../../organization-provisioning/m
 
 export const storage: ApplicationStorage = {
   appQuerySettings(organizationId, settings) {
-    return { ...settings, SQL_everr_tenant_id: organizationId };
+    return { ...settings, session_timezone: "UTC", SQL_everr_tenant_id: organizationId };
   },
   sqlApiAccess(organizationId) {
     const username = sqlApiOrgUserName(organizationId);

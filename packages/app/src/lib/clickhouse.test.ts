@@ -1,3 +1,4 @@
+import type * as StorageModule from "@composition/storage";
 import { Readable } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -20,15 +21,14 @@ vi.mock("@clickhouse/client", () => ({
   })),
 }));
 
-vi.mock("@composition/storage", () => ({
-  storage: {
-    appQuerySettings: (_organizationId: string, settings: unknown) => settings,
-    sqlApiAccess: () => ({
-      auth: { username: "sql_api", password: "password" },
-    }),
-    telemetryTenantId: () => undefined,
-  },
+vi.mock("../app/env", () => ({
+  appEnv: { CLICKHOUSE_SQL_API_PASSWORD: "password" },
 }));
+
+vi.mock("@composition/storage", async (importOriginal) => {
+  const { storage } = await importOriginal<typeof StorageModule>();
+  return { storage: { ...storage, telemetryTenantId: () => undefined } };
+});
 
 vi.mock("#app/env/index.ts", () => ({
   env: {
@@ -77,13 +77,16 @@ describe("query", () => {
     );
   });
 
-  it("forwards caller-supplied query settings", async () => {
-    await query("SELECT 1", ORG, undefined, { max_execution_time: 30 });
+  it("pins UTC while forwarding other query settings", async () => {
+    await query("SELECT 1", ORG, undefined, {
+      max_execution_time: 30,
+      session_timezone: "Asia/Seoul",
+    });
     expect(mockQuery).toHaveBeenCalledWith({
       query: "SELECT 1",
       query_params: undefined,
       format: "JSONEachRow",
-      clickhouse_settings: { max_execution_time: 30 },
+      clickhouse_settings: { max_execution_time: 30, session_timezone: "UTC" },
     });
   });
 });
