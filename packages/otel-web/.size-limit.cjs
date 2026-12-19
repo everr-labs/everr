@@ -68,7 +68,9 @@ module.exports = [
     gzip: true,
     // Raised for one slow_interaction span per paint with its interaction
     // count.
-    limit: "8.2 KB",
+    // Raised for the profiles seam: span times to record listeners and the
+    // profiles request.
+    limit: "8.25 KB",
   },
   {
     // The JS Self-Profiling lifecycle and the OTLP profile encoder.
