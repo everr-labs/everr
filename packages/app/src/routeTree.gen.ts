@@ -40,7 +40,6 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiCliMeRouteImport } from './routes/api/cli/me'
 import { Route as ApiCliResourcesRouteImport } from './routes/api/cli/resources'
 import { Route as ApiCliSqlRouteImport } from './routes/api/cli/sql'
-import { Route as ApiEventsStreamRouteImport } from './routes/api/events/stream'
 import { Route as ApiInternalVerifyKeyRouteImport } from './routes/api/internal/verify-key'
 import { Route as Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRouteImport } from './routes/[.]well-known/oauth-authorization-server/api/auth'
 import { Route as AuthenticatedOrganizationDashboardAppAccessRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess'
@@ -264,11 +263,6 @@ const ApiCliSqlRoute = ApiCliSqlRouteImport.update({
   id: '/sql',
   path: '/sql',
   getParentRoute: () => ApiCliRoute,
-} as any)
-const ApiEventsStreamRoute = ApiEventsStreamRouteImport.update({
-  id: '/api/events/stream',
-  path: '/api/events/stream',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiInternalVerifyKeyRoute = ApiInternalVerifyKeyRouteImport.update({
   id: '/api/internal/verify-key',
@@ -768,7 +762,6 @@ export interface FileRoutesByFullPath {
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
-  '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
@@ -849,7 +842,6 @@ export interface FileRoutesByTo {
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
-  '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
@@ -931,7 +923,6 @@ export interface FileRoutesById {
   '/api/cli/me': typeof ApiCliMeRoute
   '/api/cli/resources': typeof ApiCliResourcesRouteWithChildren
   '/api/cli/sql': typeof ApiCliSqlRoute
-  '/api/events/stream': typeof ApiEventsStreamRoute
   '/api/internal/verify-key': typeof ApiInternalVerifyKeyRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/.well-known/oauth-authorization-server/api/auth': typeof Char91DotChar93wellKnownOauthAuthorizationServerApiAuthRoute
@@ -1023,7 +1014,6 @@ export interface FileRouteTypes {
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
-    | '/api/events/stream'
     | '/api/internal/verify-key'
     | '/settings/'
     | '/.well-known/oauth-authorization-server/api/auth'
@@ -1104,7 +1094,6 @@ export interface FileRouteTypes {
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
-    | '/api/events/stream'
     | '/api/internal/verify-key'
     | '/settings'
     | '/.well-known/oauth-authorization-server/api/auth'
@@ -1185,7 +1174,6 @@ export interface FileRouteTypes {
     | '/api/cli/me'
     | '/api/cli/resources'
     | '/api/cli/sql'
-    | '/api/events/stream'
     | '/api/internal/verify-key'
     | '/_authenticated/settings/'
     | '/.well-known/oauth-authorization-server/api/auth'
@@ -1263,7 +1251,6 @@ export interface RootRouteChildren {
   McpConsentRoute: typeof McpConsentRoute
   WebhookGithubRoute: typeof WebhookGithubRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiEventsStreamRoute: typeof ApiEventsStreamRoute
   ApiInternalVerifyKeyRoute: typeof ApiInternalVerifyKeyRoute
   ApiGithubInstallCallbackRoute: typeof ApiGithubInstallCallbackRoute
   ApiGithubInstallStartRoute: typeof ApiGithubInstallStartRoute
@@ -1487,13 +1474,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/cli/sql'
       preLoaderRoute: typeof ApiCliSqlRouteImport
       parentRoute: typeof ApiCliRoute
-    }
-    '/api/events/stream': {
-      id: '/api/events/stream'
-      path: '/api/events/stream'
-      fullPath: '/api/events/stream'
-      preLoaderRoute: typeof ApiEventsStreamRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/api/internal/verify-key': {
       id: '/api/internal/verify-key'
@@ -2466,7 +2446,6 @@ const rootRouteChildren: RootRouteChildren = {
   McpConsentRoute: McpConsentRoute,
   WebhookGithubRoute: WebhookGithubRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiEventsStreamRoute: ApiEventsStreamRoute,
   ApiInternalVerifyKeyRoute: ApiInternalVerifyKeyRoute,
   ApiGithubInstallCallbackRoute: ApiGithubInstallCallbackRoute,
   ApiGithubInstallStartRoute: ApiGithubInstallStartRoute,

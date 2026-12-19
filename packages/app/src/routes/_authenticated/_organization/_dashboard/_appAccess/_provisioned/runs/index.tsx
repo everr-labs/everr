@@ -3,7 +3,6 @@ import { withTimeRange } from "@everr/ui/lib/time-range";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { runsRepository } from "#app/data/runs-list/repository.ts";
-import { useRealtimeSubscription } from "#app/hooks/use-realtime-subscription.ts";
 import { TimeRangeSearchSchema } from "#app/lib/time-range.ts";
 
 // `.catch([])` keeps the page resilient to malformed array params — e.g. the
@@ -26,7 +25,6 @@ export const Route = createFileRoute(
 });
 
 function RunsListPage() {
-  useRealtimeSubscription({ scope: "tenant" });
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { timeRange } = withTimeRange(search);

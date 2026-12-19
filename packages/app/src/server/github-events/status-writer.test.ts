@@ -1,20 +1,12 @@
-vi.mock("#app/db/notify.ts", () => ({
-  notifyWorkflowUpdate: vi.fn().mockResolvedValue(undefined),
-}));
-
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { notifyWorkflowUpdate } from "#app/db/notify.ts";
 import { workflowJobs, workflowRuns } from "#app/db/schema/index.ts";
 import type { ParsedQueuedWorkflowEvent } from "./payloads";
 import { handleStatusEvent, upsertWorkflowJob, upsertWorkflowRun } from "./status-writer";
 import { generateWorkflowTraceId } from "./trace-id";
 
-const mockedNotify = vi.mocked(notifyWorkflowUpdate);
-
 function createMockDb() {
-  const returning = vi.fn().mockResolvedValue([{ traceId: "t1" }]);
-  const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
+  const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
   const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
   const insert = vi.fn().mockReturnValue({ values });
   return {
@@ -22,7 +14,6 @@ function createMockDb() {
     insert,
     values,
     onConflictDoUpdate,
-    returning,
   };
 }
 
@@ -140,22 +131,6 @@ describe("upsertWorkflowRun", () => {
         setWhere: expect.anything(),
       }),
     );
-    expect(mockedNotify).toHaveBeenCalledOnce();
-    expect(mockedNotify).toHaveBeenCalledWith(db, {
-      tenantId: "org-42",
-      traceId: generateWorkflowTraceId(654321, 456, 1),
-      runId: "456",
-      sha: "abc123",
-      repo: "acme/repo",
-      branch: "main",
-      authorEmail: "dev@example.com",
-      workflowName: "Tests",
-      name: "Tests",
-      type: "run",
-      status: "requested",
-      conclusion: null,
-      jobId: null,
-    });
   });
 
   it("preserves waiting workflow run status", async () => {
@@ -236,15 +211,6 @@ describe("upsertWorkflowRun", () => {
     });
   });
 
-  it("does not notify when upsert returns no rows (stale event)", async () => {
-    const { db, returning } = createMockDb();
-    returning.mockResolvedValue([]);
-
-    await upsertWorkflowRun(db, "org-42", buildRunEvent("requested"));
-
-    expect(mockedNotify).not.toHaveBeenCalled();
-  });
-
   it("throws on missing workflow_run", async () => {
     const { db } = createMockDb();
     const event = buildRunEvent("requested");
@@ -253,7 +219,6 @@ describe("upsertWorkflowRun", () => {
     await expect(upsertWorkflowRun(db, "org-42", event)).rejects.toThrow(
       "workflow_run payload missing workflow_run",
     );
-    expect(mockedNotify).not.toHaveBeenCalled();
   });
 
   it("throws when repository.id is missing from workflow runs", async () => {
@@ -264,7 +229,6 @@ describe("upsertWorkflowRun", () => {
     await expect(upsertWorkflowRun(db, "org-42", event)).rejects.toThrow(
       "workflow event missing repository.id",
     );
-    expect(mockedNotify).not.toHaveBeenCalled();
   });
 });
 
@@ -297,22 +261,6 @@ describe("upsertWorkflowJob", () => {
         setWhere: expect.anything(),
       }),
     );
-    expect(mockedNotify).toHaveBeenCalledOnce();
-    expect(mockedNotify).toHaveBeenCalledWith(db, {
-      tenantId: "org-42",
-      traceId: generateWorkflowTraceId(654321, 456, 1),
-      runId: "456",
-      sha: "abc123",
-      repo: "acme/repo",
-      branch: "main",
-      authorEmail: null,
-      workflowName: "Tests",
-      name: "test",
-      type: "job",
-      status: "queued",
-      conclusion: null,
-      jobId: 789,
-    });
   });
 
   it("preserves requested workflow job status", async () => {
@@ -381,15 +329,6 @@ describe("upsertWorkflowJob", () => {
     });
   });
 
-  it("does not notify when upsert returns no rows (stale event)", async () => {
-    const { db, returning } = createMockDb();
-    returning.mockResolvedValue([]);
-
-    await upsertWorkflowJob(db, "org-42", buildJobEvent("queued"));
-
-    expect(mockedNotify).not.toHaveBeenCalled();
-  });
-
   it("throws on missing workflow_job", async () => {
     const { db } = createMockDb();
     const event = buildJobEvent("in_progress");
@@ -398,7 +337,6 @@ describe("upsertWorkflowJob", () => {
     await expect(upsertWorkflowJob(db, "org-42", event)).rejects.toThrow(
       "workflow_job payload missing workflow_job",
     );
-    expect(mockedNotify).not.toHaveBeenCalled();
   });
 
   it("throws when repository.id is missing from workflow jobs", async () => {
@@ -409,7 +347,6 @@ describe("upsertWorkflowJob", () => {
     await expect(upsertWorkflowJob(db, "org-42", event)).rejects.toThrow(
       "workflow event missing repository.id",
     );
-    expect(mockedNotify).not.toHaveBeenCalled();
   });
 });
 

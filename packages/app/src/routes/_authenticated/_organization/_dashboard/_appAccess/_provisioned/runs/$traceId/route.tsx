@@ -24,7 +24,6 @@ import { ArrowLeft } from "lucide-react";
 import { JobTreeNav } from "#app/components/run-detail/job-tree-nav.tsx";
 import { RunHeader } from "#app/components/run-detail/run-header.tsx";
 import { allJobsStepsOptions, runDetailsOptions, runJobsOptions } from "#app/data/runs/options.ts";
-import { useRealtimeSubscription } from "#app/hooks/use-realtime-subscription.ts";
 
 export const Route = createFileRoute(
   "/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId",
@@ -59,7 +58,6 @@ export const Route = createFileRoute(
 
 function RunDetailLayout() {
   const { traceId } = Route.useParams();
-  useRealtimeSubscription({ scope: "trace", traceId });
   const { data: runDetails } = useQuery(runDetailsOptions(traceId));
   const { data: jobs } = useQuery(runJobsOptions(traceId));
   const { data: stepsByJobId } = useQuery(
