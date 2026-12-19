@@ -61,6 +61,7 @@ function definition(overrides: Partial<AlertRuleRead> & { slug: string }): Alert
     consecutiveFailures: 0,
     degradedSince: null,
     lastErrorAt: null,
+    lastEvaluatedAt: null,
     lastFiredAt: null,
     lastSeenAt: null,
     lastRowCount: 0,
@@ -619,11 +620,25 @@ describe("assembleAlertDetail", () => {
     ]);
   });
 
+  it("tells a rule that runs but never breaches from one that never ran", () => {
+    const quiet = detail({
+      definition: definition({ slug: "quiet", currentState: "resolved", lastEvaluatedAt: NOW }),
+    });
+    const fresh = detail({ definition: definition({ slug: "fresh" }) });
+
+    expect(quiet.definition).toMatchObject({
+      lastEvaluatedAt: NOW.toISOString(),
+      lastBreachedAt: null,
+    });
+    expect(fresh.definition).toMatchObject({ lastEvaluatedAt: null, lastBreachedAt: null });
+  });
+
   it("describes the rule as written and counts every series the last evaluation saw", () => {
     const rule = definition({
       slug: "latency",
       currentState: "firing",
-      lastSeenAt: minutesAgo(1),
+      lastEvaluatedAt: minutesAgo(1),
+      lastSeenAt: minutesAgo(30),
       spec: spec({
         interval_secs: 120,
         for_secs: 600,
@@ -669,6 +684,7 @@ describe("assembleAlertDetail", () => {
         notificationTitle: "p99 over threshold",
         notificationDescription: "",
         lastEvaluatedAt: minutesAgo(1).toISOString(),
+        lastBreachedAt: minutesAgo(30).toISOString(),
         query: "SELECT p99 AS value FROM spans",
       },
     });

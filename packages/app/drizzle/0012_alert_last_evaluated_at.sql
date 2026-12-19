@@ -1,0 +1,1 @@
+ALTER TABLE "alert_definitions" ADD COLUMN "last_evaluated_at" timestamp with time zone;

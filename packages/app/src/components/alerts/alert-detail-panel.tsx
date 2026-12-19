@@ -374,6 +374,11 @@ export function AlertDetailPanel({
               <DefinitionRow label="Last evaluated">
                 {detail.definition.lastEvaluatedAt
                   ? formatDateTime(detail.definition.lastEvaluatedAt, "minute", "always")
+                  : "Not yet"}
+              </DefinitionRow>
+              <DefinitionRow label="Last breached">
+                {detail.definition.lastBreachedAt
+                  ? formatDateTime(detail.definition.lastBreachedAt, "minute", "always")
                   : "Never"}
               </DefinitionRow>
             </dl>

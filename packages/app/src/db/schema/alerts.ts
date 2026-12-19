@@ -89,8 +89,13 @@ export const alertDefinitions = pgTable(
     // ever restate this one.
     degradedSince: timestamp("degraded_since", { withTimezone: true }),
     lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+    // Set by every run, failed ones included: a failing rule is still being
+    // evaluated, and its health columns say how the run went.
+    lastEvaluatedAt: timestamp("last_evaluated_at", { withTimezone: true }),
     lastFiredAt: timestamp("last_fired_at", { withTimezone: true }),
     lastResolvedAt: timestamp("last_resolved_at", { withTimezone: true }),
+    // The last run where a row matched the condition, pending included, not
+    // the last run: a rule that never breaches keeps this null forever.
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     lastRowCount: integer("last_row_count").notNull().default(0),
     firingInstanceCount: integer("firing_instance_count").notNull().default(0),
