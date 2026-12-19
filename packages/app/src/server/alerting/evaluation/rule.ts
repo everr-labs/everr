@@ -309,6 +309,7 @@ async function recordEvaluationFailure(
       .set({
         lastError: message,
         lastErrorAt: occurredAt,
+        lastEvaluatedAt: occurredAt,
         consecutiveFailures: sql`${alertDefinitions.consecutiveFailures} + 1`,
         degradedSince: sql`coalesce(${alertDefinitions.degradedSince}, now())`,
       })
@@ -574,6 +575,7 @@ async function evaluateAlertRule(
         lastError: null,
         consecutiveFailures: 0,
         degradedSince: null,
+        lastEvaluatedAt: evaluatedAt,
         lastSeenAt: present.length > 0 ? evaluatedAt : def.lastSeenAt,
         lastRowCount: evidence.rowCount,
         firingInstanceCount: firing.length,

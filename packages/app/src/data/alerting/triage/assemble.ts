@@ -388,7 +388,8 @@ export function assembleAlertDetail(input: AlertDetailInput): AlertDetail {
       evaluationInterval: formatDurationSeconds(spec.interval_secs),
       notificationTitle: spec.annotations?.[ANN_ALERTING_SUMMARY] ?? "",
       notificationDescription: spec.annotations?.[ANN_ALERTING_DESCRIPTION] ?? "",
-      lastEvaluatedAt: definition.lastSeenAt?.toISOString() ?? null,
+      lastEvaluatedAt: definition.lastEvaluatedAt?.toISOString() ?? null,
+      lastBreachedAt: definition.lastSeenAt?.toISOString() ?? null,
       query: spec.sql,
     },
     // The window read already selected on this rule, so the only id any of

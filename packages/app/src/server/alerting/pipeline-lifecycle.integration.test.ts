@@ -19,6 +19,7 @@ import {
 import {
   alertDefinitions,
   alertDeliveries,
+  alertEvaluations,
   alertEvents,
   alertInstances,
   alertNotificationGroupEvents,
@@ -349,6 +350,52 @@ describe("the alerting pipeline's instance lifecycle", () => {
     ).toHaveLength(1);
   });
 
+  it("a rule whose query never matches records each run but no breach", async () => {
+    const rule = await insertRule(harness().db, {
+      intervalSecs: 60,
+      sql: "SELECT 'checkout' AS service, 0 AS value",
+    });
+    const read = async () => {
+      const [row] = await harness()
+        .db.select()
+        .from(alertDefinitions)
+        .where(eq(alertDefinitions.id, rule.id));
+      return row;
+    };
+
+    await harness().runDueJobs();
+    const first = await read();
+    // Succeeded with one non-matching row: a failed run would also stamp
+    // lastEvaluatedAt and leave lastSeenAt null.
+    expect(first).toMatchObject({ degradedSince: null, lastRowCount: 1, lastSeenAt: null });
+    expect(first.lastEvaluatedAt).not.toBeNull();
+
+    harness().advance(60_000);
+    await harness().runDueJobs();
+    const second = await read();
+    expect(second).toMatchObject({ degradedSince: null, lastRowCount: 1, lastSeenAt: null });
+    expect(second.lastEvaluatedAt!.getTime()).toBeGreaterThan(first.lastEvaluatedAt!.getTime());
+
+    // A redelivered job and one scheduled before the rule last changed are
+    // dropped, so neither counts as a run.
+    harness().advance(10_000);
+    const recorded = await harness().db.select().from(alertEvaluations);
+    const lastScheduledFor = recorded
+      .map((row) => row.scheduledFor)
+      .reduce((latest, at) => (at > latest ? at : latest));
+    await evaluateAlert({
+      alertDefinitionId: rule.id,
+      scheduledFor: lastScheduledFor.toISOString(),
+      ruleVersion: second.version,
+    });
+    await evaluateAlert({
+      alertDefinitionId: rule.id,
+      scheduledFor: new Date().toISOString(),
+      ruleVersion: second.version + 1,
+    });
+    expect((await read()).lastEvaluatedAt).toEqual(second.lastEvaluatedAt);
+  });
+
   it("a query failure degrades the rule's health once, pushes the retry further out each time, and a pause hands it back healthy", async () => {
     // A rule whose SQL the engine itself refuses, rather than an error handed
     // to a stub: ClickHouse raises this, with its own code and message, on
@@ -364,6 +411,7 @@ describe("the alerting pipeline's instance lifecycle", () => {
       .from(alertDefinitions)
       .where(eq(alertDefinitions.id, rule.id));
     expect(afterFirstFailure.degradedSince).not.toBeNull();
+    expect(afterFirstFailure.lastEvaluatedAt).not.toBeNull();
     const firstBackoffSecs = alertingRetryDelaySeconds(60, 1, 60 * ALERT_RETRY_MAX_INTERVAL_FACTOR);
     const [firstRetryJob] = (await harness().pendingJobs()).filter(
       (job) => job.identifier === ALERT_EVALUATE_TASK,

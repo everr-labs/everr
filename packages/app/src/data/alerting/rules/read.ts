@@ -47,6 +47,7 @@ export type AlertRuleRead = {
   consecutiveFailures: number;
   degradedSince: Date | null;
   lastErrorAt: Date | null;
+  lastEvaluatedAt: Date | null;
   lastFiredAt: Date | null;
   lastSeenAt: Date | null;
   lastRowCount: number;

@@ -15,6 +15,13 @@
       "when": 1792019447327,
       "tag": "0011_better_auth_1_7",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797708991015,
+      "tag": "0012_alert_last_evaluated_at",
+      "breakpoints": true
     }
   ]
 }

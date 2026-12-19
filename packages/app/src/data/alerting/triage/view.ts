@@ -184,6 +184,8 @@ export type AlertDefinitionView = {
   notificationDescription: string;
   /** ISO; null before the rule has ever been evaluated. */
   lastEvaluatedAt: string | null;
+  /** ISO; when a row last matched the condition, null if one never has. */
+  lastBreachedAt: string | null;
   query: string;
 };
 
