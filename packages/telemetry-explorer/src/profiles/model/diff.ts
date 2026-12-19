@@ -116,7 +116,11 @@ export function diffFunctionStats(
     return existing;
   };
   for (const stat of baseline) row(stat).baselineSelf = stat.self;
-  for (const stat of comparison) row(stat).comparisonSelf = stat.self;
+  // The source link opens the comparison's code, so its position wins.
+  for (const stat of comparison) {
+    const { line, column, self } = stat;
+    Object.assign(row(stat), { line, column, comparisonSelf: self });
+  }
   for (const diff of rows.values()) {
     diff.selfDelta =
       share(diff.comparisonSelf, comparisonTotal) - share(diff.baselineSelf, baselineTotal);
