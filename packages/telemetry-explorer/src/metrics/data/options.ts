@@ -1,10 +1,12 @@
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { inViewerTimeRange, type TimeRange } from "@everr/ui/lib/time-range";
 import { keepPreviousData } from "@tanstack/react-query";
+import { z } from "zod";
 import type { MetricsRepositoryLike } from "./repository";
 import type { MetricSeriesResult } from "./types";
-import { MetricKindSchema } from "./schemas";
+import { MetricKindSchema, MetricTypeSchema } from "./schemas";
 import { type ChartClock, clockNow } from "./step";
 import type {
   MetricCatalogInput,
@@ -16,6 +18,26 @@ import type {
   MetricSummaryQuantilesInput,
 } from "./schemas";
 
+const MetricMetadataSchema = z.object({
+  type: MetricTypeSchema,
+  unit: z.string(),
+  description: z.string(),
+  isMonotonic: z.boolean(),
+  temporality: z.number(),
+});
+
+const MetricCatalogSchema = z.array(
+  MetricMetadataSchema.extend({
+    name: z.string(),
+    points: z.number(),
+    lastSeen: z.string(),
+  }),
+);
+
+const MetricNamesSchema = z.array(
+  z.object({ name: z.string(), type: MetricTypeSchema, isMonotonic: z.boolean() }),
+);
+
 const NO_SERIES: MetricSeriesResult = { stepSeconds: 60, buckets: [], series: [], totalSeries: 0 };
 
 export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricCatalogInput) {
@@ -24,6 +46,7 @@ export function metricCatalogOptions(repo: MetricsRepositoryLike, input: MetricC
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.catalog({ ...input, timeRange })),
     placeholderData: keepPreviousData,
+    persister: localCache.persister(MetricCatalogSchema),
   });
 }
 
@@ -43,6 +66,7 @@ export function metricNamesOptions(repo: MetricsRepositoryLike, input: MetricNam
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.names({ ...input, timeRange })),
     placeholderData: keepPreviousData,
+    persister: localCache.persister(MetricNamesSchema),
   });
 }
 
@@ -60,6 +84,7 @@ export function metricKindOptions(
     queryKey: ["metrics", "kinds", input] as const,
     queryFn: () =>
       inViewerTimeRange(input.timeRange, [], (timeRange) => repo.kinds({ ...input, timeRange })),
+    persister: localCache.persister(z.array(MetricKindSchema)),
     select: (kinds: string[]): string[] => {
       const present = new Set([...kinds, ...selected]);
       return MetricKindSchema.options.filter((kind) => present.has(kind));

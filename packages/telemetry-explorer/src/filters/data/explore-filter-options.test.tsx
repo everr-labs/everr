@@ -1,4 +1,4 @@
-import { clearPersistentLocalCache } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import type { TimeRange } from "@everr/ui/lib/time-range";
 import {
   readPersistentLocalCache,
@@ -154,7 +154,7 @@ describe("profiles in the shared options", () => {
 
 describe("last known options", () => {
   afterEach(async () => {
-    await clearPersistentLocalCache();
+    await localCache.clear();
   });
 
   const sources = [logsRepo(["web"], []), tracesRepo([], [])] as const;

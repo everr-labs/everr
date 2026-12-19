@@ -1,13 +1,15 @@
-import { persistLocally } from "@everr/ui/lib/persistent-local-cache";
+import { localCache } from "@everr/ui/lib/persistent-local-cache";
 import { appQueryOptions, dataQueryOptions } from "@everr/ui/lib/query-options";
 import { REFRESH_KEYED } from "@everr/ui/lib/refresh-epoch";
 import { type TimeRange, toViewerTimeRange } from "@everr/ui/lib/time-range";
 import type { QueryClient } from "@tanstack/react-query";
+import * as z from "zod";
 import type { PanelQuerySource } from "#app/components/dashboards/query-array.ts";
 import type {
   QueryResultRow,
   ResolvedTimeRange,
 } from "#app/components/dashboards/visualizations/index.tsx";
+import { ListedResourceSchema } from "#app/data/previews/overlay.ts";
 import { createLimiter } from "#app/lib/limiter.ts";
 import { readPanelResponse } from "./columns";
 import type { VariableMeta, VariableValues } from "./interpolate";
@@ -20,6 +22,10 @@ import {
 } from "./server";
 
 const dashboardsQueryKey = ["dashboards"] as const;
+
+const dashboardListSchema = z.array(ListedResourceSchema);
+
+const telemetryCapabilitiesSchema = z.array(z.string());
 
 // Cap how many panel queries run at once so a dashboard (or a grid of card
 // previews) doesn't fire every panel's query simultaneously. Shared across all
@@ -41,7 +47,7 @@ export const dashboardListOptions = (preview?: string) =>
   appQueryOptions({
     queryKey: [...dashboardsQueryKey, "list", preview ?? ""],
     queryFn: () => listDashboards({ data: { preview } }),
-    persister: persistLocally,
+    persister: localCache.persister(dashboardListSchema),
   });
 
 /**
@@ -57,7 +63,7 @@ export const telemetryCapabilitiesOptions = (from: string, to: string) =>
     queryKey: [...dashboardsQueryKey, "capabilities", from, to],
     queryFn: () => getTelemetryCapabilities({ data: toViewerTimeRange({ from, to }) }),
     staleTime: 5 * 60_000,
-    persister: persistLocally,
+    persister: localCache.persister(telemetryCapabilitiesSchema),
   });
 
 export const panelQueryOptions = (
