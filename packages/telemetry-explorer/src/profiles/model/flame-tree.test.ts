@@ -3,15 +3,17 @@ import {
   buildFlameTree,
   findNodeByPath,
   type FlameNode,
+  frameLocation,
   functionStats,
   nodePath,
   type ProfileStack,
+  type ProfileStackRow,
   rowToStack,
   stacksUnder,
 } from "./flame-tree";
 
 function stack(names: string[], value: number): ProfileStack {
-  return { frames: names.map((name) => ({ name, file: "", line: 0 })), value };
+  return { frames: names.map((name) => ({ name, file: "", line: 0, column: 0 })), value };
 }
 
 function child(node: FlameNode, name: string): FlameNode {
@@ -32,9 +34,9 @@ describe("rowToStack", () => {
     });
     expect(result).toEqual({
       frames: [
-        { name: "main", file: "main.go", line: 1 },
-        { name: "middle", file: "middle.go", line: 2 },
-        { name: "leaf", file: "leaf.go", line: 3 },
+        { name: "main", file: "main.go", line: 1, column: 0 },
+        { name: "middle", file: "middle.go", line: 2, column: 0 },
+        { name: "leaf", file: "leaf.go", line: 3, column: 0 },
       ],
       value: 7,
     });
@@ -84,9 +86,9 @@ describe("buildFlameTree", () => {
 
   it("keeps the line only when every merged frame agrees", () => {
     const { root } = buildFlameTree([
-      { frames: [{ name: "main", file: "main.go", line: 10 }], value: 1 },
-      { frames: [{ name: "main", file: "main.go", line: 12 }], value: 1 },
-      { frames: [{ name: "init", file: "main.go", line: 4 }], value: 1 },
+      { frames: [{ name: "main", file: "main.go", line: 10, column: 0 }], value: 1 },
+      { frames: [{ name: "main", file: "main.go", line: 12, column: 0 }], value: 1 },
+      { frames: [{ name: "init", file: "main.go", line: 4, column: 0 }], value: 1 },
     ]);
     expect(child(root, "main").line).toBe(0);
     expect(child(root, "init").line).toBe(4);
@@ -126,5 +128,79 @@ describe("stacksUnder", () => {
       ["handle"],
     ]);
     expect(functionStats(under).find((stat) => stat.name === "handle")?.total).toBe(5);
+  });
+});
+
+describe("minified browser frames", () => {
+  const bundle = "https://shop.example/assets/index-3f9a.js";
+  // Leaf first, as the table stores them: `t` calls one of two functions named
+  // `e` in the same bundle, which only the column in the address tells apart.
+  const row = (leafColumnHex: string, value: number): ProfileStackRow => ({
+    functionNames: ["e", "t"],
+    fileNames: [bundle, bundle],
+    lineNumbers: [1, 1],
+    mappingFileNames: [],
+    addresses: [leafColumnHex, "02"],
+    value,
+  });
+  const stacks = [rowToStack(row("0B", 3)), rowToStack(row("0190", 5))];
+
+  it("become separate flame graph nodes, located by line and column", () => {
+    const t = child(buildFlameTree(stacks).root, "t");
+    expect(t.children.map((node) => [node.name, frameLocation(node), node.total])).toEqual([
+      ["e", `${bundle}:1:400`, 5],
+      ["e", `${bundle}:1:11`, 3],
+    ]);
+  });
+
+  it("become separate top functions", () => {
+    const rows = functionStats(stacks)
+      .filter((stat) => stat.name === "e")
+      .map((stat) => [frameLocation(stat), stat.self]);
+    expect(rows).toEqual([
+      [`${bundle}:1:11`, 3],
+      [`${bundle}:1:400`, 5],
+    ]);
+  });
+
+  it("names an anonymous function instead of showing its column as an address", () => {
+    const { frames } = rowToStack({ ...row("0B", 1), functionNames: ["", "t"] });
+    expect(frames.at(-1)?.name).toBe("(anonymous)");
+  });
+
+  it("leave Node frames merged by name and file, whatever their line", () => {
+    const nodeRow = (line: number): ProfileStackRow => ({
+      functionNames: ["handler"],
+      fileNames: ["/srv/app/server.js"],
+      lineNumbers: [line],
+      mappingFileNames: [],
+      addresses: ["00"],
+      value: 1,
+    });
+    const { root } = buildFlameTree([rowToStack(nodeRow(10)), rowToStack(nodeRow(12))]);
+    expect(root.children.map((node) => [node.name, frameLocation(node), node.total])).toEqual([
+      ["handler", "/srv/app/server.js", 2],
+    ]);
+    expect(frameLocation(rowToStack(nodeRow(10)).frames[0])).toBe("/srv/app/server.js:10");
+  });
+
+  it("leave native frames labeled and merged by their address", () => {
+    const nativeRow = (address: string): ProfileStackRow => ({
+      functionNames: [""],
+      fileNames: [],
+      lineNumbers: [],
+      mappingFileNames: ["libssl.so.3"],
+      addresses: [address],
+      value: 1,
+    });
+    const { root } = buildFlameTree([
+      rowToStack(nativeRow("0004A0F3")),
+      rowToStack(nativeRow("0004A0F3")),
+      rowToStack(nativeRow("0004B000")),
+    ]);
+    expect(root.children.map((node) => [node.name, frameLocation(node), node.total])).toEqual([
+      ["0x4a0f3", "libssl.so.3", 2],
+      ["0x4b000", "libssl.so.3", 1],
+    ]);
   });
 });

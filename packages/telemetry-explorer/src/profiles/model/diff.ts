@@ -82,6 +82,8 @@ export type FunctionDiff = {
   key: string;
   name: string;
   file: string;
+  line: number;
+  column: number;
   baselineSelf: number;
   comparisonSelf: number;
   /** Self share change, comparison minus baseline. */
@@ -103,6 +105,8 @@ export function diffFunctionStats(
         key: stat.key,
         name: stat.name,
         file: stat.file,
+        line: stat.line,
+        column: stat.column,
         baselineSelf: 0,
         comparisonSelf: 0,
         selfDelta: 0,
@@ -112,7 +116,11 @@ export function diffFunctionStats(
     return existing;
   };
   for (const stat of baseline) row(stat).baselineSelf = stat.self;
-  for (const stat of comparison) row(stat).comparisonSelf = stat.self;
+  // The source link opens the comparison's code, so its position wins.
+  for (const stat of comparison) {
+    const { line, column, self } = stat;
+    Object.assign(row(stat), { line, column, comparisonSelf: self });
+  }
   for (const diff of rows.values()) {
     diff.selfDelta =
       share(diff.comparisonSelf, comparisonTotal) - share(diff.baselineSelf, baselineTotal);

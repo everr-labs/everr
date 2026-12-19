@@ -28,12 +28,14 @@ import {
   buildFlameTree,
   type FlameNode,
   frameKey,
+  type FunctionRef,
+  functionRef,
   functionStats,
   nodePath,
   stacksUnder,
 } from "../model/flame-tree";
 import { formatPercent, formatProfileValue } from "../model/format";
-import { buildSandwich, type FunctionRef } from "../model/sandwich";
+import { buildSandwich } from "../model/sandwich";
 import { pickSampleType, sampleTypeKey } from "../model/selection";
 import {
   type ProfileVersion,
@@ -511,7 +513,7 @@ function ProfileView({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => onFunctionSelect({ name: focus.name, file: focus.file })}
+                onClick={() => onFunctionSelect(functionRef(focus))}
               >
                 <Layers data-icon="inline-start" />
                 Callers and callees
@@ -567,9 +569,7 @@ function ProfileView({
               onSelect={(node) => profile.zoomTo(nodePath(node))}
               renderHover={renderFrameHover}
               renderContextMenu={(node) =>
-                profile.renderFrameMenu(node, () =>
-                  onFunctionSelect({ name: node.name, file: node.file }),
-                )
+                profile.renderFrameMenu(node, () => onFunctionSelect(functionRef(node)))
               }
               ariaLabel="Profile flame graph. Click a frame to zoom into it, pinch to zoom, drag to pan, double-click to reset."
             />

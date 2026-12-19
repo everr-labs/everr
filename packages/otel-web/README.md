@@ -37,6 +37,7 @@ Without a key or an endpoint, a production build resolves to an inert client tha
 | `interactions()` | Clicks and submits                                                             |
 | `performance()`  | Web vitals and slow-interaction spans                                          |
 | `network()`      | `fetch` and XHR as client spans                                                |
+| `profiling()`    | JS profiles of slow interactions or named spans (opt-in, Chromium only)        |
 
 Wrap any instrumentation in `sampled(instrumentation, rate)` to capture a fraction of sessions, for example `sampled(performance(), 0.1)`.
 
@@ -45,6 +46,38 @@ Wrap any instrumentation in `sampled(instrumentation, rate)` to capture a fracti
 `network()` captures both `fetch` and XMLHttpRequest. XHR spans run from `send()` through completion, including synchronous requests. Both transports use the same request route resolver, `x-everr-route` response header, URL sanitization, and `tracePropagationTargets` option. Cross-origin propagation requires the server to allow `traceparent` in its CORS headers; reading a cross-origin route echo also requires `Access-Control-Expose-Headers: x-everr-route`.
 
 Everr owns XHR trace propagation: do not set `traceparent` yourself or use another XHR tracing library alongside `network()`. XHR appends repeated header values, which would produce an invalid trace header. HTTP 4xx/5xx responses, timeouts, and network failures mark the span as an error; intentional XHR cancellation does not. Shutdown restores the patched methods and discards unfinished XHR observations without cancelling application requests.
+
+### Profiling
+
+`profiling()` records where the main thread spent its time during each `slow_interaction` span of `performance()`, and sends it as an OTLP profile linked to that span.
+
+```ts
+import { performance, profiling, sampled, WebSDK } from "@everr/otel-web";
+
+new WebSDK({
+  serviceName: "acme-web",
+  ingestKey: import.meta.env.VITE_EVERR_PUBLIC_INGEST_KEY,
+  instrumentations: [performance(), sampled(profiling(), 0.1)],
+});
+```
+
+It uses the JS Self-Profiling API, so it runs only in Chromium browsers, and only when the document response has this header:
+
+```http
+Document-Policy: js-profiling
+```
+
+To profile other spans, list their names in `spans`. The list replaces the default, so keep `"slow_interaction"` in it to go on profiling slow interactions:
+
+```ts
+profiling({ spans: ["slow_interaction", "app.load", "app.filter"] });
+```
+
+Elsewhere it does nothing (with a console warning in `dev` when the header is missing). The profiler samples the main thread every 10 ms for the whole page life, because the SDK knows a span only after it ends. That costs CPU time on every page, so profile a fraction of sessions with `sampled()`.
+
+Each frame keeps its line and column, so a source map can resolve minified code. A profile goes out in its own request to `/v1development/profiles` a moment after its span ends. It skips `beforeSend` and the batch. A span that ends just before the page unloads can miss its profile.
+
+Only main-thread JavaScript is sampled. Workers have no profiler, so work your app does in a worker shows as `(program)`. The profiler starts when the SDK starts, so a span that starts earlier (for example at navigation start) has samples only from then. A span longer than 30 seconds keeps only its last 30 seconds of samples. A sample inside two profiled spans links to the shorter span when both end in the same task. When they end apart, the sample is sent with each.
 
 ### Event and span timestamps
 
@@ -236,7 +269,7 @@ new WebSDK({
 });
 ```
 
-`ingestKey`, `endpoint`, and `dev` are unused in this mode. Delivery stays best-effort: a throwing or rejecting `send` is swallowed exactly as a failed fetch is. Returning a promise makes `flush()` await it. The browser keepalive byte budget does not apply, so the exit flush ships the whole batch instead of truncating it.
+`signal` is `"logs"`, `"traces"`, or, with `profiling()`, `"profiles"`. `ingestKey`, `endpoint`, and `dev` are unused in this mode. Delivery stays best-effort: a throwing or rejecting `send` is swallowed exactly as a failed fetch is. Returning a promise makes `flush()` await it. The browser keepalive byte budget does not apply, so the exit flush ships the whole batch instead of truncating it.
 
 ## Server rendering
 
