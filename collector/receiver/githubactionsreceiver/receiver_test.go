@@ -329,6 +329,39 @@ func TestGitHubActionsServiceResourceAttributes(t *testing.T) {
 	})
 }
 
+// TestRepositoryDefaultBranchAttribute verifies that both run and job
+// resources carry the repository's default branch, so a run can be compared
+// with the runs on that branch.
+func TestRepositoryDefaultBranchAttribute(t *testing.T) {
+	t.Run("workflow run", func(t *testing.T) {
+		payload, err := os.ReadFile("./testdata/completed/8_workflow_run_completed.json")
+		require.NoError(t, err)
+		event, err := github.ParseWebHook("workflow_run", payload)
+		require.NoError(t, err)
+
+		attrs := pcommon.NewMap()
+		setWorkflowRunEventAttributes(attrs, event.(*github.WorkflowRunEvent), &Config{})
+
+		branch, found := attrs.Get(semconv.EverrGitHubRepositoryDefaultBranch)
+		require.True(t, found)
+		require.Equal(t, "main", branch.Str())
+	})
+
+	t.Run("workflow job", func(t *testing.T) {
+		payload, err := os.ReadFile("./testdata/completed/5_workflow_job_completed.json")
+		require.NoError(t, err)
+		event, err := github.ParseWebHook("workflow_job", payload)
+		require.NoError(t, err)
+
+		resource := pcommon.NewResource()
+		createResourceAttributes(resource, event, &Config{}, zaptest.NewLogger(t))
+
+		branch, found := resource.Attributes().Get(semconv.EverrGitHubRepositoryDefaultBranch)
+		require.True(t, found)
+		require.Equal(t, "main", branch.Str())
+	})
+}
+
 // TestSetWorkflowRunEventAttributesNilRunStartedAt verifies that a payload
 // with a null run_started_at (e.g. a run cancelled before starting) doesn't
 // panic on the raw *Timestamp pointer.

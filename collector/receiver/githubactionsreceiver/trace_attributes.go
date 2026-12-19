@@ -63,6 +63,7 @@ func createResourceAttributes(resource pcommon.Resource, event interface{}, conf
 
 		attrs.PutStr(string(conventions.VCSOwnerNameKey), e.GetRepo().GetOwner().GetLogin())
 		attrs.PutStr(string(conventions.VCSRepositoryNameKey), e.GetRepo().GetFullName())
+		attrs.PutStr(semconv.EverrGitHubRepositoryDefaultBranch, e.GetRepo().GetDefaultBranch())
 
 	case *github.WorkflowRunEvent:
 		setWorkflowRunEventAttributes(attrs, e, config)

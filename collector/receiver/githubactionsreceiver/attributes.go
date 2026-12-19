@@ -83,4 +83,5 @@ func setWorkflowRunEventAttributes(attrs pcommon.Map, e *github.WorkflowRunEvent
 	}
 
 	attrs.PutStr(string(conventions.VCSRepositoryNameKey), e.GetRepo().GetFullName())
+	attrs.PutStr(semconv.EverrGitHubRepositoryDefaultBranch, e.GetRepo().GetDefaultBranch())
 }
