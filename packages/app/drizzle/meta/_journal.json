@@ -22,6 +22,13 @@
       "when": 1797708991015,
       "tag": "0012_alert_last_evaluated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797802858127,
+      "tag": "0013_drop_workflow_status_tables",
+      "breakpoints": true
     }
   ]
 }

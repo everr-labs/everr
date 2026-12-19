@@ -1,18 +1,16 @@
 import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import type { Task, TaskList } from "graphile-worker";
-import { db } from "#app/db/client.ts";
 import { mergeTelemetryIdentity, withTelemetryIdentityScope } from "#app/telemetry/identity.ts";
 import { exceptionAttributes, serverLogger } from "#app/telemetry/logger.ts";
 import { getTelemetryTracer } from "#app/telemetry/node.ts";
 import { replayWebhookToCollector } from "./collector";
 import { firstHeader } from "./headers";
-import { COLLECTOR_TASK_IDENTIFIER, STATUS_TASK_IDENTIFIER } from "./identifiers";
+import { COLLECTOR_TASK_IDENTIFIER } from "./identifiers";
 import {
   eventAttributesFromQueuedEvent,
   installationIdFromQueuedEvent,
   parseQueuedWorkflowEvent,
 } from "./payloads";
-import { handleStatusEvent } from "./status-writer";
 import { resolveOrganizationId } from "./tenant-resolver";
 import type { WebhookJobData } from "./types";
 import { StaleInstallationError, TerminalEventError } from "./types";
@@ -132,19 +130,6 @@ const processCollectorTask = makeWebhookTask(
     replayWebhookToCollector({ headers: data.headers, body }, organizationId),
 );
 
-const processStatusTask = makeWebhookTask(
-  "github_events.jobs.handle_status_event",
-  "github_events.jobs.handle_status_terminal_error",
-  ({ organizationId, parsed }) =>
-    handleStatusEvent(
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- drizzle NodePgDatabase schema generic variance: the app db isn't assignable to handleStatusEvent's AnyDb (Record<string, never>) schema
-      db as unknown as Parameters<typeof handleStatusEvent>[0],
-      organizationId,
-      parsed,
-    ),
-);
-
 export const githubEventsTaskList: TaskList = {
   [COLLECTOR_TASK_IDENTIFIER]: context.bind(ROOT_CONTEXT, processCollectorTask),
-  [STATUS_TASK_IDENTIFIER]: context.bind(ROOT_CONTEXT, processStatusTask),
 };

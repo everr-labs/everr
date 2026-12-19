@@ -42,8 +42,6 @@ import {
   githubInstallationOrganizations,
   previews,
   runbooks,
-  workflowJobs,
-  workflowRuns,
 } from "#app/db/schema/index.ts";
 import { deletePostgresOrganizationData } from "./organization-data-cleanup.server";
 
@@ -81,8 +79,6 @@ describe("deletePostgresOrganizationData", () => {
       dashboards,
       runbooks,
       previews,
-      workflowJobs,
-      workflowRuns,
       githubInstallationOrganizations,
       apikey,
     ]);
@@ -98,8 +94,6 @@ describe("deletePostgresOrganizationData", () => {
     ]) {
       expect(mockEq).toHaveBeenCalledWith(table.organizationId, ORG);
     }
-    expect(mockEq).toHaveBeenCalledWith(workflowJobs.organizationId, ORG);
-    expect(mockEq).toHaveBeenCalledWith(workflowRuns.organizationId, ORG);
     expect(mockEq).toHaveBeenCalledWith(githubInstallationOrganizations.organizationId, ORG);
     // Every key config, not just the hashed one: public keys too.
     expect(whereCalls).toContainEqual({

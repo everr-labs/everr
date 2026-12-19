@@ -7,7 +7,6 @@ interface RunSummarySubqueryOptions {
   includeRunAttempt?: boolean;
   includeDuration?: boolean;
   includeSender?: boolean;
-  includeHeadSha?: boolean;
   includeJobCount?: boolean;
 }
 
@@ -46,7 +45,6 @@ export function runSummarySubquery({
   includeRunAttempt = false,
   includeDuration = false,
   includeSender = false,
-  includeHeadSha = false,
   includeJobCount = false,
 }: RunSummarySubqueryOptions): string {
   const selects: string[] = [
@@ -70,9 +68,6 @@ export function runSummarySubquery({
   if (includeSender) {
     selects.push(`max(${resourceAttribute("cicd.pipeline.task.run.sender.login")}) as sender`);
   }
-  if (includeHeadSha) {
-    selects.push(`anyLast(${resourceAttribute("vcs.ref.head.revision")}) as headSha`);
-  }
   if (includeJobCount) {
     selects.push("count(*) as jobCount");
   }
@@ -82,4 +77,58 @@ export function runSummarySubquery({
   FROM traces
   WHERE ${whereClause}
   GROUP BY ${groupByAlias}`;
+}
+
+/**
+ * The span the collector writes once per finished workflow run: the trace
+ * root, carrying the run-level result. Unfinished runs have none, so only
+ * completed runs match.
+ */
+export const RUN_ROOT_SPAN_CONDITION = `ServiceName = 'github-actions'
+    AND ParentSpanId = ''
+    AND ${nonEmptyResourceAttribute("cicd.pipeline.result")}`;
+
+/** One run's fields, read from its root span. */
+export const RUN_ROOT_COLUMNS = `TraceId AS traceId,
+    ${resourceAttribute("cicd.pipeline.run.id")} AS runId,
+    toUInt32OrZero(${resourceAttribute("everr.github.workflow_run.run_attempt")}) AS runAttempt,
+    ${resourceAttribute("cicd.pipeline.name")} AS workflowName,
+    ${resourceAttribute("vcs.repository.name")} AS repo,
+    ${resourceAttribute("vcs.ref.head.name")} AS branch,
+    ${resourceAttribute("vcs.ref.head.revision")} AS headSha,
+    ${resourceAttribute("cicd.pipeline.result")} AS conclusion,
+    coalesce(
+      nullIf(${resourceAttribute("everr.github.workflow_run.triggering_actor.login")}, ''),
+      ${resourceAttribute("everr.github.workflow_run.actor.login")}
+    ) AS sender,
+    coalesce(
+      nullIf(${resourceAttribute("everr.git.head_commit.message")}, ''),
+      ${resourceAttribute("everr.github.workflow_run.display_title")}
+    ) AS displayTitle,
+    ${resourceAttribute("cicd.pipeline.run.url.full")} AS htmlUrl,
+    ${resourceAttribute("everr.git.pull_requests.url")} AS pullRequestUrls,
+    Timestamp AS startedAt,
+    toUnixTimestamp64Milli(Timestamp) AS startedAtMs,
+    intDiv(Duration, 1000000) AS durationMs`;
+
+export type RunRootRow = {
+  traceId: string;
+  runId: string;
+  runAttempt: string | number;
+  workflowName: string;
+  repo: string;
+  branch: string;
+  headSha: string;
+  conclusion: string;
+  sender: string;
+  displayTitle: string;
+  htmlUrl: string;
+  pullRequestUrls: string;
+  startedAtMs: string | number;
+  durationMs: string | number;
+};
+
+/** When the run finished, from its root span's start and duration. */
+export function runCompletedAt(row: Pick<RunRootRow, "startedAtMs" | "durationMs">): string {
+  return new Date(Number(row.startedAtMs) + Number(row.durationMs)).toISOString();
 }

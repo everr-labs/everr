@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { WebhookJobData } from "./types";
 
 const COLLECTOR_TASK_IDENTIFIER = "github-events/collector";
-const STATUS_TASK_IDENTIFIER = "github-events/status";
 
 type MockSpan = {
   end: ReturnType<typeof vi.fn>;
@@ -25,7 +24,6 @@ const taskMocks = vi.hoisted(() => {
 
   return {
     mergeTelemetryIdentity: vi.fn(),
-    handleStatusEvent: vi.fn(),
     logActiveSpan,
     replayWebhookToCollector: vi.fn(),
     resolveOrganizationId: vi.fn(),
@@ -48,11 +46,6 @@ const taskMocks = vi.hoisted(() => {
     ),
   };
 });
-
-vi.mock("#app/db/client.ts", () => ({
-  db: {},
-  pool: {},
-}));
 
 vi.mock("#app/telemetry/logger.ts", () => ({
   exceptionAttributes: (reason: unknown) => {
@@ -84,10 +77,6 @@ vi.mock("./collector", () => ({
   replayWebhookToCollector: taskMocks.replayWebhookToCollector,
 }));
 
-vi.mock("./status-writer", () => ({
-  handleStatusEvent: taskMocks.handleStatusEvent,
-}));
-
 vi.mock("./tenant-resolver", () => ({
   resolveOrganizationId: taskMocks.resolveOrganizationId,
 }));
@@ -111,18 +100,6 @@ function workflowRunData(): WebhookJobData {
   };
 }
 
-function workflowJobData(): WebhookJobData {
-  return {
-    body: encodePayload({
-      action: "completed",
-      installation: { id: 123 },
-      repository: { id: 456, full_name: "acme/widgets" },
-      workflow_job: { id: 789, run_id: 654, run_attempt: 1 },
-    }),
-    headers: { "x-github-event": ["workflow_job"] },
-  };
-}
-
 async function runTask(
   taskIdentifier: string,
   data: WebhookJobData,
@@ -137,7 +114,6 @@ async function runTask(
 
 beforeEach(() => {
   taskMocks.mergeTelemetryIdentity.mockClear();
-  taskMocks.handleStatusEvent.mockReset().mockResolvedValue(undefined);
   taskMocks.logActiveSpan.length = 0;
   taskMocks.replayWebhookToCollector.mockReset().mockResolvedValue(undefined);
   taskMocks.resolveOrganizationId.mockReset().mockResolvedValue("org-1");
@@ -184,42 +160,6 @@ describe("github events tasks", () => {
     expect(taskMocks.mergeTelemetryIdentity).toHaveBeenCalledWith({
       organizationId: "org-1",
     });
-  });
-
-  it("status tasks pass the parsed workflow event to the status writer", async () => {
-    const data = workflowJobData();
-
-    await runTask(STATUS_TASK_IDENTIFIER, data, "status-job-1");
-
-    expect(taskMocks.resolveOrganizationId).toHaveBeenCalledWith(123);
-    expect(taskMocks.handleStatusEvent).toHaveBeenCalledOnce();
-    expect(taskMocks.handleStatusEvent).toHaveBeenCalledWith(
-      {},
-      "org-1",
-      expect.objectContaining({
-        payload: expect.objectContaining({
-          repository: { id: 456, full_name: "acme/widgets" },
-          workflow_job: { id: 789, run_id: 654, run_attempt: 1 },
-        }),
-        eventType: "workflow_job",
-      }),
-    );
-    expect(taskMocks.startActiveSpan).toHaveBeenCalledWith(
-      "github_events.jobs.handle_status_event",
-      {
-        attributes: {
-          "github.event.action": "completed",
-          "github.event.type": "workflow_job",
-          "github.repository.full_name": "acme/widgets",
-          "github.workflow_job.id": 789,
-          "github.workflow_run.id": 654,
-          "github.workflow_run.run_attempt": 1,
-          "graphile_worker.job.id": "status-job-1",
-        },
-        kind: 0,
-      },
-      expect.any(Function),
-    );
   });
 
   it("records collector terminal errors on the replay span without throwing", async () => {
@@ -273,31 +213,6 @@ describe("github events tasks", () => {
     expect(taskMocks.span.end).toHaveBeenCalledTimes(2);
   });
 
-  it("records status terminal errors on the status span without throwing", async () => {
-    const data = workflowJobData();
-    const error = new TerminalEventError("workflow job missing data");
-    taskMocks.handleStatusEvent.mockRejectedValue(error);
-
-    await runTask(STATUS_TASK_IDENTIFIER, data, "status-job-1");
-
-    expect(taskMocks.span.recordException).toHaveBeenCalledWith(error);
-    expect(taskMocks.span.setStatus).toHaveBeenCalledWith({
-      code: 2,
-      message: "TerminalEventError: workflow job missing data",
-    });
-    expect(taskMocks.serverLoggerError).toHaveBeenCalledWith(
-      "github_events.jobs.handle_status_terminal_error",
-      expect.objectContaining({
-        "exception.message": "workflow job missing data",
-        "exception.type": "TerminalEventError",
-        "github.event.type": "workflow_job",
-        "graphile_worker.job.id": "status-job-1",
-      }),
-    );
-    expect(taskMocks.logActiveSpan).toEqual([true]);
-    expect(taskMocks.span.end).toHaveBeenCalledOnce();
-  });
-
   it("throws retryable collector errors so Graphile Worker retries the job", async () => {
     const data = workflowRunData();
     const error = new Error("collector unavailable");
@@ -305,19 +220,6 @@ describe("github events tasks", () => {
 
     await expect(runTask(COLLECTOR_TASK_IDENTIFIER, data, "collector-job-1")).rejects.toThrow(
       "collector unavailable",
-    );
-
-    expect(taskMocks.span.recordException).toHaveBeenCalledWith(error);
-    expect(taskMocks.span.end).toHaveBeenCalledOnce();
-  });
-
-  it("throws retryable status errors so Graphile Worker retries the job", async () => {
-    const data = workflowJobData();
-    const error = new Error("status database unavailable");
-    taskMocks.handleStatusEvent.mockRejectedValue(error);
-
-    await expect(runTask(STATUS_TASK_IDENTIFIER, data, "status-job-1")).rejects.toThrow(
-      "status database unavailable",
     );
 
     expect(taskMocks.span.recordException).toHaveBeenCalledWith(error);

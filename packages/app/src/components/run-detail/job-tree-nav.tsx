@@ -9,7 +9,6 @@ import { cn } from "@everr/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { Job, Step } from "#app/data/runs/schemas.ts";
-import { isInProgressConclusion } from "#app/data/runs/schemas.ts";
 
 interface JobTreeNavProps {
   jobs: Job[];
@@ -34,11 +33,9 @@ export function JobTreeNav({ jobs, stepsByJobId, traceId, selectedJobId }: JobTr
               <ChevronRight className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 ease-out group-data-[panel-open]:rotate-90" />
               <ConclusionIcon conclusion={job.conclusion} className="size-3.5 shrink-0" />
               <span className="truncate">{job.name}</span>
-              {isInProgressConclusion(job.conclusion) ? null : (
-                <span className="ml-auto shrink-0 opacity-60">
-                  {formatDuration(job.duration, "ms")}
-                </span>
-              )}
+              <span className="ml-auto shrink-0 opacity-60">
+                {formatDuration(job.duration, "ms")}
+              </span>
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="ml-3 space-y-px border-l pl-2">
@@ -66,11 +63,9 @@ export function JobTreeNav({ jobs, stepsByJobId, traceId, selectedJobId }: JobTr
                         <ConclusionIcon conclusion={step.conclusion} className="size-3 shrink-0" />
                         <span className="truncate">{step.name}</span>
                       </div>
-                      {isInProgressConclusion(step.conclusion) ? null : (
-                        <span className="ml-2 shrink-0 opacity-60">
-                          {formatDuration(step.duration, "ms")}
-                        </span>
-                      )}
+                      <span className="ml-2 shrink-0 opacity-60">
+                        {formatDuration(step.duration, "ms")}
+                      </span>
                     </Link>
                   );
                 })}

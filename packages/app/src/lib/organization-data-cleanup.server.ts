@@ -14,8 +14,6 @@ import {
   githubInstallationOrganizations,
   previews,
   runbooks,
-  workflowJobs,
-  workflowRuns,
 } from "#app/db/schema/index.ts";
 
 export async function deletePostgresOrganizationData(
@@ -47,8 +45,6 @@ export async function deletePostgresOrganizationData(
     await tx.delete(dashboards).where(eq(dashboards.organizationId, organizationId));
     await tx.delete(runbooks).where(eq(runbooks.organizationId, organizationId));
     await tx.delete(previews).where(eq(previews.organizationId, organizationId));
-    await tx.delete(workflowJobs).where(eq(workflowJobs.organizationId, organizationId));
-    await tx.delete(workflowRuns).where(eq(workflowRuns.organizationId, organizationId));
     await tx
       .delete(githubInstallationOrganizations)
       .where(eq(githubInstallationOrganizations.organizationId, organizationId));

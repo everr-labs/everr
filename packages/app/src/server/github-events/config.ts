@@ -5,6 +5,4 @@ export const GH_EVENTS_CONFIG = {
   // collector answers well within it.
   replayTimeoutMs: 30_000,
   tenantCacheTTLms: 60_000,
-  retentionDoneDays: 7,
-  retentionDeadDays: 30,
 } as const;

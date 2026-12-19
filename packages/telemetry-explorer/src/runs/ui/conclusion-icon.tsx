@@ -1,6 +1,5 @@
-import { Spinner } from "@everr/ui/components/spinner";
 import { cn } from "@everr/ui/lib/utils";
-import { Ban, CheckCircle, CircleDashed, Clock, XCircle } from "lucide-react";
+import { Ban, CheckCircle, CircleDashed, XCircle } from "lucide-react";
 
 interface ConclusionIconProps {
   conclusion: string;
@@ -13,12 +12,6 @@ export function ConclusionIcon({ conclusion, className }: ConclusionIconProps) {
       return <CheckCircle className={cn("text-success", className)} />;
     case "failure":
       return <XCircle className={cn("text-destructive", className)} />;
-    case "in_progress":
-      return <Spinner className={cn("text-warning", className)} />;
-    case "queued":
-    case "waiting":
-    case "requested":
-      return <Clock className={cn("text-info", className)} />;
     case "skip":
       return <CircleDashed className={cn("text-muted-foreground", className)} />;
     case "cancellation":
