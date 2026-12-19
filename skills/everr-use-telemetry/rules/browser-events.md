@@ -117,7 +117,7 @@ XHR spans start at `send()` and end on completion, timeout, network failure, or 
 
 ## Profiles (in `profiles`)
 
-`profiling()` (opt-in, Chromium with `Document-Policy: js-profiling` only) sends one wall-time profile per batch of ended profiled spans: `slow_interaction` by default, or the names in `profiling({ spans })`. Each row is one stack linked to one span: `TraceId` and `SpanId` equal the profiled span, so join on both. `SampleType = 'wall'`, `Period = 10000000` (10 ms in ns); `Values` holds one period per sample and `TimestampsUnixNano` the sample times, all inside the span.
+`profiling()` (opt-in, Chromium with `Document-Policy: js-profiling` only) sends one wall-time profile per batch of ended profiled spans: `slow_interaction` by default, or the names in `profiling({ spans })`. Each row is one stack linked to one span: `TraceId` and `SpanId` equal the profiled span, so join on both. `SampleType = 'wall'`, `Period = 10000000` (10 ms in ns); `Values` holds the weight of each sample in ns (the time until the next sample, at most one period) and `TimestampsUnixNano` the sample times, all inside the span.
 
 | Column          | Content                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------- |
