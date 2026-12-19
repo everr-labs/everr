@@ -17,6 +17,11 @@ const (
 	EverrTenantID           = "everr.tenant.id"
 )
 
+// Everr — GitHub repository attributes with no OTel/contrib equivalent
+const (
+	EverrGitHubRepositoryDefaultBranch = "everr.github.repository.default_branch"
+)
+
 // Everr — GitHub workflow run attributes with no OTel/contrib equivalent
 const (
 	EverrGitHubWorkflowRunActorLogin           = "everr.github.workflow_run.actor.login"
