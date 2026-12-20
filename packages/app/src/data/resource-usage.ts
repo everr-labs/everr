@@ -44,12 +44,10 @@ interface RawMetricRow {
   networkInterface: string;
 }
 
-function resolveJobIdentifiers(
-  rows: { runId: string; jobName: string }[],
-): { runId: string; jobName: string } | null {
-  if (rows.length === 0) return null;
-  return { runId: rows[0].runId, jobName: rows[0].jobName };
-}
+// The Everr action tags each sample with its job's check run id, which on
+// GitHub is the job's id. Matching on it keeps a job's attempts apart: every
+// attempt of a run shares its run id and job names.
+const JOB_SAMPLE = "Attributes['everr.resource_usage.check_run_id']";
 
 function aggregatePoints(rows: RawMetricRow[]): ResourceUsagePoint[] {
   const byTimestamp = new Map<
@@ -209,7 +207,7 @@ function deriveSampleInterval(points: ResourceUsagePoint[]): number {
   return Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length);
 }
 
-const getJobResourceUsage = createAuthenticatedServerFn({
+export const getJobResourceUsage = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(z.object({ traceId: z.string(), jobId: z.string() }))
@@ -219,21 +217,14 @@ const getJobResourceUsage = createAuthenticatedServerFn({
       context: { clickhouse },
     }): Promise<JobResourceUsage | null> => {
       const identifierSql = `
-      SELECT
-        anyLast(toString(ResourceAttributes.\`cicd.pipeline.run.id\`)) as runId,
-        anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.name\`)) as jobName
+      SELECT anyLast(toString(ResourceAttributes.\`cicd.pipeline.run.id\`)) as runId
       FROM traces
       WHERE TraceId = {traceId:String}
         AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) = {jobId:String}
     `;
 
-      const identifierRows = await clickhouse.query<{
-        runId: string;
-        jobName: string;
-      }>(identifierSql, { traceId, jobId });
-
-      const ids = resolveJobIdentifiers(identifierRows);
-      if (!ids?.runId || !ids.jobName) return null;
+      const [ids] = await clickhouse.query<{ runId: string }>(identifierSql, { traceId, jobId });
+      if (!ids?.runId) return null;
 
       // TimeUnix is DateTime, not DateTime64, so toUnixTimestamp64Milli
       // rejects it: that function validates its argument with isDateTime64.
@@ -249,7 +240,7 @@ const getJobResourceUsage = createAuthenticatedServerFn({
         Attributes['network.interface.name'] as networkInterface
       FROM metrics_gauge
       WHERE ResourceAttributes['cicd.pipeline.run.id'] = {runId:String}
-        AND Attributes['cicd.pipeline.task.name'] = {jobName:String}
+        AND ${JOB_SAMPLE} = {jobId:String}
         AND MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization')
 
       UNION ALL
@@ -265,7 +256,7 @@ const getJobResourceUsage = createAuthenticatedServerFn({
         Attributes['network.interface.name'] as networkInterface
       FROM metrics_sum
       WHERE ResourceAttributes['cicd.pipeline.run.id'] = {runId:String}
-        AND Attributes['cicd.pipeline.task.name'] = {jobName:String}
+        AND ${JOB_SAMPLE} = {jobId:String}
         AND MetricName IN ('system.memory.limit', 'system.memory.usage', 'system.filesystem.limit', 'system.filesystem.usage', 'system.network.io')
 
       ORDER BY timestamp
@@ -273,7 +264,7 @@ const getJobResourceUsage = createAuthenticatedServerFn({
 
       const metricRows = await clickhouse.query<RawMetricRow>(metricsSql, {
         runId: ids.runId,
-        jobName: ids.jobName,
+        jobId,
       });
 
       if (metricRows.length === 0) return null;
