@@ -77,29 +77,54 @@ processors:
 
   # Resource attributes bypass the attributes processor above. Delete a
   # client supplied tenant from the resource before ClickHouse ingestion.
+  # A JSON column reads {"everr": {"tenant": {"id": ...}}} and
+  # {"everr.tenant": {"id": ...}} as the same path as everr.tenant.id, and
+  # the exporter writes those keys before the flat one, so delete every
+  # client spelling of a stamped path before upserting it. This also drops
+  # client attributes nested under an everr map; Everr SDKs send flat keys.
   resource/strip_user_tenant:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.tenant
       - action: delete
         key: everr.tenant.id
 
   # Public pipeline: stamp retention from the auth context onto the resource.
   resource/public_retention_traces:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_traces_days
   resource/public_retention_logs:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_logs_days
   resource/public_retention_metrics:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_metrics_days
   resource/public_retention_profiles:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_profiles_days

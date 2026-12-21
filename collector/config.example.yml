@@ -124,28 +124,53 @@ processors:
 
   # Public pipeline: stamp tenant and retention from the auth context onto the
   # resource. upsert overwrites any client-supplied resource value.
+  # A JSON column reads {"everr": {"tenant": {"id": ...}}} and
+  # {"everr.tenant": {"id": ...}} as the same path as everr.tenant.id, and
+  # the exporter writes those keys before the flat one, so delete every
+  # client spelling of a stamped path before upserting it. This also drops
+  # client attributes nested under an everr map; Everr SDKs send flat keys.
   resource/public_tenant:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.tenant
       - action: upsert
         key: everr.tenant.id
         from_context: auth.tenant_id
   resource/public_retention_traces:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_traces_days
   resource/public_retention_logs:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_logs_days
   resource/public_retention_metrics:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_metrics_days
   resource/public_retention_profiles:
     attributes:
+      - action: delete
+        key: everr
+      - action: delete
+        key: everr.retention
       - action: upsert
         key: everr.retention.days
         from_context: auth.retention_profiles_days
