@@ -3,7 +3,7 @@ import {
   createServerFnTelemetryMiddleware,
   type RouterLike,
 } from "@everr/tanstack-start-otel";
-import { createMiddleware, createStart } from "@tanstack/react-start";
+import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { expectedOrganizationHeaders } from "#app/lib/expected-organization.ts";
 import { getRouter } from "#app/router.tsx";
 import { denyFramingMiddleware } from "#app/server/deny-framing.ts";
@@ -16,6 +16,9 @@ export const startInstance = createStart(() => ({
   // server.
   defaultSsr: false,
   requestMiddleware: [
+    // Defining requestMiddleware replaces TanStack's default CSRF check for
+    // server functions, so it has to be listed here explicitly.
+    createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" }),
     denyFramingMiddleware,
     createMiddleware({ type: "request" }).server(({ next }) =>
       withTelemetryIdentityScope(() => next()),
