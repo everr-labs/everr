@@ -79,7 +79,7 @@ export function RunsExplorer({
     placeholderData: keepPreviousData,
   });
 
-  // Offset pages can overlap when a realtime event reorders the list between
+  // Offset pages can overlap when new runs arrive and shift the list between
   // fetches, so dedupe by traceId to avoid duplicate Virtuoso keys.
   const runs = useMemo(() => {
     const seen = new Set<string>();

@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { notifyWorkflowUpdate } from "#app/db/notify.ts";
 import {
   type WorkflowJobMetadata,
   type WorkflowRunMetadata,
@@ -134,7 +133,7 @@ export async function upsertWorkflowRun(
     updatedAt: opTimestamp,
   };
 
-  const result = await db
+  await db
     .insert(workflowRuns)
     .values(values)
     .onConflictDoUpdate({
@@ -155,26 +154,7 @@ export async function upsertWorkflowRun(
         updatedAt: sql`excluded.updated_at`,
       },
       setWhere: sql`excluded.last_event_at >= ${workflowRuns.lastEventAt}`,
-    })
-    .returning({ traceId: workflowRuns.traceId });
-
-  if (result.length > 0 && values.sha) {
-    void notifyWorkflowUpdate(db, {
-      tenantId: organizationId,
-      traceId: values.traceId,
-      runId: String(values.runId),
-      sha: values.sha,
-      repo: values.repository,
-      branch: values.ref,
-      authorEmail: values.authorEmail,
-      workflowName: values.workflowName,
-      name: (workflowRun.name ?? "").slice(0, 255),
-      type: "run",
-      status: values.status,
-      conclusion: values.conclusion,
-      jobId: null,
     });
-  }
 }
 
 export async function upsertWorkflowJob(
@@ -237,7 +217,7 @@ export async function upsertWorkflowJob(
     updatedAt: opTimestamp,
   };
 
-  const result = await db
+  await db
     .insert(workflowJobs)
     .values(values)
     .onConflictDoUpdate({
@@ -259,26 +239,7 @@ export async function upsertWorkflowJob(
         updatedAt: sql`excluded.updated_at`,
       },
       setWhere: sql`excluded.last_event_at >= ${workflowJobs.lastEventAt}`,
-    })
-    .returning({ traceId: workflowJobs.traceId });
-
-  if (result.length > 0 && values.sha) {
-    void notifyWorkflowUpdate(db, {
-      tenantId: organizationId,
-      traceId: values.traceId,
-      runId: String(values.runId),
-      sha: values.sha,
-      repo: values.repository,
-      branch: values.ref,
-      authorEmail: null,
-      workflowName: workflowJob.workflow_name ?? "",
-      name: (workflowJob.name ?? "").slice(0, 255),
-      type: "job",
-      status: values.status,
-      conclusion: values.conclusion,
-      jobId: values.jobId,
     });
-  }
 }
 
 export async function handleStatusEvent(
