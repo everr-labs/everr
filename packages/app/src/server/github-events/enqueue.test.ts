@@ -36,48 +36,23 @@ async function jobs() {
 }
 
 describe("enqueueWebhookEvent", () => {
-  it("persists both consumer commands for one webhook", async () => {
+  it("persists the collector replay for one webhook", async () => {
     await enqueueWebhookEvent("delivery-1", payload);
-    expect(await jobs()).toEqual(
-      ["github-events/collector", "github-events/status"].map((task_identifier) => ({
-        task_identifier,
+    expect(await jobs()).toEqual([
+      {
+        task_identifier: "github-events/collector",
         payload,
-        key: `${task_identifier}:delivery-1`,
+        key: "github-events/collector:delivery-1",
         max_attempts: 10,
-      })),
-    );
+      },
+    ]);
   });
 
-  it("rolls back the first command if the second enqueue fails", async () => {
-    await fixture.client.exec(`
-      CREATE FUNCTION graphile_worker.reject_status_job() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF NEW.task_id = (SELECT id FROM graphile_worker._private_tasks WHERE identifier = 'github-events/status') THEN
-          RAISE EXCEPTION 'status enqueue rejected';
-        END IF;
-        RETURN NEW;
-      END $$;
-      CREATE TRIGGER reject_status_job BEFORE INSERT ON graphile_worker._private_jobs
-        FOR EACH ROW EXECUTE FUNCTION graphile_worker.reject_status_job();
-    `);
-    try {
-      await expect(enqueueWebhookEvent("delivery-1", payload)).rejects.toThrow();
-      expect(await jobs()).toEqual([]);
-    } finally {
-      await fixture.client.exec(`
-        DROP TRIGGER reject_status_job ON graphile_worker._private_jobs;
-        DROP FUNCTION graphile_worker.reject_status_job();
-      `);
-    }
-    await enqueueWebhookEvent("delivery-1", payload);
-    expect(await jobs()).toHaveLength(2);
-  });
-
-  it("keeps distinct effects and coalesces repeat deliveries while pending", async () => {
+  it("coalesces repeat deliveries while pending", async () => {
     await enqueueWebhookEvent("delivery-1", payload);
     await enqueueWebhookEvent("delivery-1", payload);
-    expect(await jobs()).toHaveLength(2);
+    expect(await jobs()).toHaveLength(1);
     await enqueueWebhookEvent("delivery-2", payload);
-    expect(await jobs()).toHaveLength(4);
+    expect(await jobs()).toHaveLength(2);
   });
 });

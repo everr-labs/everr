@@ -3,7 +3,6 @@ Reset all workflow data from Postgres, pg-boss, and ClickHouse.
 Run the following commands:
 
 ```sh
-docker exec everr-postgres-1 psql -U postgres -c "TRUNCATE workflow_jobs, workflow_runs CASCADE;"
 docker exec everr-postgres-1 psql -U postgres -c "DELETE FROM pgboss.job;"
 docker exec everr-clickhouse-1 clickhouse-client --query "TRUNCATE TABLE app.traces;"
 docker exec everr-clickhouse-1 clickhouse-client --query "TRUNCATE TABLE app.cdevents;"

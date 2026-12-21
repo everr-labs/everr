@@ -1,17 +1,19 @@
 import { z } from "zod";
-import { pool } from "#app/db/client.ts";
 import type { ClickhouseQuery } from "#app/lib/clickhouse.ts";
 import { normalizeTimestampToUtc } from "#app/lib/formatting.ts";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
+import {
+  IN_TRACE_WINDOW,
+  RUN_ROOT_COLUMNS,
+  RUN_ROOT_SPAN_CONDITION,
+  type RunRootRow,
+  runStartedAt,
+  TRACE_WINDOW,
+} from "../run-query-helpers";
 import type { Job, LogEntry, Run, Span, Step } from "./schemas";
 
 const DEFAULT_LOG_PAGE_SIZE = 1000;
 
-function normalizeConclusion(conclusion: string | null): string {
-  if (!conclusion) return "unknown";
-  if (conclusion === "cancelled") return "cancellation";
-  return conclusion;
-}
 const MAX_LOG_PAGE_SIZE = 5000;
 
 function mapLogRow(row: { timestamp: string; body: string | null }): LogEntry {
@@ -121,58 +123,34 @@ export const getRunDetails = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(z.string())
-  .handler(async ({ data: traceId, context: { session } }) => {
-    const pgResult = await pool.query<{
-      runId: string;
-      runAttempt: number;
-      workflowName: string;
-      repo: string;
-      branch: string;
-      status: string;
-      conclusion: string | null;
-      completedAt: string | null;
-      lastEventAt: string;
-      htmlUrl: string | null;
-      pullRequestNumbers: number[] | null;
-    }>(
-      `SELECT
-         run_id::text AS "runId",
-         attempts AS "runAttempt",
-         workflow_name AS "workflowName",
-         repository AS repo,
-         ref AS branch,
-         status,
-         conclusion,
-         run_completed_at::text AS "completedAt",
-         last_event_at::text AS "lastEventAt",
-         metadata->>'html_url' AS "htmlUrl",
-         ARRAY(SELECT jsonb_array_elements_text(COALESCE(metadata->'pull_requests', '[]'::jsonb))::int) AS "pullRequestNumbers"
-       FROM workflow_runs
-       WHERE organization_id = $1 AND trace_id = $2`,
-      [session.session.activeOrganizationId, traceId],
+  .handler(async ({ data: traceId, context: { clickhouse } }) => {
+    const rows = await clickhouse.query<RunRootRow>(
+      `${TRACE_WINDOW}
+       SELECT ${RUN_ROOT_COLUMNS}
+       FROM traces
+       WHERE TraceId = {traceId:String}
+         AND ${IN_TRACE_WINDOW}
+         AND ${RUN_ROOT_SPAN_CONDITION}
+       LIMIT 1`,
+      { traceId },
     );
 
-    const pg = pgResult.rows[0];
-    if (!pg) return null;
+    const row = rows[0];
+    if (!row) return null;
 
-    const effectiveConclusion =
-      pg.status === "completed" ? normalizeConclusion(pg.conclusion) : pg.status;
-
-    const pullRequestUrls = pg.pullRequestNumbers?.length
-      ? pg.pullRequestNumbers.map((n) => `https://github.com/${pg.repo}/pull/${n}`)
-      : undefined;
+    const pullRequestUrls = row.pullRequestUrls.split(";").filter(Boolean);
 
     return {
       traceId,
-      runId: pg.runId,
-      runAttempt: pg.runAttempt,
-      repo: pg.repo,
-      branch: pg.branch,
-      conclusion: effectiveConclusion,
-      workflowName: pg.workflowName || "Workflow",
-      timestamp: pg.completedAt ?? pg.lastEventAt,
-      htmlUrl: pg.htmlUrl ?? undefined,
-      pullRequestUrls,
+      runId: row.runId,
+      runAttempt: Number(row.runAttempt),
+      repo: row.repo,
+      branch: row.branch,
+      conclusion: row.conclusion,
+      workflowName: row.workflowName || "Workflow",
+      timestamp: runStartedAt(row),
+      htmlUrl: row.htmlUrl || undefined,
+      pullRequestUrls: pullRequestUrls.length ? pullRequestUrls : undefined,
     } satisfies Run;
   });
 
@@ -180,67 +158,41 @@ export const getRunJobs = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(z.string())
-  .handler(async ({ data: traceId, context: { clickhouse, session } }) => {
-    const [chResult, pgResult] = await Promise.all([
-      clickhouse.query<{
-        jobId: string;
-        name: string;
-        conclusion: string;
-        duration: string;
-        firstFailingStep: string;
-      }>(
-        `SELECT
-            toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
-            anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.name\`)) as name,
-            anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
-            max(Duration) / 1000000 as duration,
-            minIf(
-              toUInt32OrZero(toString(SpanAttributes.\`everr.github.workflow_job_step.number\`)),
-              toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) != ''
-                AND lowerUTF8(StatusMessage) IN ('failure', 'failed')
-            ) as firstFailingStep
-          FROM traces
-          WHERE TraceId = {traceId:String}
-            AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) != ''
-          GROUP BY jobId
-          ORDER BY min(Timestamp)`,
-        { traceId },
-      ),
-      pool.query<{
-        jobId: string;
-        name: string;
-        status: string;
-        conclusion: string | null;
-      }>(
-        `SELECT job_id::text AS "jobId", job_name AS name, status, conclusion
-         FROM workflow_jobs
-         WHERE organization_id = $1 AND trace_id = $2
-         ORDER BY started_at NULLS LAST, job_name`,
-        [session.session.activeOrganizationId, traceId],
-      ),
-    ]);
+  .handler(async ({ data: traceId, context: { clickhouse } }) => {
+    const rows = await clickhouse.query<{
+      jobId: string;
+      name: string;
+      conclusion: string;
+      duration: string;
+      firstFailingStep: string;
+    }>(
+      `${TRACE_WINDOW}
+        SELECT
+          toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
+          anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.name\`)) as name,
+          anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
+          max(Duration) / 1000000 as duration,
+          minIf(
+            toUInt32OrZero(toString(SpanAttributes.\`everr.github.workflow_job_step.number\`)),
+            toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) != ''
+              AND lowerUTF8(StatusMessage) IN ('failure', 'failed')
+          ) as firstFailingStep
+        FROM traces
+        WHERE TraceId = {traceId:String}
+          AND ${IN_TRACE_WINDOW}
+          AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) != ''
+        GROUP BY jobId
+        ORDER BY min(Timestamp)`,
+      { traceId },
+    );
 
-    const chJobs = chResult.map((row) => ({
+    return rows.map((row) => ({
       jobId: row.jobId,
       name: row.name,
       conclusion: row.conclusion,
       duration: Number(row.duration),
       firstFailingStep: Number(row.firstFailingStep) > 0 ? Number(row.firstFailingStep) : undefined,
-    }));
-
-    // Append jobs from Postgres that aren't yet in ClickHouse
-    // (covers both in-progress jobs and recently completed jobs pending ingestion)
-    const chJobIds = new Set(chJobs.map((j) => j.jobId));
-    const pgOnlyJobs = pgResult.rows
-      .filter((j) => !chJobIds.has(j.jobId))
-      .map((j) => ({
-        jobId: j.jobId,
-        name: j.name,
-        conclusion: j.status === "completed" ? normalizeConclusion(j.conclusion) : j.status,
-        duration: 0,
-      }));
-
-    return [...chJobs, ...pgOnlyJobs] satisfies Job[];
+    })) satisfies Job[];
   });
 
 export const getAllJobsSteps = createAuthenticatedServerFn({

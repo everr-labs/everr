@@ -10,7 +10,6 @@ const runtimeMocks = vi.hoisted(() => ({
   githubEnabled: true,
   githubEventsTaskList: {
     "github-events/collector": vi.fn(),
-    "github-events/status": vi.fn(),
   },
   previewsCronItems: [{ task: "previews/retention" }],
   previewsTaskList: { "previews/retention": vi.fn() },

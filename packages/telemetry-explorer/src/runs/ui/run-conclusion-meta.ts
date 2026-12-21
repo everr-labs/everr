@@ -1,7 +1,7 @@
 import type { RunHistogramBucket } from "../schemas";
 
-// The keys the histogram stacks by. `other` rolls up everything that isn't a
-// completed success/failure/cancellation (in-progress, queued, skipped, …).
+// The keys the histogram stacks by. `other` rolls up every other result
+// (skipped, timed out, …).
 export const RUN_HISTOGRAM_KEYS = [
   "success",
   "failure",

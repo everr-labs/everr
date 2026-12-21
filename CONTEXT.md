@@ -202,7 +202,7 @@ _Avoid_: playback video, recording
 ### CI
 
 **CI run**:
-A single GitHub Actions workflow execution, captured as a Trace with status, timing, cost, and flakiness. (Stored as `workflow_runs`; "workflow run" is the schema-level name.)
+A single GitHub Actions workflow execution, captured as a Trace with status, timing, cost, and flakiness. (Stored as the trace's root span in ClickHouse; "workflow run" is GitHub's name for it.)
 _Avoid_: build, pipeline, run (on its own)
 
 **Job**:

@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("#app/db/client.ts", () => ({
-  pool: {
-    query: vi.fn().mockResolvedValue({ rows: [] }),
-  },
-}));
-
 vi.mock("#app/lib/clickhouse.ts", () => ({
   query: vi.fn(),
   querySqlApi: vi.fn(),

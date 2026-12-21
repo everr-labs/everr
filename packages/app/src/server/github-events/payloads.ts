@@ -1,52 +1,19 @@
 import { z } from "zod";
 import { TerminalEventError } from "./types";
 
-const repositorySchema = z
-  .object({
-    id: z.number().int().positive().optional(),
-    full_name: z.string().optional(),
-    html_url: z.string().optional(),
-  })
-  .optional();
+// Only what the task span and the tenant lookup read. The collector parses the
+// full payload itself, so nothing else here needs to hold a particular shape.
+const installationSchema = z.object({ id: z.number().int().positive().optional() }).optional();
+const repositorySchema = z.object({ full_name: z.string().optional() }).optional();
 
 const workflowRunSchema = z.object({
   action: z.string().optional(),
-  installation: z
-    .object({
-      id: z.number().int().positive().optional(),
-    })
-    .optional(),
+  installation: installationSchema,
   workflow_run: z
     .object({
       id: z.number().int(),
       run_attempt: z.number().int().optional(),
       name: z.string().nullish(),
-      html_url: z.string().nullish(),
-      head_commit: z
-        .object({
-          message: z.string().nullish(),
-          author: z
-            .object({
-              email: z.string().nullish(),
-            })
-            .optional(),
-        })
-        .optional(),
-      head_branch: z.string().nullish(),
-      head_sha: z.string().nullish(),
-      conclusion: z.string().nullish(),
-      created_at: z.string().nullish(),
-      updated_at: z.string().nullish(),
-      run_started_at: z.string().nullish(),
-      event: z.string().nullish(),
-      workflow_id: z.number().int().nullish(),
-      display_title: z.string().nullish(),
-      run_number: z.number().int().nullish(),
-      path: z.string().nullish(),
-      actor: z.object({ login: z.string() }).nullish(),
-      triggering_actor: z.object({ login: z.string() }).nullish(),
-      pull_requests: z.array(z.object({ number: z.number().int() })).nullish(),
-      head_repository: z.object({ full_name: z.string().optional() }).nullish(),
     })
     .optional(),
   repository: repositorySchema,
@@ -54,45 +21,20 @@ const workflowRunSchema = z.object({
 
 const workflowJobSchema = z.object({
   action: z.string().optional(),
-  installation: z
-    .object({
-      id: z.number().int().positive().optional(),
-    })
-    .optional(),
+  installation: installationSchema,
   workflow_job: z
     .object({
       id: z.number().int(),
       run_id: z.number().int(),
       run_attempt: z.number().int().optional(),
-      name: z.string().nullish(),
-      html_url: z.string().nullish(),
-      head_branch: z.string().nullish(),
-      head_sha: z.string().nullish(),
-      conclusion: z.string().nullish(),
-      created_at: z.string().nullish(),
-      started_at: z.string().nullish(),
-      completed_at: z.string().nullish(),
       workflow_name: z.string().nullish(),
-      runner_name: z.string().nullish(),
-      runner_labels: z.array(z.string()).nullish(),
-      runner_group_name: z.string().nullish(),
-      steps: z
-        .array(
-          z.object({
-            number: z.number().int(),
-            name: z.string(),
-            status: z.string(),
-            conclusion: z.string().nullish(),
-          }),
-        )
-        .nullish(),
     })
     .optional(),
   repository: repositorySchema,
 });
 
-export type WorkflowRunPayload = z.infer<typeof workflowRunSchema>;
-export type WorkflowJobPayload = z.infer<typeof workflowJobSchema>;
+type WorkflowRunPayload = z.infer<typeof workflowRunSchema>;
+type WorkflowJobPayload = z.infer<typeof workflowJobSchema>;
 export type ParsedQueuedWorkflowEvent =
   | { eventType: "workflow_run"; payload: WorkflowRunPayload }
   | { eventType: "workflow_job"; payload: WorkflowJobPayload };
@@ -147,11 +89,6 @@ export function installationIdFromQueuedEvent(event: ParsedQueuedWorkflowEvent):
   return installationId;
 }
 
-export function repositoryIdFromQueuedEvent(event: ParsedQueuedWorkflowEvent): number | null {
-  const repositoryId = event.payload.repository?.id;
-  return repositoryId && repositoryId > 0 ? repositoryId : null;
-}
-
 export function eventAttributesFromQueuedEvent(
   event: ParsedQueuedWorkflowEvent,
 ): Record<string, string | number> {
@@ -195,19 +132,4 @@ export function eventAttributesFromQueuedEvent(
   }
 
   return attributes;
-}
-
-export function parseTimestamp(...values: Array<string | null | undefined>): Date {
-  for (const value of values) {
-    if (!value) {
-      continue;
-    }
-
-    const parsed = new Date(value);
-    if (!Number.isNaN(parsed.valueOf())) {
-      return parsed;
-    }
-  }
-
-  return new Date();
 }

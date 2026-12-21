@@ -1,9 +1,14 @@
 import { bucketSeconds, bucketStartMs } from "@everr/ui/lib/bucket";
 import { ExactTimeRangeSchema, parseExactTimeRange } from "@everr/ui/lib/time-range";
 import { z } from "zod";
-import { pool } from "#app/db/client.ts";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
-import { runSummarySubquery } from "../run-query-helpers";
+import {
+  RUN_ROOT_COLUMNS,
+  RUN_ROOT_SPAN_CONDITION,
+  type RunRootRow,
+  resourceAttribute,
+  runStartedAt,
+} from "../run-query-helpers";
 import type {
   FilterOptions,
   RunHistogramBucket,
@@ -15,121 +20,89 @@ import { RunsHistogramInputSchema, RunsListInputSchema, SearchRunsInputSchema } 
 
 type RunsFilter = Omit<RunsListInput, "limit" | "offset" | "includeTotalCount">;
 
+const REPO = resourceAttribute("vcs.repository.name");
+const BRANCH = resourceAttribute("vcs.ref.head.name");
+const WORKFLOW_NAME = resourceAttribute("cicd.pipeline.name");
+const CONCLUSION = resourceAttribute("cicd.pipeline.result");
+const RUN_ID = resourceAttribute("cicd.pipeline.run.id");
+
 /**
- * Builds the shared `WHERE` clause (org scope + time range + active filters)
- * used by both the runs list and its volume histogram, so the two never drift
- * out of sync. Returns the clause plus its positional params; callers append
- * their own trailing params (limit/offset, bucket interval).
+ * The finished runs matching the filters, one row per run, as a subquery the
+ * list, its count and the volume histogram all read from, so the three never
+ * drift apart. Runs are placed in time by when they started.
  */
-function buildRunsFilterClause(data: RunsFilter, organizationId: string) {
-  const { fromDate, toDate } = parseExactTimeRange(data.timeRange);
-  const clauses = ["organization_id = $1", "last_event_at >= $2", "last_event_at <= $3"];
-  const params: unknown[] = [organizationId, fromDate, toDate];
+function filteredRunsSubquery(data: RunsFilter) {
+  const { fromDate, toDate, fromISO, toISO } = parseExactTimeRange(data.timeRange);
+  const clauses = [
+    "Timestamp >= {fromTime:String}",
+    "Timestamp <= {toTime:String}",
+    RUN_ROOT_SPAN_CONDITION,
+  ];
+  const params: Record<string, unknown> = { fromTime: fromISO, toTime: toISO };
 
   if (data.repos?.length) {
-    params.push(data.repos);
-    clauses.push(`repository = ANY($${params.length})`);
+    clauses.push(`${REPO} IN {repos:Array(String)}`);
+    params.repos = data.repos;
   }
-
   if (data.branches?.length) {
-    params.push(data.branches);
-    clauses.push(`ref = ANY($${params.length})`);
+    clauses.push(`${BRANCH} IN {branches:Array(String)}`);
+    params.branches = data.branches;
   }
-
   if (data.workflowNames?.length) {
-    params.push(data.workflowNames);
-    clauses.push(`workflow_name = ANY($${params.length})`);
+    clauses.push(`${WORKFLOW_NAME} IN {workflowNames:Array(String)}`);
+    params.workflowNames = data.workflowNames;
   }
-
   if (data.conclusions?.length) {
-    params.push(data.conclusions.map(denormalizeConclusion));
-    clauses.push(`conclusion = ANY($${params.length})`);
+    clauses.push(`${CONCLUSION} IN {conclusions:Array(String)}`);
+    params.conclusions = data.conclusions;
   }
-
   if (data.runId) {
-    params.push(data.runId);
-    clauses.push(`run_id::text = $${params.length}`);
+    clauses.push(`${RUN_ID} = {runId:String}`);
+    params.runId = data.runId;
   }
 
-  return {
-    whereClause: clauses.join("\n          AND "),
-    params,
-    fromDate,
-    toDate,
-  };
-}
+  // A redelivered webhook writes the root span again; keep one per run.
+  const sql = `
+    SELECT ${RUN_ROOT_COLUMNS}
+    FROM traces
+    WHERE ${clauses.join("\n      AND ")}
+    LIMIT 1 BY TraceId`;
 
-type WorkflowRunRow = {
-  traceId: string;
-  runId: string | number;
-  runAttempt: number;
-  workflowName: string;
-  repo: string;
-  branch: string;
-  status: string;
-  conclusion: string | null;
-  startedAt: string | Date | null;
-  completedAt: string | Date | null;
-  lastEventAt: string | Date;
-  sender: string | null;
-  displayTitle: string | null;
-  headSha: string;
-};
+  return { sql, params, fromDate, toDate };
+}
 
 export const getRunsList = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(RunsListInputSchema)
-  .handler(async ({ data, context: { session } }) => {
-    const { whereClause, params } = buildRunsFilterClause(
-      data,
-      session.session.activeOrganizationId,
-    );
+  .handler(async ({ data, context: { clickhouse } }) => {
+    const runs = filteredRunsSubquery(data);
 
-    const rowsPromise = pool.query<WorkflowRunRow>(
+    const rowsPromise = clickhouse.query<RunRootRow>(
       `
-          SELECT
-            trace_id AS "traceId",
-            run_id AS "runId",
-            attempts AS "runAttempt",
-            workflow_name AS "workflowName",
-            repository AS repo,
-            ref AS branch,
-            status,
-            conclusion,
-            run_started_at AS "startedAt",
-            run_completed_at AS "completedAt",
-            last_event_at AS "lastEventAt",
-            COALESCE(metadata->>'triggering_actor', metadata->>'actor') AS sender,
-            COALESCE(metadata->>'head_commit_message', metadata->>'display_title') AS "displayTitle",
-            sha AS "headSha"
-          FROM workflow_runs
-          WHERE ${whereClause}
-          ORDER BY last_event_at DESC
-          LIMIT $${params.length + 1}
-          OFFSET $${params.length + 2}
-        `,
-      [...params, data.limit, data.offset],
+        SELECT *
+        FROM (${runs.sql})
+        ORDER BY startedAt DESC, traceId
+        LIMIT {limit:UInt32}
+        OFFSET {offset:UInt32}
+      `,
+      { ...runs.params, limit: data.limit, offset: data.offset },
     );
 
     // The total only feeds the list footer, which reads it from the first page,
-    // so skip the extra count(*) on every later infinite-scroll page.
+    // so skip the extra count on every later infinite-scroll page.
     const countPromise = data.includeTotalCount
-      ? pool.query<{ count: string }>(
-          `
-          SELECT count(*) AS count
-          FROM workflow_runs
-          WHERE ${whereClause}
-        `,
-          params,
+      ? clickhouse.query<{ count: string }>(
+          `SELECT count() AS count FROM (${runs.sql})`,
+          runs.params,
         )
       : null;
 
-    const [rowsResult, countResult] = await Promise.all([rowsPromise, countPromise]);
+    const [rows, countRows] = await Promise.all([rowsPromise, countPromise]);
 
     return {
-      runs: rowsResult.rows.map(mapWorkflowRunRow),
-      totalCount: countResult ? Number(countResult.rows[0]?.count ?? 0) : undefined,
+      runs: rows.map(mapRunRootRow),
+      totalCount: countRows ? Number(countRows[0]?.count ?? 0) : undefined,
     } satisfies RunsListResult;
   });
 
@@ -146,46 +119,36 @@ export const getRunsHistogram = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(RunsHistogramInputSchema)
-  .handler(async ({ data, context: { session } }) => {
-    const { whereClause, params, fromDate, toDate } = buildRunsFilterClause(
-      data,
-      session.session.activeOrganizationId,
-    );
-    const intervalSeconds = bucketSeconds(fromDate, toDate, data.histogramBuckets);
-    // Reuse one positional param for the interval in both the bucket floor and
-    // the multiply-back; ::float8 keeps the division from truncating to int.
+  .handler(async ({ data, context: { clickhouse } }) => {
+    const runs = filteredRunsSubquery(data);
+    const intervalSeconds = bucketSeconds(runs.fromDate, runs.toDate, data.histogramBuckets);
+
     // Shifting by the viewer's offset puts bucket edges on the viewer's clock,
     // matching bucketStartMs.
-    const intervalParam = `$${params.length + 1}`;
-    const offsetParam = `$${params.length + 2}`;
-
-    const result = await pool.query<RunHistogramRowRaw>(
+    const rows = await clickhouse.query<RunHistogramRowRaw>(
       `
         SELECT
-          (
-            floor((extract(epoch FROM last_event_at) + ${offsetParam}::float8) / ${intervalParam}::float8)
-              * ${intervalParam}::float8
-              - ${offsetParam}::float8
-          )::bigint AS "bucketEpoch",
-          count(*) AS total,
-          count(*) FILTER (WHERE status = 'completed' AND conclusion = 'success') AS success,
-          count(*) FILTER (WHERE status = 'completed' AND conclusion = 'failure') AS failure,
-          count(*) FILTER (WHERE status = 'completed' AND conclusion = 'cancelled') AS cancellation,
-          count(*) FILTER (
-            WHERE NOT (status = 'completed' AND conclusion IN ('success', 'failure', 'cancelled'))
-          ) AS other
-        FROM workflow_runs
-        WHERE ${whereClause}
-        GROUP BY "bucketEpoch"
-        ORDER BY "bucketEpoch" ASC
+          toInt64(
+            intDiv(toInt64(toUnixTimestamp(startedAt)) + {utcOffset:Int64}, {interval:UInt32})
+              * {interval:UInt32}
+              - {utcOffset:Int64}
+          ) AS bucketEpoch,
+          count() AS total,
+          countIf(conclusion = 'success') AS success,
+          countIf(conclusion = 'failure') AS failure,
+          countIf(conclusion = 'cancellation') AS cancellation,
+          countIf(conclusion NOT IN ('success', 'failure', 'cancellation')) AS other
+        FROM (${runs.sql})
+        GROUP BY bucketEpoch
+        ORDER BY bucketEpoch ASC
       `,
-      [...params, intervalSeconds, data.utcOffsetMinutes * 60],
+      { ...runs.params, interval: intervalSeconds, utcOffset: data.utcOffsetMinutes * 60 },
     );
 
     return fillRunHistogramBuckets(
-      result.rows,
-      fromDate,
-      toDate,
+      rows,
+      runs.fromDate,
+      runs.toDate,
       intervalSeconds,
       data.utcOffsetMinutes,
     );
@@ -239,41 +202,23 @@ export const getRunFilterOptions = createAuthenticatedServerFn({
   method: "GET",
 })
   .validator(RunFilterOptionsInputSchema)
-  .handler(async ({ data, context: { session } }) => {
-    const { fromDate, toDate } = parseExactTimeRange(data.timeRange);
-    const result = await pool.query<{
-      repos: string[];
-      branches: string[];
-      workflowNames: string[];
-    }>(
+  .handler(async ({ data, context: { clickhouse } }) => {
+    const { fromISO, toISO } = parseExactTimeRange(data.timeRange);
+    const rows = await clickhouse.query<FilterOptions>(
       `
-      SELECT
-        (SELECT COALESCE(array_agg(v ORDER BY v), '{}') FROM (
-          SELECT DISTINCT repository AS v FROM workflow_runs
-          WHERE organization_id = $1 AND status = 'completed' AND repository != ''
-            AND last_event_at >= $2
-            AND last_event_at <= $3
-          LIMIT 100
-        ) r) AS repos,
-        (SELECT COALESCE(array_agg(v ORDER BY v), '{}') FROM (
-          SELECT DISTINCT ref AS v FROM workflow_runs
-          WHERE organization_id = $1 AND status = 'completed' AND ref != ''
-            AND last_event_at >= $2
-            AND last_event_at <= $3
-          LIMIT 100
-        ) b) AS branches,
-        (SELECT COALESCE(array_agg(v ORDER BY v), '{}') FROM (
-          SELECT DISTINCT workflow_name AS v FROM workflow_runs
-          WHERE organization_id = $1 AND status = 'completed' AND workflow_name != ''
-            AND last_event_at >= $2
-            AND last_event_at <= $3
-          LIMIT 100
-        ) w) AS "workflowNames"
-    `,
-      [session.session.activeOrganizationId, fromDate, toDate],
+        SELECT
+          arraySort(groupUniqArrayIf(100)(${REPO}, ${REPO} != '')) AS repos,
+          arraySort(groupUniqArrayIf(100)(${BRANCH}, ${BRANCH} != '')) AS branches,
+          arraySort(groupUniqArrayIf(100)(${WORKFLOW_NAME}, ${WORKFLOW_NAME} != '')) AS workflowNames
+        FROM traces
+        WHERE Timestamp >= {fromTime:String}
+          AND Timestamp <= {toTime:String}
+          AND ${RUN_ROOT_SPAN_CONDITION}
+      `,
+      { fromTime: fromISO, toTime: toISO },
     );
 
-    const row = result.rows[0];
+    const row = rows[0];
     return {
       repos: row?.repos ?? [],
       branches: row?.branches ?? [],
@@ -286,101 +231,44 @@ export const searchRuns = createAuthenticatedServerFn({
 })
   .validator(SearchRunsInputSchema)
   .handler(async ({ data, context: { clickhouse } }) => {
-    const results = await clickhouse.query<{
-      trace_id: string;
-      run_id: string;
-      workflowName: string;
-      repo: string;
-      branch: string;
-      conclusion: string;
-      timestamp: string;
-    }>(
+    const rows = await clickhouse.query<RunRootRow>(
       `
-      SELECT *
-      FROM (
-        ${runSummarySubquery({
-          whereClause: `Timestamp >= now() - INTERVAL 90 DAY
-            AND toString(ResourceAttributes.\`cicd.pipeline.run.id\`) != ''
-            AND toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`) != ''
-            AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
-            AND (toString(ResourceAttributes.\`cicd.pipeline.run.id\`) LIKE {pattern:String}
-              OR toString(ResourceAttributes.\`cicd.pipeline.name\`) ILIKE {pattern:String})`,
-          groupByExpr: "TraceId",
-          groupByAlias: "trace_id",
-        })}
-      )
-      ORDER BY timestamp DESC
-      LIMIT 5
+        SELECT ${RUN_ROOT_COLUMNS}
+        FROM traces
+        WHERE Timestamp >= now() - INTERVAL 90 DAY
+          AND ${RUN_ROOT_SPAN_CONDITION}
+          AND (${RUN_ID} LIKE {pattern:String} OR ${WORKFLOW_NAME} ILIKE {pattern:String})
+        ORDER BY Timestamp DESC
+        LIMIT 1 BY TraceId
+        LIMIT 5
       `,
       { pattern: `%${data.query}%` },
     );
 
-    return results.map((row) => ({
-      traceId: row.trace_id,
-      runId: row.run_id,
+    return rows.map((row) => ({
+      traceId: row.traceId,
+      runId: row.runId,
       workflowName: row.workflowName || "Workflow",
       repo: row.repo,
       branch: row.branch,
       conclusion: row.conclusion,
-      timestamp: row.timestamp,
+      timestamp: runStartedAt(row),
     }));
   });
 
-function mapWorkflowRunRow(row: WorkflowRunRow): RunListItem {
-  const endedAt = toDateValue(row.completedAt ?? row.lastEventAt);
-  const startedAt = row.startedAt ? toDateValue(row.startedAt) : endedAt;
-  const isCompleted = row.status === "completed";
-  const conclusion = isCompleted ? normalizeConclusion(row.conclusion) : row.status;
-
+function mapRunRootRow(row: RunRootRow): RunListItem {
   return {
     traceId: row.traceId,
-    runId: String(row.runId),
-    runAttempt: row.runAttempt,
+    runId: row.runId,
+    runAttempt: Number(row.runAttempt),
     workflowName: row.workflowName || "Workflow",
     repo: row.repo,
     branch: row.branch || "—",
-    conclusion,
-    duration:
-      !isCompleted || conclusion === "skip" || conclusion === "skipped"
-        ? 0
-        : Math.max(0, endedAt.getTime() - startedAt.getTime()),
-    // Only an actively-running build ticks; queued/waiting runs (which may
-    // still carry a start time) and completed runs use the static duration.
-    runningSince:
-      row.status === "in_progress" && row.startedAt
-        ? toDateValue(row.startedAt).toISOString()
-        : null,
-    timestamp: endedAt.toISOString(),
-    sender: row.sender ?? "",
-    displayTitle: row.displayTitle ?? null,
+    conclusion: row.conclusion,
+    duration: row.conclusion === "skip" ? 0 : Number(row.durationMs),
+    timestamp: runStartedAt(row),
+    sender: row.sender,
+    displayTitle: row.displayTitle || null,
     headSha: row.headSha,
   };
-}
-
-function normalizeConclusion(conclusion: string | null): string {
-  if (!conclusion) {
-    return "unknown";
-  }
-
-  if (conclusion === "cancelled") {
-    return "cancellation";
-  }
-
-  return conclusion;
-}
-
-function denormalizeConclusion(conclusion: string): string {
-  if (conclusion === "cancellation") {
-    return "cancelled";
-  }
-
-  return conclusion;
-}
-
-function toDateValue(value: string | Date): Date {
-  if (value instanceof Date) {
-    return value;
-  }
-
-  return new Date(value);
 }

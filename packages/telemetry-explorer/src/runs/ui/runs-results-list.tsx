@@ -4,7 +4,7 @@ import { virtuosoScrollAreaComponents } from "@everr/ui/components/scroll-area";
 import { Skeleton } from "@everr/ui/components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@everr/ui/components/tooltip";
 import { formatDateTime, formatRelativeTime } from "@everr/ui/lib/timestamp";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { Virtuoso } from "react-virtuoso";
 import type { RunListItem } from "../schemas";
 import { showingAll } from "../../filters/ui/no-results";
@@ -184,13 +184,7 @@ function RunRow({
         </div>
       </div>
       <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums">
-        {run.runningSince ? (
-          <LiveDuration startedAt={run.runningSince} />
-        ) : run.duration > 0 ? (
-          formatRunDuration(run.duration)
-        ) : (
-          "—"
-        )}
+        {run.duration > 0 ? formatRunDuration(run.duration) : "—"}
       </span>
       <Tooltip>
         <TooltipTrigger
@@ -218,18 +212,6 @@ function RunRow({
 // A faint inline divider between subtitle fields.
 function Separator() {
   return <span className="text-border shrink-0">·</span>;
-}
-
-// Ticks the elapsed time once a second for a run that's still in progress.
-// Only mounted for running rows, so no timer runs when nothing is in flight.
-function LiveDuration({ startedAt }: { startedAt: string }) {
-  const startMs = useMemo(() => new Date(startedAt).getTime(), [startedAt]);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return <>{formatRunDuration(Math.max(0, now - startMs))}</>;
 }
 
 function ResultsFooter({

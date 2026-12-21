@@ -12,12 +12,6 @@ export interface RunListItem {
   branch: string;
   conclusion: string;
   duration: number;
-  /**
-   * ISO start time when the run has started but not finished, so the UI can
-   * show a live-ticking elapsed duration. `null` for completed runs (use
-   * `duration`) and for runs that haven't started yet.
-   */
-  runningSince: string | null;
   timestamp: string;
   sender: string;
   displayTitle?: string | null;
