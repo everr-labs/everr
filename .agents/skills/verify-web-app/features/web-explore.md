@@ -66,6 +66,6 @@ Preconditions:
 - The traces list renders the root span as a `POST` badge plus `/checkout`, so wait on `verify-seed-api`, not `POST /checkout`. The logs table does not show the service name; assert it on `/traces` and `/errors`.
 - Collectors run natively under Process Compose and verify keys through the matching application's Portless HTTPS origin. Docker runs only the databases and optional Mailpit.
 - A key minted for `Manage as code` only is refused at ingest (`verify-key` requires the `ingest` scope); the recipe turns on `Send telemetry`.
-- `/runs` is out of scope here and stays empty: the list reads Postgres `workflow_runs`, written from GitHub webhooks for an installation linked to the org, and run detail reads CI traces from the collector's GitHub receiver (SKILL.md boundary).
+- `/runs` is out of scope here and stays empty: the list and run detail read the CI traces the collector's GitHub receiver writes to ClickHouse, which needs GitHub webhooks for an installation linked to the org (SKILL.md boundary).
 - Pages render behind `_provisioned`: if the org's `clickhouseReady` is still false, you are held on `/organization-setup`. Reopen `/` and wait for `Welcome to Everr`; do not flip the flag in SQL.
 - The default time range is `Last 7 days`.
