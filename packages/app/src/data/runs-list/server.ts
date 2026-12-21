@@ -7,7 +7,7 @@ import {
   RUN_ROOT_SPAN_CONDITION,
   type RunRootRow,
   resourceAttribute,
-  runCompletedAt,
+  runStartedAt,
 } from "../run-query-helpers";
 import type {
   FilterOptions,
@@ -252,7 +252,7 @@ export const searchRuns = createAuthenticatedServerFn({
       repo: row.repo,
       branch: row.branch,
       conclusion: row.conclusion,
-      timestamp: runCompletedAt(row),
+      timestamp: runStartedAt(row),
     }));
   });
 
@@ -266,7 +266,7 @@ function mapRunRootRow(row: RunRootRow): RunListItem {
     branch: row.branch || "—",
     conclusion: row.conclusion,
     duration: row.conclusion === "skip" ? 0 : Number(row.durationMs),
-    timestamp: runCompletedAt(row),
+    timestamp: runStartedAt(row),
     sender: row.sender,
     displayTitle: row.displayTitle || null,
     headSha: row.headSha,

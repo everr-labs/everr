@@ -128,7 +128,25 @@ export type RunRootRow = {
   durationMs: string | number;
 };
 
-/** When the run finished, from its root span's start and duration. */
-export function runCompletedAt(row: Pick<RunRootRow, "startedAtMs" | "durationMs">): string {
-  return new Date(Number(row.startedAtMs) + Number(row.durationMs)).toISOString();
+/** When the run started: the time the runs pages show, filter and sort by. */
+export function runStartedAt(row: Pick<RunRootRow, "startedAtMs">): string {
+  return new Date(Number(row.startedAtMs)).toISOString();
 }
+
+/**
+ * The time span of the trace named by `{traceId:String}`, read from the
+ * TraceId-sorted lookup table. `traces` isn't sorted by TraceId, so bounding a
+ * point lookup with `IN_TRACE_WINDOW` keeps it to the days the run covers
+ * instead of every partition. The lookup's End is truncated to the second,
+ * hence the extra second.
+ */
+export const TRACE_WINDOW = `WITH (
+    SELECT tuple(
+      toDateTime64(min(Start), 9),
+      toDateTime64(max(End), 9) + INTERVAL 1 SECOND
+    )
+    FROM traces_trace_id_ts
+    WHERE TraceId = {traceId:String}
+  ) AS traceWindow`;
+
+export const IN_TRACE_WINDOW = "Timestamp BETWEEN traceWindow.1 AND traceWindow.2";

@@ -185,7 +185,7 @@ describe("getRunsList", () => {
       branch: "main",
       conclusion: "success",
       duration: 120_000,
-      timestamp: "2026-06-05T12:02:00.000Z",
+      timestamp: "2026-06-05T12:00:00.000Z",
       sender: "alice",
       displayTitle: "fix the build",
       headSha: "100-sha",
@@ -251,7 +251,7 @@ describe("getRunDetails", () => {
       branch: "main",
       conclusion: "success",
       workflowName: "CI",
-      timestamp: "2026-06-05T12:02:00.000Z",
+      timestamp: "2026-06-05T12:00:00.000Z",
       htmlUrl: "https://github.com/acme/web/actions/runs/100",
       pullRequestUrls: ["https://github.com/acme/web/pull/1", "https://github.com/acme/web/pull/2"],
     });
@@ -295,7 +295,7 @@ describe("searchRuns", () => {
       repo: "acme/web",
       branch: "main",
       conclusion: "success",
-      timestamp: new Date(start.getTime() + 90_000).toISOString(),
+      timestamp: start.toISOString(),
     };
     expect(await searchRuns({ data: { query: "nightly" } })).toEqual([expected]);
     expect(await searchRuns({ data: { query: "600" } })).toEqual([expected]);

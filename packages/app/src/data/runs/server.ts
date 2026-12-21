@@ -3,10 +3,12 @@ import type { ClickhouseQuery } from "#app/lib/clickhouse.ts";
 import { normalizeTimestampToUtc } from "#app/lib/formatting.ts";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
 import {
+  IN_TRACE_WINDOW,
   RUN_ROOT_COLUMNS,
   RUN_ROOT_SPAN_CONDITION,
   type RunRootRow,
-  runCompletedAt,
+  runStartedAt,
+  TRACE_WINDOW,
 } from "../run-query-helpers";
 import type { Job, LogEntry, Run, Span, Step } from "./schemas";
 
@@ -123,9 +125,11 @@ export const getRunDetails = createAuthenticatedServerFn({
   .validator(z.string())
   .handler(async ({ data: traceId, context: { clickhouse } }) => {
     const rows = await clickhouse.query<RunRootRow>(
-      `SELECT ${RUN_ROOT_COLUMNS}
+      `${TRACE_WINDOW}
+       SELECT ${RUN_ROOT_COLUMNS}
        FROM traces
        WHERE TraceId = {traceId:String}
+         AND ${IN_TRACE_WINDOW}
          AND ${RUN_ROOT_SPAN_CONDITION}
        LIMIT 1`,
       { traceId },
@@ -144,7 +148,7 @@ export const getRunDetails = createAuthenticatedServerFn({
       branch: row.branch,
       conclusion: row.conclusion,
       workflowName: row.workflowName || "Workflow",
-      timestamp: runCompletedAt(row),
+      timestamp: runStartedAt(row),
       htmlUrl: row.htmlUrl || undefined,
       pullRequestUrls: pullRequestUrls.length ? pullRequestUrls : undefined,
     } satisfies Run;
@@ -162,7 +166,8 @@ export const getRunJobs = createAuthenticatedServerFn({
       duration: string;
       firstFailingStep: string;
     }>(
-      `SELECT
+      `${TRACE_WINDOW}
+        SELECT
           toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
           anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.name\`)) as name,
           anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
@@ -174,6 +179,7 @@ export const getRunJobs = createAuthenticatedServerFn({
           ) as firstFailingStep
         FROM traces
         WHERE TraceId = {traceId:String}
+          AND ${IN_TRACE_WINDOW}
           AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) != ''
         GROUP BY jobId
         ORDER BY min(Timestamp)`,
