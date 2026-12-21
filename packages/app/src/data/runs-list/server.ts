@@ -1,24 +1,17 @@
 import { bucketSeconds, bucketStartMs } from "@everr/ui/lib/bucket";
-import { ExactTimeRangeSchema, parseExactTimeRange } from "@everr/ui/lib/time-range";
-import { z } from "zod";
+import { parseExactTimeRange } from "@everr/ui/lib/time-range";
+import type { ClickhouseQuery } from "#app/lib/clickhouse.ts";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
 import {
-  RUN_ROOT_COLUMNS,
-  RUN_ROOT_SPAN_CONDITION,
   type RunRootRow,
   resourceAttribute,
   runStartedAt,
+  runRootsSql,
 } from "../run-query-helpers";
-import type {
-  FilterOptions,
-  RunHistogramBucket,
-  RunListItem,
-  RunsListInput,
-  RunsListResult,
-} from "./schemas";
-import { RunsHistogramInputSchema, RunsListInputSchema, SearchRunsInputSchema } from "./schemas";
+import type { RunHistogramBucket, RunsHistogramInput } from "./schemas";
+import { RunsHistogramInputSchema, SearchRunsInputSchema } from "./schemas";
 
-type RunsFilter = Omit<RunsListInput, "limit" | "offset" | "includeTotalCount">;
+type RunsFilter = Omit<RunsHistogramInput, "histogramBuckets" | "utcOffsetMinutes">;
 
 const REPO = resourceAttribute("vcs.repository.name");
 const BRANCH = resourceAttribute("vcs.ref.head.name");
@@ -27,17 +20,12 @@ const CONCLUSION = resourceAttribute("cicd.pipeline.result");
 const RUN_ID = resourceAttribute("cicd.pipeline.run.id");
 
 /**
- * The finished runs matching the filters, one row per run, as a subquery the
- * list, its count and the volume histogram all read from, so the three never
- * drift apart. Runs are placed in time by when they started.
+ * The finished runs matching the filters, one row per run, as a subquery for
+ * the volume histogram. Runs are placed in time by when they started.
  */
 function filteredRunsSubquery(data: RunsFilter) {
   const { fromDate, toDate, fromISO, toISO } = parseExactTimeRange(data.timeRange);
-  const clauses = [
-    "Timestamp >= {fromTime:String}",
-    "Timestamp <= {toTime:String}",
-    RUN_ROOT_SPAN_CONDITION,
-  ];
+  const clauses = ["Timestamp >= {fromTime:String}", "Timestamp <= {toTime:String}"];
   const params: Record<string, unknown> = { fromTime: fromISO, toTime: toISO };
 
   if (data.repos?.length) {
@@ -61,50 +49,10 @@ function filteredRunsSubquery(data: RunsFilter) {
     params.runId = data.runId;
   }
 
-  // A redelivered webhook writes the root span again; keep one per run.
-  const sql = `
-    SELECT ${RUN_ROOT_COLUMNS}
-    FROM traces
-    WHERE ${clauses.join("\n      AND ")}
-    LIMIT 1 BY TraceId`;
+  const sql = runRootsSql(clauses);
 
   return { sql, params, fromDate, toDate };
 }
-
-export const getRunsList = createAuthenticatedServerFn({
-  method: "GET",
-})
-  .validator(RunsListInputSchema)
-  .handler(async ({ data, context: { clickhouse } }) => {
-    const runs = filteredRunsSubquery(data);
-
-    const rowsPromise = clickhouse.query<RunRootRow>(
-      `
-        SELECT *
-        FROM (${runs.sql})
-        ORDER BY startedAt DESC, traceId
-        LIMIT {limit:UInt32}
-        OFFSET {offset:UInt32}
-      `,
-      { ...runs.params, limit: data.limit, offset: data.offset },
-    );
-
-    // The total only feeds the list footer, which reads it from the first page,
-    // so skip the extra count on every later infinite-scroll page.
-    const countPromise = data.includeTotalCount
-      ? clickhouse.query<{ count: string }>(
-          `SELECT count() AS count FROM (${runs.sql})`,
-          runs.params,
-        )
-      : null;
-
-    const [rows, countRows] = await Promise.all([rowsPromise, countPromise]);
-
-    return {
-      runs: rows.map(mapRunRootRow),
-      totalCount: countRows ? Number(countRows[0]?.count ?? 0) : undefined,
-    } satisfies RunsListResult;
-  });
 
 type RunHistogramRowRaw = {
   bucketEpoch: string | number;
@@ -121,38 +69,60 @@ export const getRunsHistogram = createAuthenticatedServerFn({
   .validator(RunsHistogramInputSchema)
   .handler(async ({ data, context: { clickhouse } }) => {
     const runs = filteredRunsSubquery(data);
-    const intervalSeconds = bucketSeconds(runs.fromDate, runs.toDate, data.histogramBuckets);
-
-    // Shifting by the viewer's offset puts bucket edges on the viewer's clock,
-    // matching bucketStartMs.
-    const rows = await clickhouse.query<RunHistogramRowRaw>(
-      `
-        SELECT
-          toInt64(
-            intDiv(toInt64(toUnixTimestamp(startedAt)) + {utcOffset:Int64}, {interval:UInt32})
-              * {interval:UInt32}
-              - {utcOffset:Int64}
-          ) AS bucketEpoch,
-          count() AS total,
-          countIf(conclusion = 'success') AS success,
-          countIf(conclusion = 'failure') AS failure,
-          countIf(conclusion = 'cancellation') AS cancellation,
-          countIf(conclusion NOT IN ('success', 'failure', 'cancellation')) AS other
-        FROM (${runs.sql})
-        GROUP BY bucketEpoch
-        ORDER BY bucketEpoch ASC
-      `,
-      { ...runs.params, interval: intervalSeconds, utcOffset: data.utcOffsetMinutes * 60 },
-    );
-
-    return fillRunHistogramBuckets(
-      rows,
-      runs.fromDate,
-      runs.toDate,
-      intervalSeconds,
-      data.utcOffsetMinutes,
-    );
+    return resultHistogram(clickhouse, {
+      ...runs,
+      histogramBuckets: data.histogramBuckets,
+      utcOffsetMinutes: data.utcOffsetMinutes,
+    });
   });
+
+/**
+ * Results over time, stacked by conclusion, from a subquery with `startedAt`
+ * and `conclusion` columns: runs, or one job's runs.
+ */
+export async function resultHistogram(
+  clickhouse: { query: ClickhouseQuery },
+  input: {
+    sql: string;
+    params: Record<string, unknown>;
+    fromDate: Date;
+    toDate: Date;
+    histogramBuckets: number;
+    utcOffsetMinutes: number;
+  },
+): Promise<RunHistogramBucket[]> {
+  const intervalSeconds = bucketSeconds(input.fromDate, input.toDate, input.histogramBuckets);
+
+  // Shifting by the viewer's offset puts bucket edges on the viewer's clock,
+  // matching bucketStartMs.
+  const rows = await clickhouse.query<RunHistogramRowRaw>(
+    `
+      SELECT
+        toInt64(
+          intDiv(toInt64(toUnixTimestamp(startedAt)) + {utcOffset:Int64}, {interval:UInt32})
+            * {interval:UInt32}
+            - {utcOffset:Int64}
+        ) AS bucketEpoch,
+        count() AS total,
+        countIf(conclusion = 'success') AS success,
+        countIf(conclusion = 'failure') AS failure,
+        countIf(conclusion = 'cancellation') AS cancellation,
+        countIf(conclusion NOT IN ('success', 'failure', 'cancellation')) AS other
+      FROM (${input.sql})
+      GROUP BY bucketEpoch
+      ORDER BY bucketEpoch ASC
+    `,
+    { ...input.params, interval: intervalSeconds, utcOffset: input.utcOffsetMinutes * 60 },
+  );
+
+  return fillRunHistogramBuckets(
+    rows,
+    input.fromDate,
+    input.toDate,
+    intervalSeconds,
+    input.utcOffsetMinutes,
+  );
+}
 
 function makeRunHistogramBucket(
   bucketMs: number,
@@ -194,38 +164,6 @@ function fillRunHistogramBuckets(
   return buckets;
 }
 
-const RunFilterOptionsInputSchema = z.object({
-  timeRange: ExactTimeRangeSchema,
-});
-
-export const getRunFilterOptions = createAuthenticatedServerFn({
-  method: "GET",
-})
-  .validator(RunFilterOptionsInputSchema)
-  .handler(async ({ data, context: { clickhouse } }) => {
-    const { fromISO, toISO } = parseExactTimeRange(data.timeRange);
-    const rows = await clickhouse.query<FilterOptions>(
-      `
-        SELECT
-          arraySort(groupUniqArrayIf(100)(${REPO}, ${REPO} != '')) AS repos,
-          arraySort(groupUniqArrayIf(100)(${BRANCH}, ${BRANCH} != '')) AS branches,
-          arraySort(groupUniqArrayIf(100)(${WORKFLOW_NAME}, ${WORKFLOW_NAME} != '')) AS workflowNames
-        FROM traces
-        WHERE Timestamp >= {fromTime:String}
-          AND Timestamp <= {toTime:String}
-          AND ${RUN_ROOT_SPAN_CONDITION}
-      `,
-      { fromTime: fromISO, toTime: toISO },
-    );
-
-    const row = rows[0];
-    return {
-      repos: row?.repos ?? [],
-      branches: row?.branches ?? [],
-      workflowNames: row?.workflowNames ?? [],
-    } satisfies FilterOptions;
-  });
-
 export const searchRuns = createAuthenticatedServerFn({
   method: "GET",
 })
@@ -233,13 +171,12 @@ export const searchRuns = createAuthenticatedServerFn({
   .handler(async ({ data, context: { clickhouse } }) => {
     const rows = await clickhouse.query<RunRootRow>(
       `
-        SELECT ${RUN_ROOT_COLUMNS}
-        FROM traces
-        WHERE Timestamp >= now() - INTERVAL 90 DAY
-          AND ${RUN_ROOT_SPAN_CONDITION}
-          AND (${RUN_ID} LIKE {pattern:String} OR ${WORKFLOW_NAME} ILIKE {pattern:String})
-        ORDER BY Timestamp DESC
-        LIMIT 1 BY TraceId
+        SELECT *
+        FROM (${runRootsSql([
+          "Timestamp >= now() - INTERVAL 90 DAY",
+          `(${RUN_ID} LIKE {pattern:String} OR ${WORKFLOW_NAME} ILIKE {pattern:String})`,
+        ])})
+        ORDER BY startedAt DESC
         LIMIT 5
       `,
       { pattern: `%${data.query}%` },
@@ -255,20 +192,3 @@ export const searchRuns = createAuthenticatedServerFn({
       timestamp: runStartedAt(row),
     }));
   });
-
-function mapRunRootRow(row: RunRootRow): RunListItem {
-  return {
-    traceId: row.traceId,
-    runId: row.runId,
-    runAttempt: Number(row.runAttempt),
-    workflowName: row.workflowName || "Workflow",
-    repo: row.repo,
-    branch: row.branch || "—",
-    conclusion: row.conclusion,
-    duration: row.conclusion === "skip" ? 0 : Number(row.durationMs),
-    timestamp: runStartedAt(row),
-    sender: row.sender,
-    displayTitle: row.displayTitle || null,
-    headSha: row.headSha,
-  };
-}

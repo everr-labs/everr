@@ -2,7 +2,7 @@ import { CopyValueButton } from "@everr/ui/components/detail-panel";
 import { Input } from "@everr/ui/components/input";
 import { useState } from "react";
 import type { ErrorOccurrence } from "../data/types";
-import { ErrorDetailSection } from "./error-detail-section";
+import { DetailSection } from "@everr/ui/components/detail-section";
 
 // The page shows these attributes in the header and in the stack trace
 // sections, in a form that is easier to read than a table cell.
@@ -54,7 +54,7 @@ export function ErrorAttributes({ occurrence }: { occurrence: ErrorOccurrence })
     : groups;
 
   return (
-    <ErrorDetailSection
+    <DetailSection
       title="Attributes"
       description={<span className="tabular-nums">{total}</span>}
       actions={
@@ -102,6 +102,6 @@ export function ErrorAttributes({ occurrence }: { occurrence: ErrorOccurrence })
           ))}
         </div>
       )}
-    </ErrorDetailSection>
+    </DetailSection>
   );
 }

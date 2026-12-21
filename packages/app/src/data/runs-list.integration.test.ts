@@ -6,99 +6,23 @@ vi.mock("#app/lib/clickhouse.ts", () => ({
 }));
 
 import { query } from "#app/lib/clickhouse.ts";
-import { type MigratedChdbStore, openMigratedChdbStore } from "#app/testing/chdb-migrated-store.ts";
-import { getRunDetails, getRunJobs } from "./runs/server";
-import { getRunFilterOptions, getRunsHistogram, getRunsList, searchRuns } from "./runs-list/server";
+import {
+  type CiRunsStore,
+  jobSpan,
+  openCiRunsStore,
+  rootSpan,
+  stepSpan,
+} from "#app/testing/ci-runs-store.ts";
+import { getAllJobsSteps, getRunDetails, getRunJobs } from "./runs/server";
+import { getRunsHistogram, searchRuns } from "./runs-list/server";
 
-let store: MigratedChdbStore;
-
-const quote = (value: unknown) => `'${String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+let store: CiRunsStore;
 
 const timeRange = { from: "2026-06-05T00:00:00.000Z", to: "2026-06-06T00:00:00.000Z" };
 
-type RootSpan = {
-  traceId: string;
-  start: string;
-  durationSeconds: number;
-  runId: string;
-  result: string;
-  repo: string;
-  branch: string;
-  workflow: string;
-  extra?: Record<string, string>;
-};
-
-function insertSpans(spans: Record<string, unknown>[]) {
-  const rows = spans.map((span) => {
-    const resource = span.ResourceAttributes as Record<string, string>;
-    const attributes = (span.SpanAttributes ?? {}) as Record<string, string>;
-    return JSON.stringify({
-      ServiceName: "github-actions",
-      SpanName: "span",
-      ...span,
-      ResourceAttributes: { "everr.retention.days": "14", ...resource },
-      ResourceAttributesKeys: Object.keys(resource),
-      SpanAttributes: attributes,
-      SpanAttributesKeys: Object.keys(attributes),
-    });
-  });
-  store.run(`INSERT INTO otel.otel_traces FORMAT JSONEachRow\n${rows.join("\n")}`);
-}
-
-function rootSpan(run: RootSpan) {
-  return {
-    TraceId: run.traceId,
-    SpanId: `${run.traceId}-root`,
-    ParentSpanId: "",
-    Timestamp: run.start,
-    Duration: run.durationSeconds * 1e9,
-    StatusMessage: run.result,
-    ResourceAttributes: {
-      "cicd.pipeline.run.id": run.runId,
-      "cicd.pipeline.name": run.workflow,
-      "cicd.pipeline.result": run.result,
-      "vcs.repository.name": run.repo,
-      "vcs.ref.head.name": run.branch,
-      "vcs.ref.head.revision": `${run.runId}-sha`,
-      "everr.github.workflow_run.run_attempt": "1",
-      "cicd.pipeline.run.url.full": `https://github.com/${run.repo}/actions/runs/${run.runId}`,
-      ...run.extra,
-    },
-  };
-}
-
-function jobSpan(traceId: string, jobId: string, name: string, result: string, start: string) {
-  return {
-    TraceId: traceId,
-    SpanId: `${traceId}-${jobId}`,
-    ParentSpanId: `${traceId}-root`,
-    Timestamp: start,
-    Duration: 30e9,
-    StatusMessage: result,
-    ResourceAttributes: {
-      "cicd.pipeline.run.id": traceId.replace("trace-", ""),
-      "cicd.pipeline.name": "CI",
-      "cicd.pipeline.task.run.id": jobId,
-      "cicd.pipeline.task.name": name,
-      "cicd.pipeline.task.run.result": result,
-      "vcs.repository.name": "acme/web",
-      "vcs.ref.head.name": "main",
-    },
-  };
-}
-
 beforeAll(() => {
-  store = openMigratedChdbStore("everr-runs-");
-  // Production ClickHouse runs in UTC; read the fixtures' times the same way.
-  store.run("SET session_timezone = 'UTC'");
-  vi.mocked(query).mockImplementation(async (sql, _organizationId, params = {}) => {
-    for (const [key, value] of Object.entries(params)) {
-      const literal = Array.isArray(value) ? `[${value.map(quote).join(", ")}]` : String(value);
-      store.run(`SET param_${key} = ${quote(literal)}`);
-    }
-    const out = store.run(sql);
-    return out ? out.split("\n").map((line) => JSON.parse(line)) : [];
-  });
+  store = openCiRunsStore("everr-runs-");
+  vi.mocked(query).mockImplementation(store.query as typeof query);
 
   const ci = rootSpan({
     traceId: "trace-100",
@@ -112,19 +36,39 @@ beforeAll(() => {
     extra: {
       "everr.github.workflow_run.triggering_actor.login": "alice",
       "everr.github.workflow_run.actor.login": "bob",
-      "everr.git.head_commit.message": "fix the build",
+      "everr.git.head_commit.message": "fix the build\n\nThe body of the commit message.",
       "everr.github.workflow_run.display_title": "Fix the build",
       "everr.git.pull_requests.url":
         "https://github.com/acme/web/pull/1;https://github.com/acme/web/pull/2",
     },
   });
 
-  insertSpans([
+  const deploy = {
+    traceId: "trace-200",
+    jobId: "2001",
+    name: "deploy",
+    result: "failure",
+    start: "2026-06-05 13:00:05",
+  };
+  store.insertSpans([
     ci,
     // A redelivered webhook writes the same root span again.
     ci,
-    jobSpan("trace-100", "1001", "build", "success", "2026-06-05 12:00:10"),
-    jobSpan("trace-100", "1002", "test", "success", "2026-06-05 12:00:20"),
+    jobSpan({
+      traceId: "trace-100",
+      jobId: "1001",
+      name: "build",
+      result: "success",
+      start: "2026-06-05 12:00:10",
+      queuedSeconds: 8,
+    }),
+    jobSpan({
+      traceId: "trace-100",
+      jobId: "1002",
+      name: "test",
+      result: "success",
+      start: "2026-06-05 12:00:20",
+    }),
     rootSpan({
       traceId: "trace-200",
       start: "2026-06-05 13:00:00",
@@ -139,7 +83,12 @@ beforeAll(() => {
         "everr.github.workflow_run.display_title": "Ship it",
       },
     }),
-    jobSpan("trace-200", "2001", "deploy", "failure", "2026-06-05 13:00:05"),
+    jobSpan(deploy),
+    stepSpan(deploy, { number: 1, name: "Checkout", result: "success", durationSeconds: 5 }),
+    stepSpan(deploy, { number: 2, name: "Deploy", result: "failure", durationSeconds: 40 }),
+    // A redelivered webhook writes the same step again.
+    stepSpan(deploy, { number: 2, name: "Deploy", result: "failure", durationSeconds: 40 }),
+    stepSpan(deploy, { number: 3, name: "Notify", result: "skipped", durationSeconds: 0 }),
     rootSpan({
       traceId: "trace-300",
       start: "2026-06-05 11:00:00",
@@ -162,59 +111,18 @@ beforeAll(() => {
       workflow: "CI",
     }),
     // Still running: a finished job, but no root span yet.
-    jobSpan("trace-500", "5001", "build", "success", "2026-06-05 14:00:00"),
+    jobSpan({
+      traceId: "trace-500",
+      jobId: "5001",
+      name: "build",
+      result: "success",
+      start: "2026-06-05 14:00:00",
+    }),
   ]);
 });
 
 afterAll(() => {
   store?.close();
-});
-
-describe("getRunsList", () => {
-  it("lists each finished run in the range once, newest first", async () => {
-    const result = await getRunsList({ data: { timeRange } });
-
-    expect(result.totalCount).toBe(3);
-    expect(result.runs.map((run) => run.traceId)).toEqual(["trace-200", "trace-100", "trace-300"]);
-    expect(result.runs[1]).toEqual({
-      traceId: "trace-100",
-      runId: "100",
-      runAttempt: 1,
-      workflowName: "CI",
-      repo: "acme/web",
-      branch: "main",
-      conclusion: "success",
-      duration: 120_000,
-      timestamp: "2026-06-05T12:00:00.000Z",
-      sender: "alice",
-      displayTitle: "fix the build",
-      headSha: "100-sha",
-    });
-  });
-
-  it("falls back to the actor and the run title, and gives skipped runs no duration", async () => {
-    const { runs } = await getRunsList({ data: { timeRange } });
-
-    expect(runs[0]).toMatchObject({ sender: "carol", displayTitle: "Ship it" });
-    expect(runs[2]).toMatchObject({ conclusion: "skip", duration: 0 });
-  });
-
-  it("applies filters, limit and offset", async () => {
-    const byRepo = await getRunsList({ data: { timeRange, repos: ["acme/web"] } });
-    expect(byRepo.runs.map((run) => run.traceId)).toEqual(["trace-100", "trace-300"]);
-
-    const failures = await getRunsList({ data: { timeRange, conclusions: ["failure"] } });
-    expect(failures.runs.map((run) => run.traceId)).toEqual(["trace-200"]);
-
-    const byRunId = await getRunsList({ data: { timeRange, runId: "300" } });
-    expect(byRunId.runs.map((run) => run.traceId)).toEqual(["trace-300"]);
-
-    const page = await getRunsList({
-      data: { timeRange, limit: 1, offset: 1, includeTotalCount: false },
-    });
-    expect(page.runs.map((run) => run.traceId)).toEqual(["trace-100"]);
-    expect(page.totalCount).toBeUndefined();
-  });
 });
 
 describe("getRunsHistogram", () => {
@@ -231,16 +139,6 @@ describe("getRunsHistogram", () => {
   });
 });
 
-describe("getRunFilterOptions", () => {
-  it("lists the repos, branches and workflows of finished runs in the range", async () => {
-    expect(await getRunFilterOptions({ data: { timeRange } })).toEqual({
-      repos: ["acme/api", "acme/web"],
-      branches: ["feature", "main"],
-      workflowNames: ["CI", "Deploy", "Lint"],
-    });
-  });
-});
-
 describe("getRunDetails", () => {
   it("reads the run header from its root span", async () => {
     expect(await getRunDetails({ data: "trace-100" })).toEqual({
@@ -252,6 +150,11 @@ describe("getRunDetails", () => {
       conclusion: "success",
       workflowName: "CI",
       timestamp: "2026-06-05T12:00:00.000Z",
+      startMs: Date.parse("2026-06-05T12:00:00Z"),
+      durationMs: 120_000,
+      headSha: "100-sha",
+      title: "fix the build",
+      sender: "alice",
       htmlUrl: "https://github.com/acme/web/actions/runs/100",
       pullRequestUrls: ["https://github.com/acme/web/pull/1", "https://github.com/acme/web/pull/2"],
     });
@@ -263,12 +166,63 @@ describe("getRunDetails", () => {
 });
 
 describe("getRunJobs", () => {
-  it("lists the run's jobs in start order", async () => {
+  it("lists the run's jobs in start order, with when they started and how long they queued", async () => {
     const jobs = await getRunJobs({ data: "trace-100" });
-    expect(jobs.map((job) => [job.jobId, job.name, job.conclusion])).toEqual([
-      ["1001", "build", "success"],
-      ["1002", "test", "success"],
+    expect(
+      jobs.map((job) => [
+        job.jobId,
+        job.name,
+        job.conclusion,
+        job.startMs,
+        job.durationMs,
+        job.queuedMs,
+      ]),
+    ).toEqual([
+      ["1001", "build", "success", Date.parse("2026-06-05T12:00:10Z"), 30_000, 8_000],
+      ["1002", "test", "success", Date.parse("2026-06-05T12:00:20Z"), 30_000, undefined],
     ]);
+  });
+});
+
+describe("a run's steps", () => {
+  it("names the first step GitHub marked as failed in each job", async () => {
+    const [deployJob] = await getRunJobs({ data: "trace-200" });
+    expect(deployJob).toMatchObject({ jobId: "2001", firstFailingStep: 2 });
+    const jobs = await getRunJobs({ data: "trace-100" });
+    expect(jobs.map((job) => job.firstFailingStep)).toEqual([undefined, undefined]);
+  });
+
+  it("lists each job's steps in order, once each, with their times", async () => {
+    const steps = await getAllJobsSteps({ data: { traceId: "trace-200", jobIds: ["2001"] } });
+    const start = Date.parse("2026-06-05T13:00:05Z");
+    expect(steps).toEqual({
+      "2001": [
+        {
+          stepNumber: "1",
+          name: "Checkout",
+          conclusion: "success",
+          durationMs: 5_000,
+          startTime: start,
+          endTime: start + 5_000,
+        },
+        {
+          stepNumber: "2",
+          name: "Deploy",
+          conclusion: "failure",
+          durationMs: 40_000,
+          startTime: start,
+          endTime: start + 40_000,
+        },
+        {
+          stepNumber: "3",
+          name: "Notify",
+          conclusion: "skipped",
+          durationMs: 0,
+          startTime: start,
+          endTime: start,
+        },
+      ],
+    });
   });
 });
 
@@ -286,7 +240,7 @@ describe("searchRuns", () => {
       branch: "main",
       workflow: "Nightly Release",
     });
-    insertSpans([recent, recent]);
+    store.insertSpans([recent, recent]);
 
     const expected = {
       traceId: "trace-600",

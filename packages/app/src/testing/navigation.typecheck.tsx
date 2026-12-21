@@ -5,14 +5,14 @@ import type { ApplicationPath } from "#app/composition/client.ts";
 import type { NavGroup } from "#app/lib/navigation.ts";
 
 function checkSharedNavigationTypes() {
-  const validPath: ApplicationPath = "/runs";
+  const validPath: ApplicationPath = "/cicd";
   // @ts-expect-error Dynamic destinations need params and cannot be stored as plain application paths.
-  const dynamicPath: ApplicationPath = "/runs/$traceId";
+  const dynamicPath: ApplicationPath = "/cicd/runs/$traceId";
   // @ts-expect-error Application paths must exist in the registered route tree.
   const unknownPath: ApplicationPath = "/this-route-does-not-exist";
 
   const validNavigation: NavGroup[] = [
-    { accent: "", items: [{ title: "Runs", url: "/runs", icon: Activity }] },
+    { accent: "", items: [{ title: "Runs", url: "/cicd", icon: Activity }] },
   ];
   const invalidNavigation: NavGroup[] = [
     {
@@ -41,52 +41,58 @@ function checkSharedNavigationTypes() {
   const missingParamsRailProps = {
     label: "Trace",
     icon: Activity,
-    to: "/runs/$traceId",
+    to: "/cicd/runs/$traceId",
   } as const;
   const wrongParamKeyRailProps = {
     label: "Trace",
     icon: Activity,
-    to: "/runs/$traceId",
+    to: "/cicd/runs/$traceId",
     params: { traceID: "trace-id" },
   } as const;
   const wrongParamTypeRailProps = {
     label: "Trace",
     icon: Activity,
-    to: "/runs/$traceId",
+    to: "/cicd/runs/$traceId",
     params: { traceId: 123 },
   } as const;
   const activePropsRailProps = {
     label: "Runs",
     icon: Activity,
-    to: "/runs",
+    to: "/cicd",
     activeProps: {},
   } as const;
   const invalidSearchRailProps = {
     label: "Runs",
     icon: Activity,
-    to: "/runs",
+    to: "/cicd",
     search: { unknown: "value" },
   } as const;
 
   return (
     <>
       <Link to="/" />
-      <Link to="/runs/$traceId" params={{ traceId: "trace-id" }} />
-      <Link to="/runs" search={{ runId: "run-id" }} />
+      <Link to="/cicd/runs/$traceId" params={{ traceId: "trace-id" }} />
+      <Link to="/cicd" search={{ from: "now-7d" }} />
       {/* @ts-expect-error Unknown route paths are rejected. */}
       <Link to="/this-route-does-not-exist" />
       {/* @ts-expect-error Dynamic route params are required. */}
-      <Link to="/runs/$traceId" />
+      <Link to="/cicd/runs/$traceId" />
       {/* @ts-expect-error Dynamic route params must use the registered key. */}
-      <Link to="/runs/$traceId" params={{ traceID: "trace-id" }} />
+      <Link to="/cicd/runs/$traceId" params={{ traceID: "trace-id" }} />
       {/* @ts-expect-error Dynamic route params must have the registered value type. */}
-      <Link to="/runs/$traceId" params={{ traceId: 123 }} />
+      <Link to="/cicd/runs/$traceId" params={{ traceId: 123 }} />
       {/* @ts-expect-error Search keys are checked against the destination route. */}
-      <Link to="/runs" search={{ unknown: "value" }} />
+      <Link to="/cicd" search={{ unknown: "value" }} />
 
-      <RailRow label="Runs" icon={Activity} to="/runs" />
-      <RailRow label="Trace" icon={Activity} to="/runs/$traceId" params={{ traceId: "trace-id" }} />
-      <RailRow label="Filtered runs" icon={Activity} to="/runs" search={{ runId: "run-id" }} />
+      <RailRow label="Runs" icon={Activity} to="/cicd" />
+      <RailRow
+        label="Trace"
+        icon={Activity}
+        to="/cicd/runs/$traceId"
+        params={{ traceId: "trace-id" }}
+      />
+      <RailRow label="Runs last week" icon={Activity} to="/cicd" search={{ from: "now-7d" }} />
+
       {/* @ts-expect-error Rail rows reject unknown routes. */}
       <RailRow {...unknownRailProps} />
       {/* @ts-expect-error Rail rows require dynamic route params. */}

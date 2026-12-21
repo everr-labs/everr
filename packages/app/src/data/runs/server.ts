@@ -1,16 +1,29 @@
+import { toClickHouseDateTime } from "@everr/ui/lib/time-range";
 import { z } from "zod";
 import type { ClickhouseQuery } from "#app/lib/clickhouse.ts";
 import { normalizeTimestampToUtc } from "#app/lib/formatting.ts";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
 import {
-  IN_TRACE_WINDOW,
-  RUN_ROOT_COLUMNS,
-  RUN_ROOT_SPAN_CONDITION,
+  JOB_QUEUED_MS,
+  type JobRunRow,
+  jobQueuedMs,
+  jobRunsSql,
+  resourceAttributeEquals,
   type RunRootRow,
   runStartedAt,
+  runDurationMs,
+  runRootsSql,
+  toRunSummary,
+  STEP_FAILED,
+  STEP_NUMBER,
+  IN_TRACE_WINDOW,
   TRACE_WINDOW,
 } from "../run-query-helpers";
-import type { Job, LogEntry, Run, Span, Step } from "./schemas";
+import { failingSteps } from "../run-failures";
+import type { Job, LogEntry, Run, RunHistory, Span, Step } from "./schemas";
+
+/** How many earlier runs of the workflow a run is compared with. */
+const HISTORY_RUNS = 20;
 
 const DEFAULT_LOG_PAGE_SIZE = 1000;
 
@@ -126,13 +139,10 @@ export const getRunDetails = createAuthenticatedServerFn({
   .handler(async ({ data: traceId, context: { clickhouse } }) => {
     const rows = await clickhouse.query<RunRootRow>(
       `${TRACE_WINDOW}
-       SELECT ${RUN_ROOT_COLUMNS}
-       FROM traces
-       WHERE TraceId = {traceId:String}
-         AND ${IN_TRACE_WINDOW}
-         AND ${RUN_ROOT_SPAN_CONDITION}
-       LIMIT 1`,
-      { traceId },
+${runRootsSql(["TraceId = {traceId:String}", IN_TRACE_WINDOW])}`,
+      {
+        traceId,
+      },
     );
 
     const row = rows[0];
@@ -149,6 +159,11 @@ export const getRunDetails = createAuthenticatedServerFn({
       conclusion: row.conclusion,
       workflowName: row.workflowName || "Workflow",
       timestamp: runStartedAt(row),
+      startMs: Number(row.startedAtMs),
+      durationMs: runDurationMs(row),
+      headSha: row.headSha,
+      title: row.displayTitle,
+      sender: row.sender,
       htmlUrl: row.htmlUrl || undefined,
       pullRequestUrls: pullRequestUrls.length ? pullRequestUrls : undefined,
     } satisfies Run;
@@ -163,19 +178,22 @@ export const getRunJobs = createAuthenticatedServerFn({
       jobId: string;
       name: string;
       conclusion: string;
-      duration: string;
+      durationMs: string;
       firstFailingStep: string;
+      startMs: string;
+      queuedMs: string | null;
     }>(
       `${TRACE_WINDOW}
         SELECT
           toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
           anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.name\`)) as name,
           anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
-          max(Duration) / 1000000 as duration,
+          max(Duration) / 1000000 as durationMs,
+          min(toUnixTimestamp64Milli(Timestamp)) as startMs,
+          ${JOB_QUEUED_MS} as queuedMs,
           minIf(
-            toUInt32OrZero(toString(SpanAttributes.\`everr.github.workflow_job_step.number\`)),
-            toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) != ''
-              AND lowerUTF8(StatusMessage) IN ('failure', 'failed')
+            toUInt32OrZero(${STEP_NUMBER}),
+            ${STEP_FAILED}
           ) as firstFailingStep
         FROM traces
         WHERE TraceId = {traceId:String}
@@ -190,9 +208,88 @@ export const getRunJobs = createAuthenticatedServerFn({
       jobId: row.jobId,
       name: row.name,
       conclusion: row.conclusion,
-      duration: Number(row.duration),
+      durationMs: Number(row.durationMs),
       firstFailingStep: Number(row.firstFailingStep) > 0 ? Number(row.firstFailingStep) : undefined,
+      startMs: Number(row.startMs),
+      queuedMs: jobQueuedMs(row.queuedMs),
     })) satisfies Job[];
+  });
+
+/**
+ * The workflow's earlier runs this run is compared with, and each job's
+ * results in them. They come from the repository's default branch: on it that
+ * is the run's own history, and on a pull request branch it tells whether the
+ * default branch fails the same way. Null when the run doesn't record its
+ * repository's default branch (runs collected before it was). Earlier
+ * attempts of the same run count as earlier runs.
+ */
+export const getRunHistory = createAuthenticatedServerFn({
+  method: "GET",
+})
+  .validator(z.string())
+  .handler(async ({ data: traceId, context: { clickhouse } }) => {
+    const [run] = await clickhouse.query<RunRootRow>(
+      `${TRACE_WINDOW}
+${runRootsSql(["TraceId = {traceId:String}", IN_TRACE_WINDOW])}`,
+      {
+        traceId,
+      },
+    );
+    if (!run?.defaultBranch) return null;
+    const branch = run.defaultBranch;
+
+    const sameWorkflow = [
+      resourceAttributeEquals("vcs.repository.name", "repo"),
+      // Other attempts of this run are the same commit, not earlier runs.
+      "toString(ResourceAttributes.`cicd.pipeline.run.id`) != {runId:String}",
+      resourceAttributeEquals("cicd.pipeline.name", "workflowName"),
+      "Timestamp < fromUnixTimestamp64Milli({startMs:Int64})",
+      "Timestamp >= fromUnixTimestamp64Milli({startMs:Int64}) - INTERVAL 30 DAY",
+    ];
+    const params = {
+      repo: run.repo,
+      workflowName: run.workflowName,
+      runId: run.runId,
+      startMs: Number(run.startedAtMs),
+    };
+
+    const runRows = await clickhouse.query<RunRootRow>(
+      `SELECT * FROM (${runRootsSql([...sameWorkflow, resourceAttributeEquals("vcs.ref.head.name", "branch")])})
+        ORDER BY startedAtMs DESC
+        LIMIT {limit:UInt32}`,
+      { ...params, branch, limit: HISTORY_RUNS },
+    );
+    const runs = runRows.map(toRunSummary);
+    if (runs.length === 0) return { branch, runs, jobs: {} } satisfies RunHistory;
+
+    const jobRows = await clickhouse.query<JobRunRow>(
+      jobRunsSql([
+        "TraceId IN {traceIds:Array(String)}",
+        "Timestamp >= fromUnixTimestamp64Milli({startMs:Int64}) - INTERVAL 30 DAY",
+      ]),
+      { ...params, traceIds: runs.map((r) => r.traceId) },
+    );
+
+    const steps = await failingSteps(
+      clickhouse,
+      jobRows.filter((row) => row.conclusion === "failure"),
+      toClickHouseDateTime(new Date(params.startMs - 30 * 86_400_000)),
+    );
+
+    // Newest first, in the order of the runs.
+    const order = new Map(runs.map((r, i) => [r.traceId, i]));
+    jobRows.sort((a, b) => (order.get(a.traceId) ?? 0) - (order.get(b.traceId) ?? 0));
+    const jobs: RunHistory["jobs"] = {};
+    for (const row of jobRows) {
+      (jobs[row.name] ??= []).push({
+        traceId: row.traceId,
+        conclusion: row.conclusion,
+        durationMs: Number(row.durationMs),
+        queuedMs: jobQueuedMs(row.queuedMs),
+        failingStep: steps.get(`${row.traceId}/${row.jobId}`)?.name,
+      });
+    }
+    return { branch, runs, jobs } satisfies RunHistory;
   });
 
 export const getAllJobsSteps = createAuthenticatedServerFn({
@@ -206,26 +303,30 @@ export const getAllJobsSteps = createAuthenticatedServerFn({
 
     const result: Record<string, Step[]> = {};
     const sql = `
+      ${TRACE_WINDOW}
       SELECT
         toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
         SpanName as name,
-        toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) as stepNumber,
+        ${STEP_NUMBER} as stepNumber,
         StatusMessage as conclusion,
-        Duration / 1000000 as duration,
+        Duration / 1000000 as durationMs,
         toUnixTimestamp64Milli(Timestamp) as startTime,
         toUnixTimestamp64Milli(Timestamp) + intDiv(Duration, 1000000) as endTime
       FROM traces
       WHERE TraceId = {traceId:String}
+        AND ${IN_TRACE_WINDOW}
         AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) IN {jobIds:Array(String)}
-        AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) != ''
+        AND ${STEP_NUMBER} != ''
       ORDER BY jobId, toUInt32OrZero(stepNumber)
+      -- A redelivered webhook writes the same step span again.
+      LIMIT 1 BY TraceId, SpanId
     `;
     const rows = await clickhouse.query<{
       jobId: string;
       name: string;
       stepNumber: string;
       conclusion: string;
-      duration: string;
+      durationMs: string;
       startTime: string;
       endTime: string;
     }>(sql, { traceId, jobIds });
@@ -238,7 +339,7 @@ export const getAllJobsSteps = createAuthenticatedServerFn({
         stepNumber: row.stepNumber,
         name: row.name,
         conclusion: row.conclusion,
-        duration: Number(row.duration),
+        durationMs: Number(row.durationMs),
         startTime: Number(row.startTime),
         endTime: Number(row.endTime),
       });
@@ -272,37 +373,21 @@ export const getStepLogs = createAuthenticatedServerFn({
       throw new Error("Provide either jobName or jobId.");
     }
 
-    const totalCount = await countStepLogs(context.clickhouse, {
-      traceId: data.traceId,
-      ...jobFilter,
-      stepNumber: data.stepNumber,
-      egrep: data.egrep,
-    });
-
-    if (data.tail !== undefined || (data.limit === undefined && data.offset === undefined)) {
-      const maxLines = data.tail ?? DEFAULT_LOG_PAGE_SIZE;
-      const logs = await getRawStepLogs(context.clickhouse, {
-        traceId: data.traceId,
-        ...jobFilter,
-        stepNumber: data.stepNumber,
+    const stepFilter = { traceId: data.traceId, ...jobFilter, stepNumber: data.stepNumber };
+    const tail = data.tail !== undefined || (data.limit === undefined && data.offset === undefined);
+    const maxLines = (tail ? data.tail : data.limit) ?? DEFAULT_LOG_PAGE_SIZE;
+    // The count and the page read the same lines, so they run together.
+    const [totalCount, logs] = await Promise.all([
+      countStepLogs(context.clickhouse, { ...stepFilter, egrep: data.egrep }),
+      getRawStepLogs(context.clickhouse, {
+        ...stepFilter,
         maxLines,
-        offsetLines: data.offset,
-        useTail: true,
+        offsetLines: tail ? data.offset : (data.offset ?? 0),
+        useTail: tail,
         egrep: data.egrep,
-      });
-      const startOffset = Math.max(0, totalCount - maxLines);
-      return { logs, totalCount, offset: startOffset };
-    }
-
-    const offset = data.offset ?? 0;
-    const logs = await getRawStepLogs(context.clickhouse, {
-      traceId: data.traceId,
-      ...jobFilter,
-      stepNumber: data.stepNumber,
-      maxLines: data.limit ?? DEFAULT_LOG_PAGE_SIZE,
-      offsetLines: offset,
-      egrep: data.egrep,
-    });
+      }),
+    ]);
+    const offset = tail ? Math.max(0, totalCount - maxLines) : (data.offset ?? 0);
     return { logs, totalCount, offset };
   });
 
@@ -312,87 +397,35 @@ export const getRunSpans = createAuthenticatedServerFn({
   .validator(z.string())
   .handler(async ({ data: traceId, context: { clickhouse } }) => {
     const sql = `
+			${TRACE_WINDOW}
 			SELECT
 				SpanId as spanId,
 				ParentSpanId as parentSpanId,
 				SpanName as name,
-				toUnixTimestamp64Milli(Timestamp) as startTime,
-				toUnixTimestamp64Milli(Timestamp) + if(lowerUTF8(StatusMessage) = 'skip', toUInt64(0), intDiv(Duration, 1000000)) as endTime,
 				if(lowerUTF8(StatusMessage) = 'skip', toUInt64(0), intDiv(Duration, 1000000)) as duration,
 				StatusMessage as conclusion,
-				toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) as jobId,
-				toString(ResourceAttributes.\`cicd.pipeline.task.name\`) as jobName,
-				toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) as stepNumber,
-				toString(ResourceAttributes.\`everr.github.workflow_job.created_at\`) as createdAt,
-				toString(ResourceAttributes.\`everr.github.workflow_job.started_at\`) as startedAt,
-				toString(ResourceAttributes.\`vcs.ref.head.name\`) as headBranch,
-				toString(ResourceAttributes.\`vcs.ref.head.revision\`) as headSha,
-				toString(ResourceAttributes.\`cicd.worker.name\`) as runnerName,
-				toString(ResourceAttributes.\`cicd.pipeline.worker.labels\`) as labels,
-				toString(ResourceAttributes.\`cicd.pipeline.task.run.sender.login\`) as sender,
-				toString(ResourceAttributes.\`everr.github.workflow_job.run_attempt\`) as runAttempt,
-				toString(ResourceAttributes.\`cicd.pipeline.task.run.url.full\`) as htmlUrl
+				toString(ResourceAttributes.\`cicd.pipeline.task.name\`) as jobName
 			FROM traces
 			WHERE TraceId = {traceId:String}
-			ORDER BY startTime ASC
+				AND ${IN_TRACE_WINDOW}
+			ORDER BY Timestamp ASC
 		`;
 
     const result = await clickhouse.query<{
       spanId: string;
       parentSpanId: string;
       name: string;
-      startTime: string;
-      endTime: string;
       duration: string;
       conclusion: string;
-      jobId: string;
       jobName: string;
-      stepNumber: string;
-      createdAt: string;
-      startedAt: string;
-      headBranch: string;
-      headSha: string;
-      runnerName: string;
-      labels: string;
-      sender: string;
-      runAttempt: string;
-      htmlUrl: string;
     }>(sql, { traceId });
 
-    return result.map((row) => {
-      // Calculate queue time from created_at and started_at (ISO timestamps)
-      let queueTime: number | undefined;
-      if (row.createdAt && row.startedAt && !row.stepNumber) {
-        const created = new Date(row.createdAt).getTime();
-        const started = new Date(row.startedAt).getTime();
-        if (!Number.isNaN(created) && !Number.isNaN(started)) {
-          queueTime = started - created;
-        }
-      }
-
-      // Only include job-specific attributes for job spans (not steps)
-      const isJobSpan = !row.stepNumber;
-
-      return {
-        spanId: row.spanId,
-        parentSpanId: row.parentSpanId,
-        name: row.name,
-        startTime: Number(row.startTime),
-        endTime: Number(row.endTime),
-        duration: Number(row.duration),
-        conclusion: row.conclusion || "",
-        jobId: row.jobId || undefined,
-        jobName: row.jobName || undefined,
-        stepNumber: row.stepNumber || undefined,
-        queueTime,
-        // Job-specific attributes (only for job spans)
-        headBranch: isJobSpan && row.headBranch ? row.headBranch : undefined,
-        headSha: isJobSpan && row.headSha ? row.headSha : undefined,
-        runnerName: isJobSpan && row.runnerName ? row.runnerName : undefined,
-        labels: isJobSpan && row.labels ? row.labels : undefined,
-        sender: isJobSpan && row.sender ? row.sender : undefined,
-        runAttempt: isJobSpan && row.runAttempt ? Number(row.runAttempt) : undefined,
-        htmlUrl: isJobSpan && row.htmlUrl ? row.htmlUrl : undefined,
-      };
-    }) satisfies Span[];
+    return result.map((row) => ({
+      spanId: row.spanId,
+      parentSpanId: row.parentSpanId,
+      name: row.name,
+      duration: Number(row.duration),
+      conclusion: row.conclusion || "",
+      jobName: row.jobName || undefined,
+    })) satisfies Span[];
   });

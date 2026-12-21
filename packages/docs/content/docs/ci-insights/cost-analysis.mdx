@@ -10,10 +10,11 @@ five-minute run can be cheap or expensive depending on how many jobs ran in
 parallel, which runner labels they used, whether the jobs retried, and how
 much rounding the billing system applied.
 
-Everr turns GitHub Actions job data into a cost view you can inspect in the
-dashboard and hand to a coding assistant. It shows which workflows,
-repositories, and runner choices are worth changing, not just what you spent
-last month.
+Everr estimates the cost of every workflow, job, and step from GitHub Actions
+job data and shows it on the CI pages, next to runner minutes, with its change
+since the previous period. Sort the Workflows or Jobs table by estimated cost to
+see what is worth changing, not just what you spent last month. The Resources
+tab of a workflow shows the runner each job runs on.
 
 Cost is estimated per job from runner time, so parallel jobs, retries, and
 per-minute rounding all change the bill in ways a single run's wall-clock time
@@ -39,16 +40,16 @@ Use Everr to identify the hotspot, then ask your assistant to inspect the
 workflow and propose a small change:
 
 ```txt
-Use Everr's cost analysis to find the most expensive workflow in this repo over
-the last 30 days. Then inspect the workflow YAML and suggest one low-risk
+Use Everr to find the most expensive workflow in this repo over the last 30
+days. Then inspect the workflow YAML and suggest one low-risk
 change that would reduce billed minutes without weakening CI coverage.
 ```
 
 For rounding waste:
 
 ```txt
-Everr shows billed minutes much higher than total minutes for this workflow.
-Find the short jobs that cause the rounding overhead and suggest whether they
+Everr shows a high estimated cost for this workflow's short jobs. Find the
+sub-minute jobs that cause the rounding overhead and suggest whether they
 should be combined, removed, or left separate.
 ```
 
@@ -87,9 +88,9 @@ or Windows jobs run in parallel.
 Good first questions:
 
 - Which workflows have the highest estimated cost?
-- Which runner labels account for most of the spend?
-- Which workflows have much higher billed minutes than total minutes?
-- Which workflows have a high average cost per run?
+- Which jobs run on the most expensive runners?
+- Which workflows have many sub-minute jobs, each billed as a whole minute?
+- Which workflows' cost grew the most since the previous period?
 - Which scheduled or pull request workflows run more often than they need to?
 - Which jobs are using expensive runners for work that could run on Linux or a
   smaller runner?

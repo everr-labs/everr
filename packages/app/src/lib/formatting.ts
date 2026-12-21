@@ -1,3 +1,4 @@
+import { formatDuration } from "@everr/ui/lib/formatting";
 export function getSuccessRateVariant(
   rate: number,
   thresholds: { good: number; fair: number } = { good: 80, fair: 50 },
@@ -35,6 +36,11 @@ export function parseDuration(input: string): number | null {
   }
 
   return matched ? totalMs : null;
+}
+
+/** A duration in milliseconds, or "-" when there is none. */
+export function formatMs(value: number | null | undefined): string {
+  return value ? formatDuration(value, "ms") : "-";
 }
 
 export function formatBytes(bytes: number): string {

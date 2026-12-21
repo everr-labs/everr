@@ -45,11 +45,11 @@ export function parseGitHubMarker(line: string): { type: MarkerType; message?: s
 export function getMarkerClass(type: MarkerType | undefined): string {
   switch (type) {
     case "error":
-      return "bg-destructive/10 text-destructive";
+      return "text-destructive";
     case "warning":
-      return "bg-warning/10 text-warning";
+      return "text-warning";
     case "notice":
-      return "bg-blue-500/10 text-blue-400";
+      return "text-blue-400";
     case "command":
       return "text-cyan-400";
     case "debug":

@@ -6,89 +6,107 @@ vi.mock("#app/lib/clickhouse.ts", () => ({
 }));
 
 import { query } from "#app/lib/clickhouse.ts";
-import { type MigratedChdbStore, openMigratedChdbStore } from "#app/testing/chdb-migrated-store.ts";
-import { getJobResourceUsage } from "./resource-usage";
+import { type CiRunsStore, jobSpan, openCiRunsStore } from "#app/testing/ci-runs-store.ts";
+import {
+  getJobResourceUsage,
+  getRunResourcePeaks,
+  getWorkflowJobResources,
+} from "#app/data/resource-usage/server.ts";
 
-let store: MigratedChdbStore;
-const quote = (value: unknown) => `'${String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+let store: CiRunsStore;
 const GiB = 1024 ** 3;
 
-function insert(table: string, rows: Record<string, unknown>[]) {
-  store.run(
-    `INSERT INTO ${table} FORMAT JSONEachRow\n${rows.map((r) => JSON.stringify(r)).join("\n")}`,
-  );
-}
-
-/** The span of one attempt of run 1's `test` job, with its own job id. */
-function jobSpan(jobId: string, start: string) {
-  const resource = {
-    "everr.retention.days": "14",
-    "cicd.pipeline.run.id": "1",
-    "cicd.pipeline.task.run.id": jobId,
-    "cicd.pipeline.task.name": "test",
-  };
-  return {
-    ServiceName: "github-actions",
-    TraceId: "trace-1",
-    SpanId: `span-${jobId}`,
-    ParentSpanId: "root",
-    SpanName: "test",
-    Timestamp: start,
-    Duration: 60e9,
-    ResourceAttributes: resource,
-    ResourceAttributesKeys: Object.keys(resource),
-  };
-}
-
 /** One sample of a job's runner, as the collector writes it from the Everr action. */
-function sample(jobId: string, time: string, cpu: number, memory: number) {
+function sample(
+  runId: string,
+  job: string,
+  jobId: string,
+  time: string,
+  usage: { cores: number[]; memory: number; disk: number },
+) {
   const point = (MetricName: string, Value: number, attributes: Record<string, string> = {}) => ({
-    ServiceName: "github-actions",
     MetricName,
-    MetricUnit: "",
-    MetricDescription: "",
     TimeUnix: `2026-06-05 ${time}`,
     StartTimeUnix: "2026-06-05 10:00:00",
     Value,
-    ResourceAttributes: { "everr.retention.days": "14", "cicd.pipeline.run.id": "1" },
+    ResourceAttributes: { "cicd.pipeline.run.id": runId },
     Attributes: {
-      "cicd.pipeline.task.name": "test",
+      "cicd.pipeline.task.name": job,
       "everr.resource_usage.check_run_id": jobId,
       ...attributes,
     },
   });
-  insert("metrics_gauge", [point("system.cpu.utilization", cpu, { "cpu.logical_number": "0" })]);
-  insert("metrics_sum", [
-    { ...point("system.memory.limit", 16 * GiB), AggregationTemporality: 2 },
-    {
-      ...point("system.memory.usage", memory, { "system.memory.state": "used" }),
-      AggregationTemporality: 2,
-    },
+  store.insertMetrics(
+    "metrics_gauge",
+    usage.cores.map((value, core) =>
+      point("system.cpu.utilization", value, { "cpu.logical_number": String(core) }),
+    ),
+  );
+  store.insertMetrics("metrics_sum", [
+    point("system.memory.limit", 16 * GiB),
+    point("system.memory.usage", usage.memory, { "system.memory.state": "used" }),
+    point("system.memory.usage", 16 * GiB - usage.memory, { "system.memory.state": "free" }),
+    point("system.filesystem.limit", 100 * GiB),
+    point("system.filesystem.usage", usage.disk, { "system.filesystem.state": "used" }),
   ]);
 }
 
 beforeAll(() => {
-  store = openMigratedChdbStore("everr-resource-usage-");
-  store.run("SET session_timezone = 'UTC'");
-  vi.mocked(query).mockImplementation((async (sql: string, _org: string, params = {}) => {
-    for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
-      store.run(`SET param_${key} = ${quote(value)}`);
-    }
-    const out = store.run(sql);
-    return out ? out.split("\n").map((line) => JSON.parse(line)) : [];
-  }) as typeof query);
-
-  insert("otel.otel_traces", [
-    jobSpan("11", "2026-06-05 10:00:00"),
-    jobSpan("21", "2026-06-05 11:00:00"),
+  store = openCiRunsStore("everr-resource-usage-");
+  vi.mocked(query).mockImplementation(store.query as typeof query);
+  sample("1", "test", "11", "10:00:05", { cores: [0.2, 0.4], memory: 4 * GiB, disk: 20 * GiB });
+  sample("1", "test", "11", "10:00:10", { cores: [1, 0.6], memory: 15.2 * GiB, disk: 25 * GiB });
+  sample("1", "lint", "12", "10:00:05", { cores: [0.1, 0.1], memory: 2 * GiB, disk: 10 * GiB });
+  // A re-run of `test`: same run id and job name, but its own job id.
+  sample("1", "test", "21", "11:00:05", { cores: [0.3, 0.3], memory: 3 * GiB, disk: 30 * GiB });
+  store.insertSpans([
+    jobSpan({
+      traceId: "trace-1",
+      jobId: "11",
+      name: "test",
+      result: "failure",
+      start: "2026-06-05 10:00:00",
+      labels: "ubuntu-latest",
+    }),
+    jobSpan({
+      traceId: "trace-1",
+      jobId: "21",
+      name: "test",
+      result: "success",
+      start: "2026-06-05 11:00:00",
+      labels: "self-hosted,linux",
+    }),
   ]);
-  // The first attempt of `test`, then its re-run: same run id and job name.
-  sample("11", "10:00:05", 0.5, 4 * GiB);
-  sample("11", "10:00:10", 0.9, 15 * GiB);
-  sample("21", "11:00:05", 0.2, 3 * GiB);
+  // Another run's samples stay out.
+  sample("2", "test", "31", "10:00:05", { cores: [1, 1], memory: 16 * GiB, disk: 99 * GiB });
 });
 
 afterAll(() => store.close());
+
+describe("getRunResourcePeaks", () => {
+  it("reads each job's peak use as a share of its runner", async () => {
+    const peaks = await getRunResourcePeaks({ data: { runId: "1" } });
+    expect(Object.keys(peaks).sort()).toEqual(["11", "12", "21"]);
+    // CPU is the highest average over the cores at one sample, not one core's peak.
+    expect(peaks["11"]!.cpu).toBeCloseTo(0.8);
+    expect(peaks["11"]!.memory).toBeCloseTo(0.95);
+    expect(peaks["11"]!.disk).toBeCloseTo(0.25);
+    expect(peaks["12"]!.cpu).toBeCloseTo(0.1);
+  });
+
+  it("keeps a re-run job's samples apart from the first attempt's", async () => {
+    const peaks = await getRunResourcePeaks({ data: { runId: "1" } });
+    expect(peaks["21"]).toEqual({
+      cpu: expect.closeTo(0.3),
+      memory: expect.closeTo(3 / 16),
+      disk: expect.closeTo(0.3),
+    });
+  });
+
+  it("returns nothing for a run whose jobs didn't report usage", async () => {
+    expect(await getRunResourcePeaks({ data: { runId: "3" } })).toEqual({});
+  });
+});
 
 describe("getJobResourceUsage", () => {
   it("charts only the samples of the job's own attempt", async () => {
@@ -97,12 +115,36 @@ describe("getJobResourceUsage", () => {
       "2026-06-05T10:00:05.000Z",
       "2026-06-05T10:00:10.000Z",
     ]);
-    expect(first?.summary.memoryPeak).toBe(15 * GiB);
-
     const rerun = await getJobResourceUsage({ data: { traceId: "trace-1", jobId: "21" } });
     expect(rerun?.points.map((p) => new Date(p.timestamp).toISOString())).toEqual([
       "2026-06-05T11:00:05.000Z",
     ]);
-    expect(rerun?.summary.memoryPeak).toBe(3 * GiB);
+  });
+});
+
+describe("getWorkflowJobResources", () => {
+  it("spreads each job's peaks across its measured runs, with its runner", async () => {
+    const jobs = await getWorkflowJobResources({
+      data: {
+        timeRange: { from: "2026-06-05T00:00:00.000Z", to: "2026-06-06T00:00:00.000Z" },
+        repo: "acme/web",
+        workflowName: "CI",
+      },
+    });
+    expect(jobs).toEqual([
+      {
+        jobName: "test",
+        runs: 2,
+        measured: 2,
+        // The latest run's runner.
+        runner: "Self-Hosted",
+        labels: "self-hosted,linux",
+        cores: 2,
+        memoryBytes: 16 * GiB,
+        cpu: { median: expect.closeTo(0.55), max: expect.closeTo(0.8) },
+        memory: { median: expect.closeTo((0.95 + 3 / 16) / 2), max: expect.closeTo(0.95) },
+        disk: { median: expect.closeTo(0.275), max: expect.closeTo(0.3) },
+      },
+    ]);
   });
 });

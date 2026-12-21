@@ -66,7 +66,7 @@ export function createExploreBackend(queryClient: QueryClient): ExploreBackend {
           nativeButton={false}
           render={
             <Link
-              to="/runs/$traceId/jobs/$jobId/steps/$stepNumber"
+              to="/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber"
               params={{ traceId, jobId, stepNumber }}
             />
           }

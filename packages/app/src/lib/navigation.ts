@@ -1,15 +1,6 @@
 import { exploreNavGroup } from "@everr/telemetry-explorer/explore/routes";
 import type { NavGroup as ShellNavGroup } from "@everr/telemetry-explorer/shell";
-import {
-  Activity,
-  BellOff,
-  ChartLine,
-  Flame,
-  Hash,
-  House,
-  LayoutDashboard,
-  NotebookText,
-} from "lucide-react";
+import { BellOff, Flame, Hash, House, LayoutDashboard, NotebookText, Workflow } from "lucide-react";
 import type { ApplicationPath } from "#app/composition/client.ts";
 
 export type NavGroup = ShellNavGroup<ApplicationPath>;
@@ -38,11 +29,8 @@ export const navGroups: NavGroup[] = [
   },
   exploreNavGroup,
   {
-    label: "CI/CD",
+    label: "Software Delivery",
     accent: "[--nav-accent:var(--ctp-teal)]",
-    items: [
-      { title: "Runs", url: "/runs", icon: Activity },
-      { title: "Cost analysis", url: "/cost-analysis", icon: ChartLine },
-    ],
+    items: [{ title: "CI/CD", url: "/cicd", icon: Workflow }],
   },
 ];

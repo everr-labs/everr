@@ -1,13 +1,13 @@
-# Web Explore and Runs pages
+# Web Explore and CI/CD pages
 
-Signed-in users explore their organization's telemetry on `/logs`, `/traces` and `/errors`, and CI history on `/runs`. Each page queries ClickHouse through the app's tenant-scoped reader (`app_ro` with the org's tenant setting) and shows filters, a volume chart, and an empty state when the org has no data yet. Telemetry reaches those tables over public OTLP ingest: an `ek_` key with `Send telemetry`, checked by the collector against the app, with the tenant stamped from the key's organization.
+Signed-in users explore their organization's telemetry on `/logs`, `/traces` and `/errors`, and CI history on `/cicd`. Each page queries ClickHouse through the app's tenant-scoped reader (`app_ro` with the org's tenant setting) and shows filters, a volume chart, and an empty state when the org has no data yet. Telemetry reaches those tables over public OTLP ingest: an `ek_` key with `Send telemetry`, checked by the collector against the app, with the tenant stamped from the key's organization.
 
 ## Sub-features
 
 - `explore-logs` `/logs` renders filters (Service, Environment, Search, Severity counts all 0, Trace, Attributes) and `Log volume`.
 - `explore-traces` `/traces` renders for a provisioned org.
 - `explore-errors` `/errors` renders for a provisioned org.
-- `explore-runs` `/runs` shows `No runs in this time range` and filters for repository, status, branch, workflow.
+- `explore-runs` `/cicd` shows its six numbers and `No runs in this time range` under Workflows.
 - `explore-seeded-logs` after `web-seed`, `/logs` filtered to service `verify-seed-api` lists the 3 seeded bodies, `Showing all 3 matching events`, and Severity counts Error 1, Warning 1, Info 1.
 - `explore-seeded-traces` `/traces` filtered to `verify-seed-api` lists one `/checkout` trace with status `Error` (`Showing 1 matching trace`).
 - `explore-seeded-trace-detail` `/traces/<trace id>` shows `3 spans`: `POST /checkout`, `SELECT orders`, `charge card`.
@@ -16,7 +16,7 @@ Signed-in users explore their organization's telemetry on `/logs`, `/traces` and
 
 ## How to get to it (user POV)
 
-- Sidebar `EXPLORE` group: `Logs`, `Errors`, `Traces`; `CI/CD` group: `Runs`, `Cost analysis`.
+- Sidebar `EXPLORE` group: `Logs`, `Errors`, `Traces`; `SOFTWARE DELIVERY` group: `CI`.
 - Direct URLs; filters live in the query string (for example `/logs?levels=[]&attributes=[]&showVolume=true`).
 
 ## Driving it with verify-web-app
@@ -32,7 +32,7 @@ Preconditions:
   agent-browser open "$WEB/logs" && agent-browser wait --text "Log volume" && agent-browser wait --text "Severity" && ab_save explore-01-logs
   agent-browser open "$WEB/traces" && agent-browser wait --text "Traces" && ab_save explore-02-traces
   agent-browser open "$WEB/errors" && agent-browser wait --text "Errors" && ab_save explore-03-errors
-  agent-browser eval "location.assign('$WEB/runs')" && agent-browser wait --timeout 180000 --text "No runs in this time range" && ab_save explore-04-runs
+  agent-browser eval "location.assign('$WEB/cicd')" && agent-browser wait --timeout 180000 --text "No runs in this time range" && ab_save explore-04-runs
   ```
 
   Every command exits `0`: `explore-01-logs.txt` contains `Log volume` and `Severity` with every count `0`; `explore-02-traces.txt`, `explore-03-errors.txt` render their titles; `explore-04-runs.txt` contains `No runs in this time range` (`explore-logs`, `explore-traces`, `explore-errors`, `explore-runs`).
@@ -61,11 +61,11 @@ Preconditions:
 
 - Empty is the expected state until `web-seed` runs: only this run's key can write into this run's ClickHouse. Data on the empty-state recipe means it ran after seeding, or the app points at another database (`$V web-env`).
 - `web-seed` refuses a second call in the same run: the count assertions (`3 matching events`, `1 matching trace`) assume exactly one seed. Relaunch for a clean count. The counts are filtered to service `verify-seed-api`, so other telemetry in the same run (the SDK page's `verify-sdk-web`) does not change them; the `.url` evidence must still contain `service=%5B%22verify-seed-api%22%5D`.
-- The first visit to `/runs` compiles a large route tree in the dev server and has taken 57s and more on a busy host, so the recipe waits up to 180s. `agent-browser open` has its own fixed navigation timeout that can expire before that wait starts, so the recipe navigates with `eval "location.assign(...)"` (returns at once) and lets `wait` do the waiting. A timeout there is a slow compile until `web.log` says otherwise.
+- The first visit to `/cicd` compiles a large route tree in the dev server and has taken 57s and more on a busy host, so the recipe waits up to 180s. `agent-browser open` has its own fixed navigation timeout that can expire before that wait starts, so the recipe navigates with `eval "location.assign(...)"` (returns at once) and lets `wait` do the waiting. A timeout there is a slow compile until `web.log` says otherwise.
 - Never seed with `web-ch` inserts. It skips the key check and tenant stamping, and `app_ro` reads go through row policies that a hand-written `tenant_id` can satisfy by accident.
 - The traces list renders the root span as a `POST` badge plus `/checkout`, so wait on `verify-seed-api`, not `POST /checkout`. The logs table does not show the service name; assert it on `/traces` and `/errors`.
 - Collectors run natively under Process Compose and verify keys through the matching application's Portless HTTPS origin. Docker runs only the databases and optional Mailpit.
 - A key minted for `Manage as code` only is refused at ingest (`verify-key` requires the `ingest` scope); the recipe turns on `Send telemetry`.
-- `/runs` is out of scope here and stays empty: the list and run detail read the CI traces the collector's GitHub receiver writes to ClickHouse, which needs GitHub webhooks for an installation linked to the org (SKILL.md boundary).
+- `/cicd` is out of scope here and stays empty: every CI page reads the CI traces the collector's GitHub receiver writes for an installation linked to the org (SKILL.md boundary).
 - Pages render behind `_provisioned`: if the org's `clickhouseReady` is still false, you are held on `/organization-setup`. Reopen `/` and wait for `Welcome to Everr`; do not flip the flag in SQL.
 - The default time range is `Last 7 days`.

@@ -8,7 +8,7 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ErrorOccurrence, RelatedSpan } from "../data/types";
 import { CopyId } from "./copy-id";
-import { ErrorDetailSection } from "./error-detail-section";
+import { DetailSection } from "@everr/ui/components/detail-section";
 
 const RELATED_TRACE_ITEM_LIMIT = 10;
 // Deeper spans keep the indent of this level, so a deep trace cannot push the
@@ -106,7 +106,7 @@ export function ErrorTracePanel({
   const hiddenCount = rows.length - visibleRows.length;
 
   return (
-    <ErrorDetailSection
+    <DetailSection
       title="Related trace"
       description={
         <>
@@ -195,6 +195,6 @@ export function ErrorTracePanel({
           ) : null}
         </div>
       )}
-    </ErrorDetailSection>
+    </DetailSection>
   );
 }

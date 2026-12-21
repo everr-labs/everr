@@ -101,7 +101,7 @@ export function CommandBar() {
                     onSelect={() => {
                       toggleCommandBar(false);
                       void navigate({
-                        to: "/runs/$traceId",
+                        to: "/cicd/runs/$traceId",
                         params: { traceId: run.traceId },
                       });
                     }}

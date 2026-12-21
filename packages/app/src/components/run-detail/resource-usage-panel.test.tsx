@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import * as echarts from "echarts/core";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { JobResourceUsage } from "#app/data/resource-usage.ts";
+import type { JobResourceUsage } from "#app/data/resource-usage/schemas.ts";
 import { ResourceUsagePanel } from "./resource-usage-panel";
 
 vi.mock("echarts/core", async (importOriginal) =>
