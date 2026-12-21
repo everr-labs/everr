@@ -9,7 +9,8 @@ import { type ReactNode, useState } from "react";
 import { renameOrganization } from "#app/data/organization-settings.ts";
 import { authClient } from "#app/lib/auth-client.ts";
 import { mutationStatus } from "#app/lib/mutation-status.ts";
-import { organizationAccessQuery } from "#app/lib/route-access.ts";
+import type { getActiveOrganizationAccess } from "#app/data/organization-access.ts";
+import { organizationAccessKey, updateRouteAccess } from "#app/lib/route-access-cache.ts";
 
 export function OrganizationGeneralSettings({ children }: { children?: ReactNode }) {
   const { organization } = useRouteContext({ from: "/_authenticated/settings/organization" });
@@ -33,10 +34,13 @@ function OrganizationNameForm() {
   const save = useMutation({
     mutationFn: (name: string) => renameOrganization({ data: { name } }),
     onSuccess: async ({ name }) => {
-      queryClient.setQueryData(organizationAccessQuery(session).queryKey, (access) =>
-        access?.status === "available"
-          ? { ...access, organization: { ...access.organization, name } }
-          : access,
+      updateRouteAccess<Awaited<ReturnType<typeof getActiveOrganizationAccess>>>(
+        queryClient,
+        organizationAccessKey(session),
+        (access) =>
+          access?.status === "available"
+            ? { ...access, organization: { ...access.organization, name } }
+            : access,
       );
       // The rename went through the scoped server function rather than the
       // Better Auth client, so refresh its active organization and list too.
