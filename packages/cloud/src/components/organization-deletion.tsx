@@ -66,7 +66,8 @@ export function OrganizationDeletion() {
               <AlertDialogTitle>Delete organization</AlertDialogTitle>
               <AlertDialogDescription>
                 Type <strong>{organization.name}</strong> to confirm permanent deletion of the
-                organization and all of its data
+                organization and all of its data. An active subscription ends immediately, without a
+                refund
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="flex flex-col gap-2">

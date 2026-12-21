@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { member, organization } from "@everr/app/db/schema";
 import { membershipChanged } from "@everr/app/identity/events";
+import { serverLogger } from "@everr/app/telemetry/logger";
 import { isOrganizationOwner } from "@everr/app/identity/roles";
 import { eq } from "drizzle-orm";
 import { proOrganizationCheckout } from "../db/schema";
@@ -24,6 +25,15 @@ export function createBillingSubscriptions(
 ) {
   const { db, polar, lock } = deps;
   const events = deps.events;
+  // Deleting an organization keeps its Polar customer. Its later webhooks are
+  // acknowledged, and anything still billing it is revoked, such as an upgrade
+  // checkout paid while the deletion ran.
+  async function settleDeletedOrganization(orgId: string, subscriptionId: string) {
+    await polar.revokeSubscription(subscriptionId);
+    serverLogger.info("billing.subscription.organization_deleted", {
+      "everr.organization.id": orgId,
+    });
+  }
   async function ensureOrganization(
     intent: Awaited<ReturnType<typeof readIntent>>,
     createOrganization: CreateOrganization,
@@ -204,7 +214,11 @@ export function createBillingSubscriptions(
             )
               return;
             if (intent.completedAt) {
-              await lock(`billing:${orgId}`, () => store.saveSubscription(orgId, data));
+              await lock(`billing:${orgId}`, async () => {
+                if (await store.organizationExists(orgId))
+                  await store.saveSubscription(orgId, data);
+                else await settleDeletedOrganization(orgId, data.id);
+              });
               return;
             }
             if (!current.checkoutId)
@@ -221,6 +235,8 @@ export function createBillingSubscriptions(
             "Subscription is missing organization metadata.",
           );
         await lock(`billing:${orgId}`, async () => {
+          if (!(await store.organizationExists(orgId)))
+            return settleDeletedOrganization(orgId, data.id);
           const customer = await identity.customerForOrganization(orgId);
           if (customer?.id !== data.customerId)
             throw new BillingError(

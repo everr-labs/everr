@@ -1023,3 +1023,72 @@ it("does not publish an owner repair when the membership insert fails", async ()
     await client.exec("ALTER TABLE member DROP CONSTRAINT reject_repair");
   }
 });
+
+async function deleteOrganization(orgId: string) {
+  await database.delete(schema.member).where(eq(schema.member.organizationId, orgId));
+  await database.delete(schema.orgSubscription).where(eq(schema.orgSubscription.orgId, orgId));
+  await database
+    .delete(schema.organizationBilling)
+    .where(eq(schema.organizationBilling.orgId, orgId));
+  await database.delete(schema.organization).where(eq(schema.organization.id, orgId));
+}
+
+it("revokes the subscription before a Pro organization is deleted", async () => {
+  const { c, s, event } = await paidNew();
+  await billing.syncSubscription(event, createOrganization);
+
+  await billing.beforeOrganizationDelete(required(c.externalCustomerId));
+
+  expect(gateway.revokeSubscription).toHaveBeenCalledWith(s.id);
+});
+
+it("does not contact Polar when deleting an organization without a subscription", async () => {
+  await billing.beforeOrganizationDelete("org");
+  expect(gateway.revokeSubscription).not.toHaveBeenCalled();
+});
+
+it("acknowledges and revokes subscription events after the organization is deleted", async () => {
+  const { c, s, event } = await paidNew();
+  await billing.syncSubscription(event, createOrganization);
+  const orgId = required(c.externalCustomerId);
+  await deleteOrganization(orgId);
+
+  await billing.syncSubscription(event, createOrganization);
+
+  expect(gateway.revokeSubscription).toHaveBeenCalledWith(s.id);
+  expect(await database.select().from(schema.orgSubscription)).toHaveLength(0);
+  expect(createOrganization).toHaveBeenCalledOnce();
+});
+
+it("revokes an upgrade paid after its organization was deleted", async () => {
+  await upgrade();
+  const c = [...checkouts.values()][0];
+  c.status = "succeeded";
+  const sub: Subscription = {
+    id: "upgrade-sub",
+    customerId: required(c.customerId),
+    checkoutId: c.id,
+    productId: "pro",
+    status: "active",
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
+    modifiedAt: null,
+    createdAt: new Date(),
+  };
+  subscriptions.set(sub.id, sub);
+  await deleteOrganization("org");
+
+  await billing.syncSubscription(
+    {
+      data: {
+        ...sub,
+        metadata: c.metadata,
+        customer: { id: sub.customerId, externalId: "org" },
+      },
+    },
+    createOrganization,
+  );
+
+  expect(gateway.revokeSubscription).toHaveBeenCalledWith(sub.id);
+  expect(await database.select().from(schema.orgSubscription)).toHaveLength(0);
+});

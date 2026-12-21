@@ -29,6 +29,13 @@ export function createBillingStore({ db, events }: BillingDependencies) {
       if (!org) throw new BillingError("identity_conflict", "Organization no longer exists.");
       return org;
     },
+    async organizationExists(id: string) {
+      const [org] = await db
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, id));
+      return Boolean(org);
+    },
     async linkCustomer(orgId: string, customerId: string) {
       const updated = await db
         .insert(organizationBilling)

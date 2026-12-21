@@ -68,7 +68,7 @@ it("shows why the organization cannot be deleted", async () => {
   const user = userEvent.setup();
   mocks.deleteOrganization.mockResolvedValue({
     data: null,
-    error: { message: "Organizations connected to billing cannot be deleted yet." },
+    error: { message: "Billing is being processed. Please try again." },
   });
   renderCard();
 
@@ -77,7 +77,7 @@ it("shows why the organization cannot be deleted", async () => {
   await user.click(screen.getByRole("button", { name: "Delete permanently" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Organizations connected to billing cannot be deleted yet.",
+    "Billing is being processed. Please try again.",
   );
   expect(mocks.applyAccessChange).not.toHaveBeenCalled();
 });
