@@ -24,7 +24,7 @@ const columns: Column<ActiveBranch>[] = [
     header: "Latest Run",
     cell: (branch) => (
       <Link
-        to="/runs/$traceId"
+        to="/cicd/runs/$traceId"
         params={{ traceId: branch.latestTraceId }}
         className="font-mono text-xs hover:underline"
       >

@@ -19,7 +19,7 @@ export interface RunListItem {
 export const RUN_STATUS_FILTERS = ["success", "failure", "cancellation"] as const;
 export type RunStatusFilter = (typeof RUN_STATUS_FILTERS)[number];
 
-/** Filters shared by the list, infinite-scroll, and histogram queries. */
+/** What the run volume histogram counts. */
 export interface RunsFilter {
   timeRange: TimeRange;
   repos?: string[];
@@ -27,19 +27,6 @@ export interface RunsFilter {
   conclusions?: RunStatusFilter[];
   workflowNames?: string[];
   runId?: string;
-}
-
-export interface RunsExplorerInput extends RunsFilter {
-  limit: number;
-  offset: number;
-  /** Skip the count past the first infinite-scroll page. */
-  includeTotalCount?: boolean;
-}
-
-export interface RunsExplorerResult {
-  runs: RunListItem[];
-  /** Omitted when the caller opts out of the count (later infinite pages). */
-  totalCount?: number;
 }
 
 export interface RunsHistogramInput extends RunsFilter {
@@ -58,11 +45,4 @@ export interface RunHistogramBucket {
   other: number;
 }
 
-export interface RunFilterOptions {
-  repos: string[];
-  branches: string[];
-  workflowNames: string[];
-}
-
-export const DEFAULT_RUNS_PAGE_SIZE = 50;
 export const DEFAULT_RUNS_HISTOGRAM_BUCKETS = 80;

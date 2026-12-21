@@ -26,6 +26,8 @@ const meterFill = cva(
         ghost: "bg-muted-foreground/30",
         /** A share of a total, where no health reading is implied. */
         chart: "bg-[var(--chart-1)]",
+        /** A plain reading, neither good nor bad. */
+        neutral: "bg-foreground/50",
       },
     },
     defaultVariants: { tone: "healthy" },

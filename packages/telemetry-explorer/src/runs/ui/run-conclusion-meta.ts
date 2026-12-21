@@ -10,14 +10,17 @@ export const RUN_HISTOGRAM_KEYS = [
 ] as const satisfies readonly (keyof RunHistogramBucket)[];
 export type RunHistogramKey = (typeof RUN_HISTOGRAM_KEYS)[number];
 
+// The same colors as `ConclusionIcon`, so a bar and its run's icon match.
+// Cancelled and other runs both have muted icons; other is fainter here so
+// the two stay apart in a stacked bar.
 export const RUN_CONCLUSION_META = {
   success: {
     label: "Success",
-    chartColor: "var(--color-green-600)",
+    chartColor: "var(--success)",
   },
   failure: {
     label: "Failure",
-    chartColor: "var(--color-red-600)",
+    chartColor: "var(--destructive)",
   },
   cancellation: {
     label: "Cancelled",
@@ -25,6 +28,6 @@ export const RUN_CONCLUSION_META = {
   },
   other: {
     label: "Other",
-    chartColor: "var(--color-sky-500)",
+    chartColor: "color-mix(in oklch, var(--muted-foreground) 45%, transparent)",
   },
 } satisfies Record<RunHistogramKey, { label: string; chartColor: string }>;

@@ -2,21 +2,45 @@ import { Spinner } from "@everr/ui/components/spinner";
 import AnsiImport from "ansi-to-react";
 
 // Handle CJS interop — Vite may double-wrap the default export
-const Ansi =
+export const Ansi =
   typeof AnsiImport === "function"
     ? AnsiImport
     : // oxlint-disable-next-line typescript/consistent-type-assertions -- CJS/ESM interop: Vite may double-wrap ansi-to-react's default as { default: Component }, but TS types the import as the component itself.
       (AnsiImport as unknown as { default: typeof AnsiImport }).default;
 
+import { LOG_LEVEL_META } from "@everr/telemetry-explorer/logs";
 import { buttonVariants } from "@everr/ui/components/button";
 import { virtuosoScrollAreaComponents } from "@everr/ui/components/scroll-area";
 import { formatClock } from "@everr/ui/lib/timestamp";
 import { cn } from "@everr/ui/lib/utils";
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import type { LogEntry } from "#app/data/runs/schemas.ts";
-import { computeVisibleLines, getMarkerClass, parseLogs } from "#app/lib/log-parser.ts";
+import {
+  computeVisibleLines,
+  getMarkerClass,
+  type MarkerType,
+  parseLogs,
+} from "#app/lib/log-parser.ts";
+
+// The same level accent as a row of the Logs explorer, for GitHub's annotated lines.
+const MARKER_ACCENT: Partial<Record<MarkerType, string>> = {
+  error: LOG_LEVEL_META.error.dotClassName,
+  warning: LOG_LEVEL_META.warning.dotClassName,
+  notice: LOG_LEVEL_META.info.dotClassName,
+};
+
+function Accent({ type }: { type: MarkerType | undefined }) {
+  const accent = type ? MARKER_ACCENT[type] : undefined;
+  return accent ? (
+    <span className={cn("absolute top-px bottom-px left-0 w-[3px]", accent)} />
+  ) : null;
+}
+
+// Line number, then the time, as the Logs explorer puts its time first.
+const TIME = "text-muted-foreground select-none pr-3 tabular-nums";
+const ROW = "relative grid w-full items-start px-1 py-0.5 leading-4";
 
 interface LogViewerProps {
   logs: LogEntry[];
@@ -27,6 +51,8 @@ interface LogViewerProps {
   isLoadingNext?: boolean;
   /** Offset of the first log in the full dataset (for correct line numbering) */
   lineOffset?: number;
+  /** Controls for the header, right-aligned, such as a link to the Logs explorer. */
+  actions?: ReactNode;
   /** Whether to scroll to the bottom on initial load (false when anchored) */
   initialScrollToBottom?: boolean;
 }
@@ -39,6 +65,7 @@ export function LogViewer({
   isLoadingPrevious,
   isLoadingNext,
   lineOffset = 0,
+  actions,
   initialScrollToBottom = true,
 }: LogViewerProps) {
   const { lines, groups } = useMemo(() => parseLogs(logs), [logs]);
@@ -104,43 +131,41 @@ export function LogViewer({
 
       const isAnchored = anchoredLine === lineNumber;
 
+      const lineLink = (stopPropagation: boolean) => (
+        <a
+          href={`#L${lineNumber}`}
+          onClick={(e) => {
+            if (stopPropagation) e.stopPropagation();
+            handleLineClick(lineNumber, e);
+          }}
+          className="text-muted-foreground hover:text-foreground pr-2 text-right select-none"
+        >
+          {lineNumber}
+        </a>
+      );
+      const rowState = isAnchored ? "bg-muted/70" : "hover:bg-muted/50";
+
       if (line.isGroupStart && group) {
         const isCollapsed = collapsed.has(group.id);
         return (
           <button
             type="button"
-            className={cn(
-              "grid w-full items-center px-1 py-px text-left",
-              isAnchored ? "bg-yellow-500/20" : "hover:bg-muted cursor-pointer",
-            )}
-            style={{
-              gridTemplateColumns: `40px ${indentLevel * 16}px 16px 1fr auto`,
-            }}
+            className={cn(ROW, "cursor-pointer text-left", rowState)}
+            style={{ gridTemplateColumns: `40px auto ${indentLevel * 16}px 16px 1fr` }}
             onClick={() => toggleGroup(group.id)}
           >
-            <a
-              href={`#L${lineNumber}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleLineClick(lineNumber, e);
-              }}
-              className="text-muted-foreground select-none pr-2 text-right hover:text-foreground"
-            >
-              {lineNumber}
-            </a>
+            {lineLink(true)}
+            <span className={TIME}>{formatClock(line.timestamp)}</span>
             <span />
             <ChevronRight
               className={cn(
-                "size-3 shrink-0 transition-transform duration-200 ease-out",
+                "mt-0.5 size-3 shrink-0 transition-transform duration-200 ease-out",
                 !isCollapsed && "rotate-90",
               )}
             />
             <Ansi useClasses linkify>
               {line.body}
             </Ansi>
-            <span className="text-muted-foreground select-none pl-2">
-              {formatClock(line.timestamp)}
-            </span>
           </button>
         );
       }
@@ -148,67 +173,39 @@ export function LogViewer({
       if (hasGroups) {
         const groupInfo = lineToGroup.get(index);
         const hideTimestamp = groupInfo && groupsWithUniformTimestamps.has(groupInfo.groupId);
-
         return (
           <div
-            className={cn(
-              "grid whitespace-pre-wrap px-1 py-px",
-              "hover:bg-muted",
-              getMarkerClass(line.markerType),
-              isAnchored && "bg-yellow-500/20",
-            )}
-            style={{
-              gridTemplateColumns: `40px ${indentLevel * 16}px 16px 1fr auto`,
-            }}
+            className={cn(ROW, "whitespace-pre-wrap", getMarkerClass(line.markerType), rowState)}
+            style={{ gridTemplateColumns: `40px auto ${indentLevel * 16}px 16px 1fr` }}
           >
-            <a
-              href={`#L${lineNumber}`}
-              onClick={(e) => handleLineClick(lineNumber, e)}
-              className="text-muted-foreground select-none pr-2 text-right hover:text-foreground"
-            >
-              {lineNumber}
-            </a>
+            <Accent type={line.markerType} />
+            {lineLink(false)}
+            <span className={cn(TIME, hideTimestamp && "invisible")}>
+              {formatClock(line.timestamp)}
+            </span>
             <span />
             <span />
             <Ansi useClasses linkify>
               {line.body}
             </Ansi>
-            {hideTimestamp ? (
-              <span />
-            ) : (
-              <span className="text-muted-foreground select-none pl-2">
-                {formatClock(line.timestamp)}
-              </span>
-            )}
           </div>
         );
       }
 
       return (
         <div
-          className={cn(
-            "grid whitespace-pre-wrap px-1 py-px",
-            getMarkerClass(line.markerType),
-            isAnchored ? "bg-yellow-500/20" : "hover:bg-muted",
-          )}
+          className={cn(ROW, "whitespace-pre-wrap", getMarkerClass(line.markerType), rowState)}
           style={{
-            gridTemplateColumns: `40px 1fr auto`,
-            paddingLeft: `${indentLevel * 16}px`,
+            gridTemplateColumns: `40px auto 1fr`,
+            paddingLeft: `${indentLevel * 16 + 4}px`,
           }}
         >
-          <a
-            href={`#L${lineNumber}`}
-            onClick={(e) => handleLineClick(lineNumber, e)}
-            className="text-muted-foreground select-none pr-2 text-right hover:text-foreground"
-          >
-            {lineNumber}
-          </a>
+          <Accent type={line.markerType} />
+          {lineLink(false)}
+          <span className={TIME}>{formatClock(line.timestamp)}</span>
           <Ansi useClasses linkify>
             {line.body}
           </Ansi>
-          <span className="text-muted-foreground select-none pl-2">
-            {formatClock(line.timestamp)}
-          </span>
         </div>
       );
     },
@@ -269,7 +266,8 @@ export function LogViewer({
       <div className="flex min-h-9 items-center justify-between border-b px-3 py-1.5">
         {stepName && <span className="text-xs font-medium">{stepName}</span>}
         {!stepName && <span />}
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1">
+          {actions}
           {groups.length > 0 && (
             <>
               <button
@@ -300,7 +298,7 @@ export function LogViewer({
       </div>
 
       {/* Virtualized log content */}
-      <div className="bg-muted/50 min-h-0 flex-1 font-mono text-xs">
+      <div className="min-h-0 flex-1 font-mono text-[0.75rem]">
         <Virtuoso
           // The scroller renders a ScrollArea root that needs a definite
           // height of its own; virtuoso's `height: 100%` reaches the viewport

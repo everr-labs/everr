@@ -7,7 +7,7 @@ export const Route = createFileRoute(
   component: PaddedLayout,
 });
 
-// Standard-inset pages (settings, home, cost analysis, ...). Owns its own
+// Standard-inset pages (settings, home, ...). Owns its own
 // scroll because the shared `_dashboard` column is `overflow-hidden`.
 function PaddedLayout() {
   return (

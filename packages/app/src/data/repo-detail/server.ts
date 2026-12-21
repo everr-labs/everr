@@ -1,6 +1,14 @@
 import { parseExactTimeRange } from "@everr/ui/lib/time-range";
 import { createAuthenticatedServerFn } from "#app/lib/serverFn.ts";
 import {
+  type RunRootRow,
+  resourceAttribute,
+  runStartedAt,
+  runRootsSql,
+  RAN,
+  STEP_NUMBER,
+} from "../run-query-helpers";
+import {
   type ActiveBranch,
   RepoDetailInputSchema,
   type RepoDurationPoint,
@@ -10,6 +18,13 @@ import {
   type TopFailingJob,
 } from "./schemas";
 
+// This repository's finished runs in the range, one row per run.
+const REPO_RUNS = runRootsSql([
+  "Timestamp >= {fromTime:String}",
+  "Timestamp <= {toTime:String}",
+  `${resourceAttribute("vcs.repository.name")} = {repo:String}`,
+]);
+
 export const getRepoStats = createAuthenticatedServerFn({
   method: "GET",
 })
@@ -17,44 +32,25 @@ export const getRepoStats = createAuthenticatedServerFn({
   .handler(async ({ data: { timeRange, repo }, context: { clickhouse } }) => {
     const { fromISO, toISO } = parseExactTimeRange(timeRange);
 
+    // A skipped run never ran, so it has no duration to average.
     const sql = `
 			SELECT
-				count(*) as totalRuns,
-				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(*), 0), 1) as successRate,
-				avg(duration) as avgDuration
-			FROM (
-				SELECT
-					toString(ResourceAttributes.\`cicd.pipeline.run.id\`) as run_id,
-					anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
-					max(Duration) / 1000000 as duration
-				FROM traces
-				WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
-					AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
-					AND toString(ResourceAttributes.\`cicd.pipeline.run.id\`) != ''
-					AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
-					AND toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`) != ''
-				GROUP BY run_id
-			)
+				count() as totalRuns,
+				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(), 0), 1) as successRate,
+				avgIf(durationMs, ${RAN}) as avgDuration
+			FROM (${REPO_RUNS})
 		`;
 
     const result = await clickhouse.query<{
       totalRuns: string;
-      successRate: string;
-      avgDuration: string;
+      successRate: string | null;
+      avgDuration: string | null;
     }>(sql, { repo, fromTime: fromISO, toTime: toISO });
 
-    if (result.length === 0) {
-      return {
-        totalRuns: 0,
-        successRate: 0,
-        avgDuration: 0,
-      } satisfies RepoStats;
-    }
-
     return {
-      totalRuns: Number(result[0].totalRuns),
-      successRate: Number(result[0].successRate) || 0,
-      avgDuration: Number(result[0].avgDuration),
+      totalRuns: Number(result[0]?.totalRuns ?? 0),
+      successRate: Number(result[0]?.successRate) || 0,
+      avgDuration: Number(result[0]?.avgDuration) || 0,
     } satisfies RepoStats;
   });
 
@@ -67,23 +63,12 @@ export const getRepoSuccessRateTrend = createAuthenticatedServerFn({
 
     const sql = `
 			SELECT
-				date,
-				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(*), 0), 1) as successRate,
-				count(*) as totalRuns,
+				toDate(startedAt) as date,
+				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(), 0), 1) as successRate,
+				count() as totalRuns,
 				countIf(conclusion = 'success') as successCount,
 				countIf(conclusion = 'failure') as failureCount
-			FROM (
-				SELECT
-					toDate(max(Timestamp)) as date,
-					toString(ResourceAttributes.\`cicd.pipeline.run.id\`) as run_id,
-					anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion
-				FROM traces
-				WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
-					AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
-					AND toString(ResourceAttributes.\`cicd.pipeline.run.id\`) != ''
-					AND toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`) != ''
-				GROUP BY run_id
-			)
+			FROM (${REPO_RUNS})
 			GROUP BY date
 			ORDER BY date ASC WITH FILL FROM toDate({fromTime:String}) TO toDate({toTime:String}) + 1
 		`;
@@ -112,30 +97,27 @@ export const getRepoDurationTrend = createAuthenticatedServerFn({
   .handler(async ({ data: { timeRange, repo }, context: { clickhouse } }) => {
     const { fromISO, toISO } = parseExactTimeRange(timeRange);
 
+    // Run wall-clock time, from start to finish. Skipped runs never ran.
     const sql = `
 			SELECT
-				toDate(Timestamp) as date,
-				quantile(0.5)(Duration) / 1000000 as p50Duration,
-				quantile(0.95)(Duration) / 1000000 as p95Duration
-			FROM traces
-			WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
-				AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
-				AND toString(ResourceAttributes.\`cicd.pipeline.task.run.id\`) != ''
-				AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
+				toDate(startedAt) as date,
+				quantileIf(0.5)(durationMs, ${RAN}) as p50Duration,
+				quantileIf(0.95)(durationMs, ${RAN}) as p95Duration
+			FROM (${REPO_RUNS})
 			GROUP BY date
 			ORDER BY date ASC WITH FILL FROM toDate({fromTime:String}) TO toDate({toTime:String}) + 1
 		`;
 
     const result = await clickhouse.query<{
       date: string;
-      p50Duration: string;
-      p95Duration: string;
+      p50Duration: string | null;
+      p95Duration: string | null;
     }>(sql, { repo, fromTime: fromISO, toTime: toISO });
 
     return result.map((row) => ({
       date: row.date,
-      p50Duration: Number(row.p50Duration),
-      p95Duration: Number(row.p95Duration),
+      p50Duration: Number(row.p50Duration) || 0,
+      p95Duration: Number(row.p95Duration) || 0,
     })) satisfies RepoDurationPoint[];
   });
 
@@ -146,43 +128,18 @@ export const getRepoRecentRuns = createAuthenticatedServerFn({
   .handler(async ({ data: { timeRange, repo }, context: { clickhouse } }) => {
     const { fromISO, toISO } = parseExactTimeRange(timeRange);
 
-    const sql = `
-			SELECT
-				TraceId as trace_id,
-				anyLast(toString(ResourceAttributes.\`cicd.pipeline.run.id\`)) as run_id,
-				anyLast(toString(ResourceAttributes.\`cicd.pipeline.name\`)) as workflowName,
-				anyLast(toString(ResourceAttributes.\`vcs.ref.head.name\`)) as branch,
-				anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
-				max(Timestamp) as timestamp,
-				anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.sender.login\`)) as sender
-			FROM traces
-			WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
-				AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
-				AND toString(ResourceAttributes.\`cicd.pipeline.run.id\`) != ''
-				AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
-				AND toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`) != ''
-			GROUP BY trace_id
-			ORDER BY timestamp DESC
-			LIMIT 20
-		`;
-
-    const result = await clickhouse.query<{
-      trace_id: string;
-      run_id: string;
-      workflowName: string;
-      branch: string;
-      conclusion: string;
-      timestamp: string;
-      sender: string;
-    }>(sql, { repo, fromTime: fromISO, toTime: toISO });
+    const result = await clickhouse.query<RunRootRow>(
+      `SELECT * FROM (${REPO_RUNS}) ORDER BY startedAt DESC, traceId LIMIT 20`,
+      { repo, fromTime: fromISO, toTime: toISO },
+    );
 
     return result.map((row) => ({
-      traceId: row.trace_id,
-      runId: row.run_id,
+      traceId: row.traceId,
+      runId: row.runId,
       workflowName: row.workflowName || "Workflow",
       branch: row.branch,
       conclusion: row.conclusion,
-      timestamp: row.timestamp,
+      timestamp: runStartedAt(row),
       sender: row.sender,
     })) satisfies RepoRecentRun[];
   });
@@ -209,7 +166,7 @@ export const getTopFailingJobs = createAuthenticatedServerFn({
 			WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
 				AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
 				AND toString(ResourceAttributes.\`cicd.pipeline.task.name\`) != ''
-				AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
+				AND ${STEP_NUMBER} = ''
 			GROUP BY jobName
 			HAVING failureCount > 0
 			ORDER BY failureCount DESC
@@ -243,29 +200,15 @@ export const getActiveBranches = createAuthenticatedServerFn({
     const sql = `
 			SELECT
 				branch,
-				argMax(conclusion, timestamp) as latestConclusion,
-				argMax(trace_id, timestamp) as latestTraceId,
-				argMax(run_id, timestamp) as latestRunId,
-				max(timestamp) as latestTimestamp,
-				count(*) as totalRuns,
-				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(*), 0), 1) as successRate
-			FROM (
-				SELECT
-					toString(ResourceAttributes.\`vcs.ref.head.name\`) as branch,
-					TraceId as trace_id,
-					anyLast(toString(ResourceAttributes.\`cicd.pipeline.run.id\`)) as run_id,
-					anyLast(toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`)) as conclusion,
-					max(Timestamp) as timestamp
-				FROM traces
-				WHERE Timestamp >= {fromTime:String} AND Timestamp <= {toTime:String}
-					AND toString(ResourceAttributes.\`vcs.repository.name\`) = {repo:String}
-					AND toString(ResourceAttributes.\`cicd.pipeline.run.id\`) != ''
-					AND toString(SpanAttributes.\`everr.github.workflow_job_step.number\`) = ''
-					AND toString(ResourceAttributes.\`cicd.pipeline.task.run.result\`) != ''
-				GROUP BY branch, trace_id
-			)
+				argMax(conclusion, startedAt) as latestConclusion,
+				argMax(traceId, startedAt) as latestTraceId,
+				argMax(runId, startedAt) as latestRunId,
+				max(startedAt) as latestStartedAt,
+				count() as totalRuns,
+				round(countIf(conclusion = 'success') * 100.0 / nullIf(count(), 0), 1) as successRate
+			FROM (${REPO_RUNS})
 			GROUP BY branch
-			ORDER BY latestTimestamp DESC
+			ORDER BY latestStartedAt DESC
 			LIMIT 20
 		`;
 
@@ -274,7 +217,7 @@ export const getActiveBranches = createAuthenticatedServerFn({
       latestConclusion: string;
       latestTraceId: string;
       latestRunId: string;
-      latestTimestamp: string;
+      latestStartedAt: string;
       totalRuns: string;
       successRate: string;
     }>(sql, { repo, fromTime: fromISO, toTime: toISO });
@@ -284,7 +227,7 @@ export const getActiveBranches = createAuthenticatedServerFn({
       latestConclusion: row.latestConclusion,
       latestTraceId: row.latestTraceId,
       latestRunId: row.latestRunId,
-      latestTimestamp: row.latestTimestamp,
+      latestTimestamp: row.latestStartedAt,
       totalRuns: Number(row.totalRuns),
       successRate: Number(row.successRate) || 0,
     })) satisfies ActiveBranch[];

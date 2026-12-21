@@ -26,6 +26,21 @@ job estimated cost = job billed minutes * runner rate
 workflow estimated cost = sum(job estimated cost for every job)
 ```
 
+## Which runners have a price
+
+Everr only prices runners whose price it knows for sure:
+
+- **GitHub-hosted runners** asked for by one of GitHub's own labels, such as
+  `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, `macos-15` or
+  `macos-15-xlarge`, at GitHub's list price.
+- **Self-hosted runners**, any job whose labels include `self-hosted`, at $0.
+
+Every other runner is left out of the cost: larger Linux and Windows runners,
+which your organization names itself, and runners from other providers, which
+set their own prices. Where a cost leaves some runner time out, it shows a `+`
+and says how many runner minutes it left out. Where no runner time has a known
+price, the cost shows `-`. Runner minutes always count every runner.
+
 ## Why parallel jobs don't save money
 
 Parallel jobs do not make billing minutes disappear. If a workflow has five
@@ -48,8 +63,7 @@ minute on its own.
 
 ## Why Everr's cost is an estimate
 
-Runner type matters too. Standard Linux, Windows, macOS, larger, GPU, ARM, and
-third-party hosted runners all have different rates. Public repositories,
+Everr uses list prices. Public repositories,
 included plan minutes, enterprise discounts, budgets, and storage charges can
 change what appears on your final provider invoice, so Everr treats cost as an
 estimate from runner usage rather than as the billing source of truth.

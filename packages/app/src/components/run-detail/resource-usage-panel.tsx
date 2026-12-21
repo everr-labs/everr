@@ -5,7 +5,7 @@ import { cn } from "@everr/ui/lib/utils";
 import { useMemo } from "react";
 import { seriesValueAxis } from "#app/components/dashboards/visualizations/echarts/axis.ts";
 import { createValueFormatter } from "#app/components/dashboards/visualizations/value-format.ts";
-import type { JobResourceUsage, ResourceUsagePoint } from "#app/data/resource-usage.ts";
+import type { JobResourceUsage, ResourceUsagePoint } from "#app/data/resource-usage/schemas.ts";
 import { formatBytes, formatPercent } from "#app/lib/formatting.ts";
 
 interface ResourceUsagePanelProps {

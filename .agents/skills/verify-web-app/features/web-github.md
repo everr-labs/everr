@@ -12,7 +12,7 @@ Admins connect GitHub from `/settings/organization/integrations`: `Install GitHu
 - `gh-webhook-bad-signature` POST with a wrong signature returns `401 invalid signature`.
 - `gh-webhook-accepted` a correctly signed `workflow_run` returns `202`, and the worker runs `github-events/collector` for it.
 - `gh-webhook-unlinked-dropped` for an installation not linked to an org, no CI span reaches ClickHouse.
-- `gh-linked-runs` a linked installation's runs appear on `/runs` (blocked).
+- `gh-linked-runs` a linked installation's runs appear on `/cicd` (blocked).
 
 ## How to get to it (user POV)
 

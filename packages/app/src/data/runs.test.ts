@@ -6,7 +6,7 @@ vi.mock("#app/lib/clickhouse.ts", () => ({
 }));
 
 import { query } from "#app/lib/clickhouse.ts";
-import { getRunJobs, getRunSpans, getStepLogs } from "./runs/server";
+import { getRunSpans, getStepLogs } from "./runs/server";
 
 const mockedQuery = vi.mocked(query);
 
@@ -14,82 +14,47 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("getRunJobs", () => {
-  it("queries job durations from max(Duration)", async () => {
-    mockedQuery.mockResolvedValue([
-      {
-        jobId: "job-1",
-        name: "build",
-        conclusion: "success",
-        duration: "1200",
-      },
-    ]);
-
-    const result = await getRunJobs({ data: "trace-1" });
-
-    expect(mockedQuery).toHaveBeenCalledTimes(1);
-    expect(mockedQuery.mock.calls[0]?.[0]).toContain("max(Duration) / 1000000 as duration");
-    expect(mockedQuery.mock.calls[0]?.[0]).toContain("WHERE TraceId = {traceId:String}");
-    expect(result).toEqual([
-      {
-        jobId: "job-1",
-        name: "build",
-        conclusion: "success",
-        duration: 1200,
-      },
-    ]);
-  });
-});
-
 describe("getRunSpans", () => {
-  it("maps a step span from the query result", async () => {
+  it("maps spans and gives skipped ones no duration", async () => {
     mockedQuery.mockResolvedValue([
       {
-        spanId: "suite-span",
-        parentSpanId: "step-span",
-        name: "formatDuration",
-        startTime: "1000",
-        endTime: "2000",
+        spanId: "step-span",
+        parentSpanId: "job-span",
+        name: "Run tests",
         duration: "1000",
         conclusion: "success",
-        jobId: "job-1",
         jobName: "test",
-        stepNumber: "3",
-        createdAt: "",
-        startedAt: "",
-        headBranch: "",
-        headSha: "",
-        runnerName: "",
-        labels: "",
-        sender: "",
-        runAttempt: "",
-        htmlUrl: "",
+      },
+      {
+        spanId: "root-span",
+        parentSpanId: "",
+        name: "CI",
+        duration: "0",
+        conclusion: "skip",
+        jobName: "",
       },
     ]);
 
     const result = await getRunSpans({ data: "trace-1" });
 
     expect(mockedQuery).toHaveBeenCalledTimes(1);
+    expect(mockedQuery.mock.calls[0]?.[0]).toContain("lowerUTF8(StatusMessage) = 'skip'");
     expect(result).toEqual([
       {
-        spanId: "suite-span",
-        parentSpanId: "step-span",
-        name: "formatDuration",
-        startTime: 1000,
-        endTime: 2000,
+        spanId: "step-span",
+        parentSpanId: "job-span",
+        name: "Run tests",
         duration: 1000,
         conclusion: "success",
-        jobId: "job-1",
         jobName: "test",
-        stepNumber: "3",
-        queueTime: undefined,
-        headBranch: undefined,
-        headSha: undefined,
-        runnerName: undefined,
-        labels: undefined,
-        sender: undefined,
-        runAttempt: undefined,
-        htmlUrl: undefined,
+      },
+      {
+        spanId: "root-span",
+        parentSpanId: "",
+        name: "CI",
+        duration: 0,
+        conclusion: "skip",
+        jobName: undefined,
       },
     ]);
   });

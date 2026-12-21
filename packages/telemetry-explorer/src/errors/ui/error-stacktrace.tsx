@@ -1,6 +1,6 @@
 import { CodeBlock } from "@everr/ui/components/code-block";
 import { CopyValueButton } from "@everr/ui/components/detail-panel";
-import { ErrorDetailSection } from "./error-detail-section";
+import { DetailSection } from "@everr/ui/components/detail-section";
 
 /**
  * A stack trace as the runtime wrote it. The text is free-form and each
@@ -22,22 +22,22 @@ export function ErrorStacktrace({
   if (stacktrace.trim().length === 0) {
     if (!emptyText) return null;
     return (
-      <ErrorDetailSection title={title}>
+      <DetailSection title={title}>
         <p className="text-muted-foreground text-xs">{emptyText}</p>
-      </ErrorDetailSection>
+      </DetailSection>
     );
   }
 
   const copyValue = message ? `${message}\n\n${stacktrace}` : stacktrace;
 
   return (
-    <ErrorDetailSection
+    <DetailSection
       title={title}
       actions={<CopyValueButton value={copyValue} className="opacity-100" />}
     >
       <CodeBlock className="bg-muted/20 max-h-[32rem] rounded-md border">
         <code className="font-mono">{stacktrace}</code>
       </CodeBlock>
-    </ErrorDetailSection>
+    </DetailSection>
   );
 }

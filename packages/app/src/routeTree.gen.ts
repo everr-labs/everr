@@ -63,7 +63,7 @@ import { Route as AuthenticatedSettingsOrganizationAppAccessMembersRouteImport }
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd'
 import { Route as ApiCliResourcesKindProjectSlugRouteImport } from './routes/api/cli/resources/$kind/$project/$slug'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/logs'
@@ -71,13 +71,11 @@ import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreM
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreProfilesRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/profiles'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/index'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/cost-analysis'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/repos'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/route'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/route'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/index'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/route'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/index'
 import { Route as ApiCliResourcesKindProjectSlugAdoptRouteImport } from './routes/api/cli/resources/$kind/$project/$slug/adopt'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors.$fingerprint'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesDottraceIdRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces.$traceId'
@@ -88,19 +86,21 @@ import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewa
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/get-started'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/index'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/route'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project.$slug'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in.$slug'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/index'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project.$slug.index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in.$slug.index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotindexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project.$slug.index'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project.$slug.$'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/index'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/route'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotpanelDotpanelKeyRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project.$slug.panel.$panelKey'
 import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotpanelDotpanelKeyRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in.$slug.panel.$panelKey'
-import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/index'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName_/jobs/$jobName'
+import { Route as AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRouteImport } from './routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
 
 const routes_authenticatedRoute = routes_authenticatedRouteImport.update({
   id: '/_authenticated',
@@ -401,10 +401,10 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRoute =
         AuthenticatedOrganizationDashboardAppAccessProvisionedRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteImport.update({
-    id: '/runs',
-    path: '/runs',
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteImport.update({
+    id: '/cicd',
+    path: '/cicd',
     getParentRoute: () =>
       AuthenticatedOrganizationDashboardAppAccessProvisionedRoute,
   } as any)
@@ -468,15 +468,6 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute =
         AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRouteImport.update(
-    {
-      id: '/cost-analysis',
-      path: '/cost-analysis',
-      getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute,
-    } as any,
-  )
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute =
   AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRouteImport.update(
     {
@@ -513,22 +504,13 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksR
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRouteImport.update(
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRouteImport.update(
     {
       id: '/',
       path: '/',
       getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute,
-    } as any,
-  )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteImport.update(
-    {
-      id: '/$traceId',
-      path: '/$traceId',
-      getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute,
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute,
     } as any,
   )
 const ApiCliResourcesKindProjectSlugAdoptRoute =
@@ -618,31 +600,13 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksG
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRouteImport.update(
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteImport.update(
     {
-      id: '/',
-      path: '/',
+      id: '/runs/$traceId',
+      path: '/runs/$traceId',
       getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute,
-    } as any,
-  )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRouteImport.update(
-    {
-      id: '/trace',
-      path: '/trace',
-      getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute,
-    } as any,
-  )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRouteImport.update(
-    {
-      id: '/workflows/$repo/$workflowName',
-      path: '/workflows/$repo/$workflowName',
-      getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute,
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute,
     } as any,
   )
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRoute =
@@ -661,6 +625,24 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboard
       path: '/built-in/$slug',
       getParentRoute: () =>
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRoute,
+    } as any,
+  )
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRouteImport.update(
+    {
+      id: '/',
+      path: '/',
+      getParentRoute: () =>
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute,
+    } as any,
+  )
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRouteImport.update(
+    {
+      id: '/workflows/$repo/$workflowName',
+      path: '/workflows/$repo/$workflowName',
+      getParentRoute: () =>
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute,
     } as any,
   )
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute =
@@ -699,13 +681,13 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksP
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRouteImport.update(
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteImport.update(
     {
-      id: '/jobs/$jobId/',
-      path: '/jobs/$jobId/',
+      id: '/jobs/$jobId',
+      path: '/jobs/$jobId',
       getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute,
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute,
     } as any,
   )
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotpanelDotpanelKeyRoute =
@@ -726,13 +708,31 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboard
         AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRoute,
     } as any,
   )
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRouteImport.update(
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRouteImport.update(
     {
-      id: '/jobs/$jobId/steps/$stepNumber',
-      path: '/jobs/$jobId/steps/$stepNumber',
+      id: '/',
+      path: '/',
       getParentRoute: () =>
-        AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute,
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute,
+    } as any,
+  )
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRouteImport.update(
+    {
+      id: '/workflows/$repo/$workflowName_/jobs/$jobName',
+      path: '/workflows/$repo/$workflowName/jobs/$jobName',
+      getParentRoute: () =>
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute,
+    } as any,
+  )
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRouteImport.update(
+    {
+      id: '/steps/$stepNumber',
+      path: '/steps/$stepNumber',
+      getParentRoute: () =>
+        AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute,
     } as any,
   )
 
@@ -780,43 +780,43 @@ export interface FileRoutesByFullPath {
   '/settings/organization/general': typeof AuthenticatedSettingsOrganizationAppAccessGeneralRoute
   '/settings/organization/integrations': typeof AuthenticatedSettingsOrganizationAppAccessIntegrationsRoute
   '/settings/organization/members': typeof AuthenticatedSettingsOrganizationAppAccessMembersRoute
-  '/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
+  '/cicd': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteWithChildren
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteWithChildren
   '/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteWithChildren
-  '/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteWithChildren
   '/errors': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteWithChildren
   '/logs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRoute
   '/metrics': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreMetricsRoute
   '/profiles': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreProfilesRoute
   '/traces': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesRouteWithChildren
-  '/cost-analysis': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute
   '/repos': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute
   '/alerts': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsRouteWithChildren
   '/api/cli/resources/$kind/$project/$slug/adopt': typeof ApiCliResourcesKindProjectSlugAdoptRoute
-  '/runs/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute
+  '/cicd/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute
+  '/cicd/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteWithChildren
   '/errors/$fingerprint': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRoute
   '/traces/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesDottraceIdRoute
   '/alerts/notifications': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsNotificationsRoute
   '/alerts/silences': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsSilencesRoute
   '/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
-  '/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
   '/alerts/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/dashboards/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/runbooks/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
-  '/runs/$traceId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute
-  '/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
   '/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteWithChildren
   '/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteWithChildren
+  '/cicd/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute
+  '/cicd/runs/$traceId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute
+  '/cicd/runs/$traceId/jobs/$jobId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteWithChildren
   '/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/dashboards/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/dashboards/built-in/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
   '/runbooks/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotindexRoute
-  '/runs/$traceId/jobs/$jobId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute
   '/dashboards/$project/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotpanelDotpanelKeyRoute
   '/dashboards/built-in/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotpanelDotpanelKeyRoute
-  '/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute
+  '/cicd/workflows/$repo/$workflowName/jobs/$jobName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute
+  '/cicd/runs/$traceId/jobs/$jobId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute
+  '/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute
@@ -866,30 +866,29 @@ export interface FileRoutesByTo {
   '/metrics': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreMetricsRoute
   '/profiles': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreProfilesRoute
   '/traces': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesRouteWithChildren
-  '/cost-analysis': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute
   '/repos': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute
   '/api/cli/resources/$kind/$project/$slug/adopt': typeof ApiCliResourcesKindProjectSlugAdoptRoute
-  '/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute
+  '/cicd': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute
   '/errors/$fingerprint': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRoute
   '/traces/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesDottraceIdRoute
   '/alerts/notifications': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsNotificationsRoute
   '/alerts/silences': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsSilencesRoute
   '/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
-  '/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
   '/alerts': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
-  '/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute
-  '/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
+  '/cicd/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute
+  '/cicd/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute
   '/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
   '/runbooks/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotindexRoute
-  '/runs/$traceId/jobs/$jobId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute
   '/dashboards/$project/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotpanelDotpanelKeyRoute
   '/dashboards/built-in/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotpanelDotpanelKeyRoute
-  '/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute
+  '/cicd/workflows/$repo/$workflowName/jobs/$jobName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute
+  '/cicd/runs/$traceId/jobs/$jobId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute
+  '/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -947,44 +946,44 @@ export interface FileRoutesById {
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWithChildren
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteWithChildren
   '/api/cli/resources/$kind/$project/$slug': typeof ApiCliResourcesKindProjectSlugRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteWithChildren
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/logs': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreLogsRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/metrics': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreMetricsRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/profiles': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreProfilesRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesRouteWithChildren
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/cost-analysis': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/repos': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsRouteWithChildren
   '/api/cli/resources/$kind/$project/$slug/adopt': typeof ApiCliResourcesKindProjectSlugAdoptRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors/$fingerprint': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreErrorsDotfingerprintRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces/$traceId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreTracesDottraceIdRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/notifications': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsNotificationsRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/silences': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsSilencesRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsGetStartedRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableAlertsIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksIndexRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteWithChildren
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteWithChildren
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/$': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotindexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotindexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotindexRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsProjectDotslugDotpanelDotpanelKeyRoute
   '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/panel/$panelKey': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotpanelDotpanelKeyRoute
-  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName_/jobs/$jobName': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute
+  '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber': typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1032,43 +1031,43 @@ export interface FileRouteTypes {
     | '/settings/organization/general'
     | '/settings/organization/integrations'
     | '/settings/organization/members'
-    | '/runs'
+    | '/cicd'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/dashboards'
     | '/runbooks'
-    | '/runs/$traceId'
     | '/errors'
     | '/logs'
     | '/metrics'
     | '/profiles'
     | '/traces'
-    | '/cost-analysis'
     | '/repos'
     | '/alerts'
     | '/api/cli/resources/$kind/$project/$slug/adopt'
-    | '/runs/'
+    | '/cicd/'
+    | '/cicd/runs/$traceId'
     | '/errors/$fingerprint'
     | '/traces/$traceId'
     | '/alerts/notifications'
     | '/alerts/silences'
     | '/dashboards/get-started'
     | '/runbooks/get-started'
-    | '/runs/$traceId/trace'
     | '/alerts/'
     | '/dashboards/'
     | '/runbooks/'
-    | '/runs/$traceId/'
-    | '/workflows/$repo/$workflowName'
     | '/dashboards/$project/$slug'
     | '/dashboards/built-in/$slug'
+    | '/cicd/workflows/$repo/$workflowName'
+    | '/cicd/runs/$traceId/'
+    | '/cicd/runs/$traceId/jobs/$jobId'
     | '/runbooks/$project/$slug/$'
     | '/dashboards/$project/$slug/'
     | '/dashboards/built-in/$slug/'
     | '/runbooks/$project/$slug/'
-    | '/runs/$traceId/jobs/$jobId/'
     | '/dashboards/$project/$slug/panel/$panelKey'
     | '/dashboards/built-in/$slug/panel/$panelKey'
-    | '/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+    | '/cicd/workflows/$repo/$workflowName/jobs/$jobName'
+    | '/cicd/runs/$traceId/jobs/$jobId/'
+    | '/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1118,30 +1117,29 @@ export interface FileRouteTypes {
     | '/metrics'
     | '/profiles'
     | '/traces'
-    | '/cost-analysis'
     | '/repos'
     | '/api/cli/resources/$kind/$project/$slug/adopt'
-    | '/runs'
+    | '/cicd'
     | '/errors/$fingerprint'
     | '/traces/$traceId'
     | '/alerts/notifications'
     | '/alerts/silences'
     | '/dashboards/get-started'
     | '/runbooks/get-started'
-    | '/runs/$traceId/trace'
     | '/alerts'
     | '/dashboards'
     | '/runbooks'
-    | '/runs/$traceId'
-    | '/workflows/$repo/$workflowName'
+    | '/cicd/workflows/$repo/$workflowName'
+    | '/cicd/runs/$traceId'
     | '/runbooks/$project/$slug/$'
     | '/dashboards/$project/$slug'
     | '/dashboards/built-in/$slug'
     | '/runbooks/$project/$slug'
-    | '/runs/$traceId/jobs/$jobId'
     | '/dashboards/$project/$slug/panel/$panelKey'
     | '/dashboards/built-in/$slug/panel/$panelKey'
-    | '/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+    | '/cicd/workflows/$repo/$workflowName/jobs/$jobName'
+    | '/cicd/runs/$traceId/jobs/$jobId'
+    | '/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
   id:
     | '__root__'
     | '/_authenticated'
@@ -1198,44 +1196,44 @@ export interface FileRouteTypes {
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd'
     | '/api/cli/resources/$kind/$project/$slug'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/logs'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/metrics'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/profiles'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/cost-analysis'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/repos'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts'
     | '/api/cli/resources/$kind/$project/$slug/adopt'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/errors/$fingerprint'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_explore/traces/$traceId'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/notifications'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/silences'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/get-started'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/get-started'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/alerts/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/$'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/runbooks/$project/$slug/'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/panel/$panelKey'
     | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/built-in/$slug/panel/$panelKey'
-    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName_/jobs/$jobName'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/'
+    | '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1636,11 +1634,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs'
-      path: '/runs'
-      fullPath: '/runs'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteImport
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd'
+      path: '/cicd'
+      fullPath: '/cicd'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRoute
     }
     '/api/cli/resources/$kind/$project/$slug': {
@@ -1692,13 +1690,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/cost-analysis': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/cost-analysis'
-      path: '/cost-analysis'
-      fullPath: '/cost-analysis'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute
-    }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/repos': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/repos'
       path: '/repos'
@@ -1727,19 +1718,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/'
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/'
       path: '/'
-      fullPath: '/runs/'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute
-    }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId'
-      path: '/$traceId'
-      fullPath: '/runs/$traceId'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute
+      fullPath: '/cicd/'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute
     }
     '/api/cli/resources/$kind/$project/$slug/adopt': {
       id: '/api/cli/resources/$kind/$project/$slug/adopt'
@@ -1811,26 +1795,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksGetStartedRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/'
-      path: '/'
-      fullPath: '/runs/$traceId/'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute
-    }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/trace'
-      path: '/trace'
-      fullPath: '/runs/$traceId/trace'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute
-    }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_padded/workflows/$repo/$workflowName'
-      path: '/workflows/$repo/$workflowName'
-      fullPath: '/workflows/$repo/$workflowName'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId'
+      path: '/runs/$traceId'
+      fullPath: '/cicd/runs/$traceId'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute
     }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug'
@@ -1845,6 +1815,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboards/built-in/$slug'
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsRouteRoute
+    }
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/'
+      path: '/'
+      fullPath: '/cicd/runs/$traceId/'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute
+    }
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName'
+      path: '/workflows/$repo/$workflowName'
+      fullPath: '/cicd/workflows/$repo/$workflowName'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute
     }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/'
@@ -1874,12 +1858,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksProjectDotslugDotsplatRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRunbooksRouteRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/'
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId'
       path: '/jobs/$jobId'
-      fullPath: '/runs/$traceId/jobs/$jobId/'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute
+      fullPath: '/cicd/runs/$traceId/jobs/$jobId'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute
     }
     '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/panel/$panelKey': {
       id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/$project/$slug/panel/$panelKey'
@@ -1895,12 +1879,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugDotpanelDotpanelKeyRouteImport
       parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableDashboardsBuiltInDotslugRoute
     }
-    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/steps/$stepNumber': {
-      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/runs/$traceId/jobs/$jobId/steps/$stepNumber'
-      path: '/jobs/$jobId/steps/$stepNumber'
-      fullPath: '/runs/$traceId/jobs/$jobId/steps/$stepNumber'
-      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRouteImport
-      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/'
+      path: '/'
+      fullPath: '/cicd/runs/$traceId/jobs/$jobId/'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute
+    }
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName_/jobs/$jobName': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/workflows/$repo/$workflowName_/jobs/$jobName'
+      path: '/workflows/$repo/$workflowName/jobs/$jobName'
+      fullPath: '/cicd/workflows/$repo/$workflowName/jobs/$jobName'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute
+    }
+    '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber': {
+      id: '/_authenticated/_organization/_dashboard/_appAccess/_provisioned/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+      path: '/steps/$stepNumber'
+      fullPath: '/cicd/runs/$traceId/jobs/$jobId/steps/$stepNumber'
+      preLoaderRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRouteImport
+      parentRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute
     }
   }
 }
@@ -1963,22 +1961,16 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteWithChil
   )
 
 interface AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteChildren {
-  AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute
   AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute
   AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute
-  AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute
 }
 
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteChildren =
   {
-    AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedCostAnalysisRoute,
     AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute:
       AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedReposRoute,
     AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute:
       AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedIndexRoute,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedWorkflowsRepoWorkflowNameRoute,
   }
 
 const AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren =
@@ -2112,53 +2104,71 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWith
     AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteChildren,
   )
 
-interface AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteChildren {
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute
+interface AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteChildren {
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute
 }
 
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteChildren =
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteChildren =
   {
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdTraceRoute,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdIndexRoute,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdIndexRoute,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdJobsJobIdStepsStepNumberRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdIndexRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdStepsStepNumberRoute,
   }
 
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteWithChildren =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute._addFileChildren(
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteChildren,
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteWithChildren =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute._addFileChildren(
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteChildren,
   )
 
-interface AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteChildren {
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteWithChildren
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute
+interface AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteChildren {
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteWithChildren
 }
 
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteChildren =
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteChildren =
   {
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsTraceIdRouteRouteWithChildren,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsIndexRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdIndexRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdJobsJobIdRouteRouteWithChildren,
   }
 
-const AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren =
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute._addFileChildren(
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteChildren,
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteWithChildren =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute._addFileChildren(
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteChildren,
+  )
+
+interface AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteChildren {
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteWithChildren
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute
+}
+
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteChildren =
+  {
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdIndexRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRunsTraceIdRouteRouteWithChildren,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameRoute,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdWorkflowsRepoWorkflowNameJobsJobNameRoute,
+  }
+
+const AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteWithChildren =
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute._addFileChildren(
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteChildren,
   )
 
 interface AuthenticatedOrganizationDashboardAppAccessProvisionedRouteChildren {
   AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedExploreRouteWithChildren
   AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren
   AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWithChildren
-  AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren
+  AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute: typeof AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteWithChildren
 }
 
 const AuthenticatedOrganizationDashboardAppAccessProvisionedRouteChildren: AuthenticatedOrganizationDashboardAppAccessProvisionedRouteChildren =
@@ -2169,8 +2179,8 @@ const AuthenticatedOrganizationDashboardAppAccessProvisionedRouteChildren: Authe
       AuthenticatedOrganizationDashboardAppAccessProvisionedPaddedRouteWithChildren,
     AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRoute:
       AuthenticatedOrganizationDashboardAppAccessProvisionedPreviewableRouteWithChildren,
-    AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRoute:
-      AuthenticatedOrganizationDashboardAppAccessProvisionedRunsRouteWithChildren,
+    AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRoute:
+      AuthenticatedOrganizationDashboardAppAccessProvisionedCicdRouteWithChildren,
   }
 
 const AuthenticatedOrganizationDashboardAppAccessProvisionedRouteWithChildren =
