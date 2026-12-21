@@ -2,10 +2,12 @@ import { AccountSettings } from "@everr/app/account-settings";
 import type { ApplicationPages, OrganizationPageProps } from "@everr/app/composition";
 import { getActiveOrgPolicy } from "@everr/app/data/product";
 import { OrganizationMembersPage, prefetchMembersPage } from "@everr/app/members";
+import { OrganizationGeneralSettings } from "@everr/app/organization-settings";
 import { appQueryOptions } from "@everr/ui/lib/query-options";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { AccountDeletion } from "../../components/account-deletion";
 import { MembersUnavailable } from "../../components/members-unavailable";
+import { OrganizationDeletion } from "../../components/organization-deletion";
 
 function membersPolicy(organizationId: string) {
   return appQueryOptions({
@@ -25,6 +27,11 @@ export const pages: ApplicationPages = {
     <AccountSettings>
       <AccountDeletion />
     </AccountSettings>
+  ),
+  organizationGeneral: () => (
+    <OrganizationGeneralSettings>
+      <OrganizationDeletion />
+    </OrganizationGeneralSettings>
   ),
   members: {
     async load({ queryClient, organizationId }) {
