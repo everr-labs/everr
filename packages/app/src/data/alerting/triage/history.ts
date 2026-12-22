@@ -241,8 +241,9 @@ export async function loadSilenceImpact(
   silences: { id: string; startsAt: Date }[],
 ): Promise<Map<string, SilenceImpactCounts>> {
   if (silences.length === 0) return new Map();
-  // Bounded at the oldest silence's start: no hold can predate the window
-  // that caused it, and the bound is what prunes partitions.
+  // Bounded at the oldest silence's start, which is what prunes partitions. A
+  // row carries its notification's creation time, which can be just before the
+  // silence that held it, so the bound stays rounded down to the second.
   const from = new Date(Math.min(...silences.map((s) => s.startsAt.getTime()))).toISOString();
   const rows = await query<{
     // Not `silence_id`: an expression aliased to the column it reads shadows
@@ -260,7 +261,7 @@ export async function loadSilenceImpact(
        FROM alert_events
       WHERE is_live
         AND silence_id IN ({ids:Array(UUID)})
-        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time >= parseDateTimeBestEffort({from:String})
         AND event_type IN ('notification_deferred', 'notification_suppressed')
       GROUP BY silence_id
       LIMIT 200`,

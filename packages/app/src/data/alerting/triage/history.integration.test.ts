@@ -385,6 +385,17 @@ describe("what a Silence withheld", () => {
     expect(impact.get(other)).toEqual({ held: 1, dropped: 0 });
   });
 
+  it("counts a notification created just before the Silence that held it", async () => {
+    const second = Math.floor(minutesAgo(20).getTime() / 1000) * 1000;
+    write(journalHoldRow(chain(new Date(second + 200), "a"), silenceCopy(SILENCE)));
+
+    const impact = await loadSilenceImpact(query, [
+      { id: SILENCE, startsAt: new Date(second + 400) },
+    ]);
+
+    expect(impact.get(SILENCE)).toEqual({ held: 1, dropped: 0 });
+  });
+
   it("asks the database nothing when there is no Silence to ask about", async () => {
     expect(await loadSilenceImpact(query, [])).toEqual(new Map());
   });
