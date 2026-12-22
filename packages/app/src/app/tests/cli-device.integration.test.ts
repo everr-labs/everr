@@ -3,7 +3,7 @@ import { expect, it, vi, onTestFinished } from "vite-plus/test";
 import { createInstallationIdentity } from "#app/app/identity.ts";
 import { setupWorkspace } from "#app/app/installation.server.ts";
 import type { Database } from "#app/db/database.ts";
-import { member, organization } from "#app/db/schema/index.ts";
+import { member } from "#app/db/schema/index.ts";
 import {
   DEFAULT_MCP_REDIRECT_ALLOWLIST,
   parseRedirectAllowlist,
@@ -48,7 +48,12 @@ async function setupDevice() {
 
   // Use the HTTP entry point so approval, token issuance and API authorization
   // exercise the same adapter and session hooks as a deployed installation.
-  async function device(path: string, body?: object, headers?: Record<string, string>) {
+  async function device(
+    path: string,
+    body?: object,
+    headers?: Record<string, string>,
+    expectedStatus = 200,
+  ) {
     const response = await auth.handler(
       new Request(`${baseURL}/api/auth/device${path}`, {
         method: body ? "POST" : "GET",
@@ -56,10 +61,11 @@ async function setupDevice() {
         body: JSON.stringify(body),
       }),
     );
-    expect(response.status, await response.clone().text()).toBe(200);
+    expect(response.status, await response.clone().text()).toBe(expectedStatus);
     return response.json();
   }
-  async function approve(clientId: string) {
+  async function approve() {
+    const clientId = "everr-cli-v2";
     const code = await device("/code", { client_id: clientId, scope: "openid" });
     await device(`?user_code=${code.user_code}`, undefined, browserHeaders);
     await device(
@@ -67,24 +73,32 @@ async function setupDevice() {
       { userCode: code.user_code },
       { ...browserHeaders, "x-everr-device-approval": "account" },
     );
-    return async () => {
-      const token = await device("/token", {
-        client_id: clientId,
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        device_code: code.device_code,
-      });
-      return { authorization: `Bearer ${token.access_token}` };
-    };
+    const token = await device("/token", {
+      client_id: clientId,
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: code.device_code,
+    });
+    return { authorization: `Bearer ${token.access_token}` };
   }
-  return { auth, database, organizationId, approve, userId: login.response.user.id };
+  return { auth, database, organizationId, device, approve };
 }
+
+it("refuses to issue a device code to an older CLI", async () => {
+  const { device } = await setupDevice();
+  const response = await device(
+    "/code",
+    { client_id: "everr-desktop", scope: "openid" },
+    undefined,
+    400,
+  );
+  expect(response).toMatchObject({ error: "invalid_client" });
+}, 30_000);
 
 it("authorizes a standalone device once and checks workspace access on each request", async () => {
   const { auth, database, organizationId, approve } = await setupDevice();
   vi.doMock("#app/db/client.ts", () => ({ db: database }));
   vi.doMock("#app/identity/server.ts", () => ({ auth }));
-  const redeem = await approve("everr-cli-v2");
-  const headers = await redeem();
+  const headers = await approve();
   const { Route: accountRoute } = await import("#app/routes/api/cli/account.ts");
   const { Route: statusRoute } = await import("#app/routes/api/cli/orgs/$orgId/me.ts");
   const account = getRouteHandler<(args: { request: Request }) => Promise<Response>>(
@@ -119,29 +133,16 @@ it("authorizes a standalone device once and checks workspace access on each requ
   expect((await read(organizationId)).status).toBe(403);
 }, 30_000);
 
-it("never retargets a legacy approval when the membership changes before polling", async () => {
-  const { auth, database, organizationId, approve, userId } = await setupDevice();
-  const redeem = await approve("everr-desktop");
-  await database.delete(member).where(eq(member.organizationId, organizationId));
-  await database.insert(organization).values({
-    id: "another",
-    name: "Another",
-    slug: "another",
-    createdAt: new Date(),
-  });
-  await database.insert(member).values({
-    id: "new-membership",
-    organizationId: "another",
-    userId,
-    role: "member",
-    createdAt: new Date(),
-  });
-  const headers = await redeem();
+it("keeps CLI account tokens out of browser-only endpoints", async () => {
+  const { auth, approve, organizationId } = await setupDevice();
+  const headers = await approve();
   const session = await auth.api.getSession({ headers: new Headers(headers) });
-  expect(session?.session.activeOrganizationId).toBe(organizationId);
+  expect(session?.session.activeOrganizationId).toBeNull();
 
   for (const [path, body] of [
-    ["organization/set-active", { organizationId: "another" }],
+    ["organization/set-active", { organizationId }],
+    ["device?user_code=ABC123", undefined],
+    ["device/deny", { userCode: "ABC123" }],
     ["device/approve", { userCode: "ABC123" }],
     ["get-session", undefined],
   ] as const) {

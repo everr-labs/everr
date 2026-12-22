@@ -7,17 +7,11 @@ import {
   CLI_ACCOUNT_APPROVAL_VALUE,
   CLI_EXPECTED_USER_HEADER,
 } from "#app/lib/cli-device-client.ts";
-import {
-  getActiveOrganizationIdFromAuthSession,
-  getDeviceOrgIdFromScope,
-  withDeviceOrgScope,
-} from "#app/lib/device-org-scope.ts";
 
 const CLI_ACCOUNT_CLIENT_ID = "everr-cli-v2";
 const CLI_ACCOUNT_SESSION_PREFIX = "ecli_";
 const CLI_ACCOUNT_SCOPE_PREFIX = "everr:account:";
 
-type DeviceApproval = { account: boolean; organizationId: string | null };
 type DeviceCodeRecord = {
   id: string;
   clientId: string | null;
@@ -26,24 +20,32 @@ type DeviceCodeRecord = {
 };
 
 const deviceApprovalContext = new AsyncLocalStorage<{
-  approval?: DeviceApproval;
-  redemption?: DeviceApproval;
+  accountConsent?: boolean;
+  approvedUserId?: string | null;
 }>();
 
 export function runWithDeviceApprovalContext<T>(fn: () => T): T {
   return deviceApprovalContext.run({}, fn);
 }
 
-export function getCapturedDeviceApproval(): DeviceApproval | undefined {
-  return deviceApprovalContext.getStore()?.redemption;
+export function isCliDeviceClient(clientId: string | null): boolean {
+  return clientId === CLI_ACCOUNT_CLIENT_ID;
 }
 
 export function isCliAccountSession(sessionToken: string): boolean {
   return sessionToken.startsWith(CLI_ACCOUNT_SESSION_PREFIX);
 }
 
-export function cliAccountSessionToken(sessionToken: string): string {
-  return CLI_ACCOUNT_SESSION_PREFIX + sessionToken;
+export function createCliAccountSession(session: { token: string; userId: string }) {
+  if (deviceApprovalContext.getStore()?.approvedUserId !== session.userId) {
+    throw new APIError("BAD_REQUEST", {
+      error: "invalid_grant",
+      error_description: "Account approval is required. Run everr cloud login again.",
+    });
+  }
+  return {
+    data: { token: CLI_ACCOUNT_SESSION_PREFIX + session.token, activeOrganizationId: null },
+  };
 }
 
 // The device request can provide arbitrary scopes, including on an older
@@ -56,20 +58,19 @@ function accountApprovalMarker(secret: string, record: DeviceCodeRecord) {
 }
 
 function hasAccountApproval(secret: string, record: DeviceCodeRecord): boolean {
-  if (record.clientId !== CLI_ACCOUNT_CLIENT_ID || !record.userId || !record.scope) return false;
+  if (!isCliDeviceClient(record.clientId) || !record.userId || !record.scope) return false;
   const marker = Buffer.from(accountApprovalMarker(secret, record));
   const scope = Buffer.from(record.scope);
   return scope.length === marker.length && timingSafeEqual(scope, marker);
 }
 
-export function cliDeviceOrganizationPlugin() {
+export function cliDeviceApprovalPlugin() {
   return {
     id: "cli-device-organization",
     hooks: {
       before: [
         {
-          // A legacy device and a browser session have the same database shape.
-          // Only browser cookies may change that session's organization, claim
+          // Only browser cookies may change the active organization, claim
           // another device, or obtain a refreshed browser session over HTTP.
           matcher: ({ request, path }) => {
             if (!request || !/^Bearer /i.test(request.headers.get("authorization") ?? "")) {
@@ -107,10 +108,8 @@ export function cliDeviceOrganizationPlugin() {
             if (context.path !== "/device/approve") return;
             const store = deviceApprovalContext.getStore();
             if (!store) return;
-            store.approval = {
-              account: headers?.get(CLI_ACCOUNT_APPROVAL_HEADER) === CLI_ACCOUNT_APPROVAL_VALUE,
-              organizationId: getActiveOrganizationIdFromAuthSession(session),
-            };
+            store.accountConsent =
+              headers?.get(CLI_ACCOUNT_APPROVAL_HEADER) === CLI_ACCOUNT_APPROVAL_VALUE;
           }),
         },
       ],
@@ -118,7 +117,7 @@ export function cliDeviceOrganizationPlugin() {
   } satisfies BetterAuthPlugin;
 }
 
-export function cliDeviceOrganizationAdapter(
+export function cliDeviceApprovalAdapter(
   factory: DBAdapterInstance,
   secret: string,
 ): DBAdapterInstance {
@@ -129,15 +128,20 @@ export function cliDeviceOrganizationAdapter(
       if (model !== "deviceCode" || (update.status !== "approved" && update.status !== "denied"))
         return adapter.update<T>(input);
 
-      const approval = deviceApprovalContext.getStore()?.approval;
       let scope: string | undefined;
-      if (approval && update.status === "approved") {
+      if (update.status === "approved") {
+        if (!deviceApprovalContext.getStore()?.accountConsent)
+          throw new APIError("PRECONDITION_FAILED", {
+            error: "access_denied",
+            error_description: "Reload this page to review and approve account access.",
+          });
         const record = await adapter.findOne<DeviceCodeRecord>({ model, where });
-        if (record)
-          scope =
-            approval.account && record.clientId === CLI_ACCOUNT_CLIENT_ID
-              ? accountApprovalMarker(secret, record)
-              : withDeviceOrgScope(record.scope, approval.organizationId);
+        if (!record || !isCliDeviceClient(record.clientId))
+          throw new APIError("BAD_REQUEST", {
+            error: "invalid_client",
+            error_description: "Update the Everr CLI and run everr cloud login again.",
+          });
+        scope = accountApprovalMarker(secret, record);
       }
 
       // Better Auth already checked the browser session and the code. Bind
@@ -166,10 +170,7 @@ export function cliDeviceOrganizationAdapter(
       const record = await adapter.consumeOne<T & DeviceCodeRecord>(input);
       const store = deviceApprovalContext.getStore();
       if (store && record && input.model === "deviceCode")
-        store.redemption = {
-          account: hasAccountApproval(secret, record),
-          organizationId: getDeviceOrgIdFromScope(record.scope),
-        };
+        store.approvedUserId = hasAccountApproval(secret, record) ? record.userId : null;
       return record;
     },
   });

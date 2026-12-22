@@ -31,10 +31,10 @@ import { membershipMutationPlugin, membershipOrganizationHooks } from "#app/iden
 import { selectSoleOrganization } from "#app/lib/auto-org.ts";
 import { mcpResourceForBaseURL } from "#app/lib/mcp-resource.ts";
 import {
-  cliAccountSessionToken,
-  cliDeviceOrganizationAdapter,
-  cliDeviceOrganizationPlugin,
-  getCapturedDeviceApproval,
+  cliDeviceApprovalAdapter,
+  cliDeviceApprovalPlugin,
+  createCliAccountSession,
+  isCliDeviceClient,
   runWithDeviceApprovalContext,
 } from "#app/lib/cli-device-organization.ts";
 import type {
@@ -180,7 +180,7 @@ export function createApplicationAuth(
         baseURL.replace("127.0.0.1", "localhost"),
       ]),
     ),
-    database: cliDeviceOrganizationAdapter(
+    database: cliDeviceApprovalAdapter(
       identityLifecycleAdapter(db, identityAdapter, events, provider),
       secret,
     ),
@@ -235,20 +235,7 @@ export function createApplicationAuth(
       session: {
         create: {
           before: async (session, context) => {
-            if (context?.path === "/device/token") {
-              const approval = getCapturedDeviceApproval();
-              if (approval?.account) {
-                return {
-                  data: {
-                    token: cliAccountSessionToken(session.token),
-                    activeOrganizationId: null,
-                  },
-                };
-              }
-              // A legacy approval stays bound to its original target even if access
-              // changes before polling. The CLI API checks membership on every call.
-              return { data: { activeOrganizationId: approval?.organizationId ?? null } };
-            }
+            if (context?.path === "/device/token") return createCliAccountSession(session);
 
             let activeOrganizationId = await getLastUsedOrganizationId(db, session);
 
@@ -288,7 +275,7 @@ export function createApplicationAuth(
     ),
     plugins: [
       invitationVisibilityPlugin(),
-      cliDeviceOrganizationPlugin(),
+      cliDeviceApprovalPlugin(),
       organizationPlugin({
         ac: orgAc,
         roles: orgRoles,
@@ -361,7 +348,7 @@ export function createApplicationAuth(
           },
         },
       }),
-      deviceAuthorization(),
+      deviceAuthorization({ validateClient: isCliDeviceClient }),
       apiKey(API_KEY_CONFIGS),
       apiKeyServerOnlyWritesPlugin(),
       bearer(),

@@ -8,17 +8,17 @@ import {
   CLI_EXPECTED_USER_HEADER,
 } from "#app/lib/cli-device-client.ts";
 import {
-  cliAccountSessionToken,
-  cliDeviceOrganizationAdapter,
-  cliDeviceOrganizationPlugin,
-  getCapturedDeviceApproval,
+  cliDeviceApprovalAdapter,
+  cliDeviceApprovalPlugin,
+  createCliAccountSession,
+  isCliDeviceClient,
   isCliAccountSession,
   runWithDeviceApprovalContext,
 } from "#app/lib/cli-device-organization.ts";
 
 const BASE_URL = "http://localhost:3000";
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
-const LEGACY_CLIENT_ID = "everr-cli";
+const LEGACY_CLIENT_ID = "everr-desktop";
 const ACCOUNT_CLIENT_ID = "everr-cli-v2";
 
 function makeTestAuth() {
@@ -40,19 +40,18 @@ function makeTestAuth() {
   };
   const auth = betterAuth({
     ...config,
-    database: cliDeviceOrganizationAdapter(memoryAdapter(db), secret),
-    plugins: [deviceAuthorization(), organization(), cliDeviceOrganizationPlugin()],
+    database: cliDeviceApprovalAdapter(memoryAdapter(db), secret),
+    plugins: [
+      deviceAuthorization({ validateClient: isCliDeviceClient }),
+      organization(),
+      cliDeviceApprovalPlugin(),
+    ],
     databaseHooks: {
       session: {
         create: {
           before: async (session, context) => {
-            const approval =
-              context?.path === "/device/token" ? getCapturedDeviceApproval() : undefined;
-            if (approval?.account)
-              return {
-                data: { token: cliAccountSessionToken(session.token), activeOrganizationId: null },
-              };
-            return { data: { activeOrganizationId: approval?.organizationId ?? null } };
+            if (context?.path === "/device/token") return createCliAccountSession(session);
+            return { data: { activeOrganizationId: null } };
           },
         },
       },
@@ -119,10 +118,10 @@ function makeTestAuth() {
     };
   }
 
-  return { auth, decide, redeem, requestCode, reviewCode, signUp };
+  return { auth, oldAuth, db, decide, redeem, requestCode, reviewCode, signUp };
 }
 
-describe("cli device organization (device flow integration)", () => {
+describe("CLI account device authorization", () => {
   it("rejects a stale page before another account can claim, approve or deny a code", async () => {
     const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
     const displayed = await signUp();
@@ -172,28 +171,21 @@ describe("cli device organization (device flow integration)", () => {
     expect((await decide("approve", code.user_code, missing, { account: true })).status).toBe(412);
   });
 
-  it("binds legacy approval to the browser's organization at approval time", async () => {
-    const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+  it("rejects older clients, including device codes issued before the upgrade", async () => {
+    const { oldAuth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    await expect(requestCode(LEGACY_CLIENT_ID)).rejects.toMatchObject({
+      body: { error: "invalid_client" },
+    });
+
     const headers = await signUp();
-    const orgA = await auth.api.createOrganization({
-      body: { name: "Org A", slug: "org-a" },
-      headers,
-    });
-    const orgB = await auth.api.createOrganization({
-      body: { name: "Org B", slug: "org-b" },
-      headers,
-    });
-    if (!orgA || !orgB) throw new Error("failed to create test organizations");
-
-    await auth.api.setActiveOrganization({ body: { organizationId: orgA.id }, headers });
-    const code = await requestCode(LEGACY_CLIENT_ID);
+    const code = await oldAuth.api.deviceCode({ body: { client_id: LEGACY_CLIENT_ID } });
     await reviewCode(code.user_code, headers);
-    expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(true);
-    await auth.api.setActiveOrganization({ body: { organizationId: orgB.id }, headers });
-
-    const session = await redeem(LEGACY_CLIENT_ID, code.device_code);
-    expect(session.activeOrganizationId).toBe(orgA.id);
-    expect(isCliAccountSession(session.token)).toBe(false);
+    const response = await decide("approve", code.user_code, headers, { account: true });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "invalid_client" });
+    await expect(redeem(LEGACY_CLIENT_ID, code.device_code)).rejects.toMatchObject({
+      body: { error: "invalid_grant" },
+    });
   });
 
   it("issues an account session without changing the browser organization", async () => {
@@ -232,19 +224,30 @@ describe("cli device organization (device flow integration)", () => {
     expect(session.activeOrganizationId).toBeNull();
   });
 
-  it.each([{ oldServer: false }, { oldServer: true }])(
-    "keeps approval without explicit account consent legacy ($oldServer)",
-    async ({ oldServer }) => {
-      const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+  it("requires explicit account consent before approving a code", async () => {
+    const { decide, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, headers)).status).toBe(412);
+    expect((await decide("deny", code.user_code, headers)).ok).toBe(true);
+  });
+
+  it.each(["openid", "everr:org:123", "everr:account:client-supplied"])(
+    "rejects approval without account consent from an older server (scope %s)",
+    async (scope) => {
+      const { db, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
       const headers = await signUp();
-      const code = await requestCode(ACCOUNT_CLIENT_ID, "everr:account:client-supplied");
+      const code = await requestCode(ACCOUNT_CLIENT_ID, scope);
       await reviewCode(code.user_code, headers);
-      expect((await decide("approve", code.user_code, headers, { oldServer })).ok).toBe(true);
+      expect((await decide("approve", code.user_code, headers, { oldServer: true })).ok).toBe(true);
       // A stale link must not upgrade a code that was already approved.
       expect((await decide("approve", code.user_code, headers, { account: true })).ok).toBe(false);
 
-      const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
-      expect(isCliAccountSession(session.token)).toBe(false);
+      await expect(redeem(ACCOUNT_CLIENT_ID, code.device_code)).rejects.toMatchObject({
+        body: { error: "invalid_grant" },
+      });
+      expect(db.session).toHaveLength(1);
     },
   );
 
@@ -273,7 +276,8 @@ describe("cli device organization (device flow integration)", () => {
     const code = await requestCode(ACCOUNT_CLIENT_ID, approvedSession.scope);
     await reviewCode(code.user_code, headers);
     expect((await decide("approve", code.user_code, headers, { oldServer: true })).ok).toBe(true);
-    const session = await redeem(ACCOUNT_CLIENT_ID, code.device_code);
-    expect(isCliAccountSession(session.token)).toBe(false);
+    await expect(redeem(ACCOUNT_CLIENT_ID, code.device_code)).rejects.toMatchObject({
+      body: { error: "invalid_grant" },
+    });
   });
 });
