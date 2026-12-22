@@ -4,6 +4,7 @@ import { Meter } from "@everr/ui/components/meter";
 import { cn } from "@everr/ui/lib/utils";
 import { BellOff, Send } from "lucide-react";
 import type { TriageStatus } from "#app/data/alerting/rules/read.ts";
+import { formatNotification } from "#app/data/alerting/triage/format.ts";
 import type { TriageAlert } from "#app/data/alerting/triage/view.ts";
 import { AlertSparkline } from "./alert-sparkline";
 import { STATUS_META, StatusChip } from "./alert-status";
@@ -77,7 +78,7 @@ function TriageRow({
           ) : (
             <>
               <Send aria-hidden className="size-2.5 shrink-0" />
-              <span className="truncate">{alert.notification}</span>
+              <span className="truncate">{formatNotification(alert.notification)}</span>
             </>
           )}
         </p>
