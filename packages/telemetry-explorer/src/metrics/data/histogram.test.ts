@@ -133,6 +133,11 @@ describe("exponentialBuckets", () => {
       -Number.MAX_VALUE + (Number.MAX_VALUE - 2 ** 1023) / 2,
     );
   });
+
+  it("keeps bounds below one when the base overflows", () => {
+    // Scale -10: base 2^1024, bucket -1 holds (2^-1024, 1].
+    expect(bucketsOf(-10, { "-1": 1 }, {}, 0).bounds).toEqual([0, 2 ** -1024, 1]);
+  });
 });
 
 describe("fitExponentialScale", () => {

@@ -300,8 +300,10 @@ export function exponentialBuckets(
 ): { bounds: number[]; counts: number[] } {
   const base = 2 ** (2 ** -scale);
   // Bounds past the largest number would be infinite and drop the bucket's
-  // observations from percentiles.
-  const edge = (index: number) => Math.min(base ** index, Number.MAX_VALUE);
+  // observations from percentiles. From scale -10 down the base itself is
+  // infinite, so the bounds come from the exponent instead.
+  const edge = (index: number) =>
+    Math.min(Number.isFinite(base) ? base ** index : 2 ** (index * 2 ** -scale), Number.MAX_VALUE);
   const bounds: number[] = [];
   const counts: number[] = [];
   if (span.negative) {
