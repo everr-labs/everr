@@ -162,13 +162,13 @@ document:
                   spec:
                     query: |-
                       SELECT toStartOfInterval(Timestamp, INTERVAL {step:UInt32} * 6 SECOND) AS ts,
-                             toString(SpanAttributes.`rpc.response.status_code`) AS status_code,
+                             coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) AS status_code,
                              count() AS calls
                       FROM traces
-                      WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Server' AND toString(SpanAttributes.`rpc.response.status_code`) != ''
-                        AND toString(SpanAttributes.`rpc.response.status_code`) IN (
-                        SELECT toString(SpanAttributes.`rpc.response.status_code`) FROM traces WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Server' AND toString(SpanAttributes.`rpc.response.status_code`) != ''
-                        GROUP BY toString(SpanAttributes.`rpc.response.status_code`) ORDER BY count() DESC LIMIT 8
+                      WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Server' AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) != ''
+                        AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) IN (
+                        SELECT coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) FROM traces WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Server' AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) != ''
+                        GROUP BY coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) ORDER BY count() DESC LIMIT 8
                       )
                       GROUP BY ts, status_code
                       ORDER BY ts
@@ -334,7 +334,7 @@ document:
                       SELECT coalesce(nullIf(toString(SpanAttributes.`rpc.method`), ''), SpanName) AS method,
                              count() AS calls,
                              countIf(StatusCode = 'Error') AS errors,
-                             anyIf(toString(SpanAttributes.`rpc.response.status_code`), StatusCode = 'Error' AND toString(SpanAttributes.`rpc.response.status_code`) != '') AS sample_status,
+                             anyIf(coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)), StatusCode = 'Error' AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) != '') AS sample_status,
                              anyIf(toString(SpanAttributes.`error.type`), toString(SpanAttributes.`error.type`) != '') AS sample_error
                       FROM traces
                       WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Server'
@@ -462,13 +462,13 @@ document:
                   spec:
                     query: |-
                       SELECT toStartOfInterval(Timestamp, INTERVAL {step:UInt32} * 6 SECOND) AS ts,
-                             toString(SpanAttributes.`rpc.response.status_code`) AS status_code,
+                             coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) AS status_code,
                              count() AS calls
                       FROM traces
-                      WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Client' AND toString(SpanAttributes.`rpc.response.status_code`) != ''
-                        AND toString(SpanAttributes.`rpc.response.status_code`) IN (
-                        SELECT toString(SpanAttributes.`rpc.response.status_code`) FROM traces WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Client' AND toString(SpanAttributes.`rpc.response.status_code`) != ''
-                        GROUP BY toString(SpanAttributes.`rpc.response.status_code`) ORDER BY count() DESC LIMIT 8
+                      WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Client' AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) != ''
+                        AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) IN (
+                        SELECT coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) FROM traces WHERE Timestamp >= {from:String} AND Timestamp <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(toString(ResourceAttributes.`service.namespace`), ''), '(none)') IN $namespace AND toString(SpanAttributes.`rpc.system.name`) != '' AND SpanKind = 'Client' AND coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) != ''
+                        GROUP BY coalesce(nullIf(toString(SpanAttributes.`rpc.status_code`), ''), toString(SpanAttributes.`rpc.response.status_code`)) ORDER BY count() DESC LIMIT 8
                       )
                       GROUP BY ts, status_code
                       ORDER BY ts
