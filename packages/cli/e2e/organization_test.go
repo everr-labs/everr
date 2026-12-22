@@ -274,6 +274,48 @@ func TestCloudOrganizationsNeverFallBackWhenGitDoesNotRecognizeACheckout(t *test
 	srv.expect(t, endpoint, 1, "new-token")
 }
 
+func TestCloudOrganizationsRejectSkippedNestedCheckout(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	outer := env.InitGitRepo("outer", "parent", "git@github.com:customer/parent.git")
+	inner := env.InitGitRepo(filepath.Join("outer", "inner"), "project", "git@github.com:customer/project.git")
+	organizationGit(t, inner, "config", "--local", "everr.orgId", "org-client")
+	nested := filepath.Join(inner, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(inner, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+
+	res := inDirectory(t, env, nested, "resources", "delete", "dashboard", "cpu").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
+	organizationGit(t, outer, "config", "--local", "everr.orgId", "org-personal")
+	res = inDirectory(t, env, nested, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
+	srv.expect(t, "GET /api/cli/capabilities", 0, "")
+	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
+
+	env.Setenv("GIT_DIR", filepath.Join(outer, ".git")).Setenv("GIT_WORK_TREE", outer)
+	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1").Success(t).Stdout, "org-personal")
+}
+
+func TestCloudOrganizationsRejectMissingLocalConfig(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	repo := env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	organizationGit(t, repo, "config", "--local", "everr.orgId", "org-client")
+	if err := os.Remove(filepath.Join(repo, ".git", "config")); err != nil {
+		t.Fatal(err)
+	}
+	res := inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
+	assertContains(t, res.Stderr, srv.URL, "could not read everr.orgId", "config")
+	srv.expect(t, "GET /api/cli/capabilities", 0, "")
+	assertContains(t, inDirectory(t, env, repo, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
+}
+
 func TestCloudOrganizationsVerifyScopedSupportAfterAnInstallationDowngrade(t *testing.T) {
 	srv := organizationServer(t, oneOrganization)
 	env := NewEnv(t)
