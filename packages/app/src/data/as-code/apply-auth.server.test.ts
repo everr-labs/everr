@@ -1,22 +1,26 @@
 import { storage } from "@composition/storage";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { StorageNotReadyError } from "#app/common/storage-readiness.ts";
+import { parseAlertingPrincipal } from "#app/data/alerting/session.ts";
 import { querySqlApiWithMeta } from "#app/lib/clickhouse.ts";
 import { AuthError } from "#app/lib/org-session.server.ts";
-
-// Org-name lookup goes through a direct DB select; control its result via orgRows.
-
-import { parseAlertingPrincipal } from "#app/data/alerting/session.ts";
+import { Route as LegacyApply } from "#app/routes/api/apply.ts";
+import { getRouteHandler } from "#app/routes/api/cli/-test-utils.ts";
+import { Route as ScopedApply } from "#app/routes/api/cli/orgs/$orgId/apply.ts";
 import {
   applyAuthErrorResponse,
   buildApplyContext,
   canApplyMutate,
   extractBearerKey,
-  requireOrgOrApiKeyMiddleware,
   resolveApplyAuth,
+  type withApplyAuth,
 } from "./apply-auth.server";
 
 const { assertStorageReady } = storage;
+const applyResources = vi.fn();
+vi.mock("#app/data/as-code/registry.ts", () => ({
+  applyResources: (...args: unknown[]) => applyResources(...args),
+}));
 vi.mock("@composition/entry", () => ({ entry: {} }));
 vi.mock("@composition/storage", () => ({
   storage: { assertStorageReady: vi.fn() },
@@ -43,6 +47,7 @@ let access: "enabled" | "suspended" = "enabled";
 vi.mock("@composition/product", () => ({
   product: { forOrganization: async () => ({ access }) },
 }));
+// Org-name lookup goes through a direct DB select; control its result via orgRows.
 let orgRows: unknown[] = [];
 vi.mock("#app/db/client.ts", () => ({
   db: {
@@ -352,91 +357,79 @@ describe("applyAuthErrorResponse", () => {
   });
 });
 
-describe("requireOrgOrApiKeyMiddleware", () => {
-  // The global test-setup mocks @tanstack/react-start so the middleware exposes
-  // a callable __handler.
-  const handler = (
-    requireOrgOrApiKeyMiddleware as unknown as {
-      __handler: (a: {
-        request: { headers: Headers };
-        context: Record<string, unknown>;
-        next: (a?: unknown) => Promise<unknown>;
-      }) => Promise<unknown>;
-    }
-  ).__handler;
+describe.each([
+  { path: "/api/apply", route: LegacyApply, params: {} },
+  { path: "/api/cli/orgs/org-1/apply", route: ScopedApply, params: { orgId: "org-1" } },
+])("POST $path", ({ path, route, params }) => {
+  const post = getRouteHandler<ReturnType<typeof withApplyAuth>>(route, "POST", path);
+  function apply(token?: string) {
+    return post({
+      request: new Request(`https://example.test${path}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        body: JSON.stringify({
+          repoid: "repo",
+          state: { dashboards: [], runbooks: [], alerts: [] },
+        }),
+      }),
+      params,
+    });
+  }
 
-  it("throws a 401 Response (not a generic error) when the credential is missing", async () => {
-    let thrown: unknown;
-    try {
-      await handler({
-        request: { headers: headers({}) },
-        context: {},
-        next: async () => undefined,
-      });
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).toBeInstanceOf(Response);
-    expect((thrown as Response).status).toBe(401);
-  });
-
-  it("throws a 403 Response when the session has no active org", async () => {
+  it("returns 401 for a missing credential and 403 for a session without an organization", async () => {
+    expect((await apply()).status).toBe(401);
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
       session: { token: "legacy-token", activeOrganizationId: null },
     });
-    let thrown: unknown;
-    try {
-      await handler({
-        request: { headers: headers({ authorization: "Bearer sess_token" }) },
-        context: {},
-        next: async () => undefined,
-      });
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).toBeInstanceOf(Response);
-    expect((thrown as Response).status).toBe(403);
+    expect((await apply("legacy-token")).status).toBe(403);
+    expect(applyResources).not.toHaveBeenCalled();
   });
 
-  it("calls next with the resolved org context on success", async () => {
+  it("applies to the authenticated session's organization", async () => {
+    getSession.mockResolvedValueOnce({
+      user: { id: "u1" },
+      session: { token: "legacy-token", activeOrganizationId: "org-1" },
+    });
+    const response = await apply("legacy-token");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ organization: { id: "org-1", name: "Acme" } });
+    expect(applyResources).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }));
+  });
+
+  it("lets unexpected authentication failures propagate", async () => {
+    const error = new Error("Database unavailable");
+    getSession.mockRejectedValueOnce(error);
+    await expect(apply("legacy-token")).rejects.toBe(error);
+    expect(applyResources).not.toHaveBeenCalled();
+  });
+
+  it("preserves API key permissions on writes", async () => {
     verifyApiKey.mockResolvedValueOnce({
       valid: true,
-      key: { id: "k1", referenceId: "org-1", permissions: { apply: ["*"] } },
+      key: { id: "k1", referenceId: "org-1", permissions: { apply: ["read"] } },
     });
-    orgRows = [{ name: "Acme" }];
-    const next = vi.fn(async (_arg?: unknown) => "ok");
-    const result = await handler({
-      request: { headers: headers({ authorization: "Bearer ek_abc" }) },
-      context: {},
-      next,
+    expect((await apply("ek_read")).status).toBe(403);
+    expect(applyResources).not.toHaveBeenCalled();
+    verifyApiKey.mockResolvedValueOnce({
+      valid: true,
+      key: { id: "k1", referenceId: "org-1", permissions: { apply: ["write"] } },
     });
-    expect(result).toBe("ok");
-    expect(next).toHaveBeenCalledTimes(1);
-    const arg = next.mock.calls[0]?.[0] as {
-      context: {
-        organization: { id: string; name: string };
-        applyActions: readonly string[];
-      };
-    };
-    expect(arg.context.organization).toEqual({ id: "org-1", name: "Acme" });
-    expect(arg.context.applyActions).toEqual(["*"]);
+    expect((await apply("ek_write")).status).toBe(200);
+    expect(applyResources).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }));
   });
-});
 
-it("returns a retryable setup response for a pending API-key organization", async () => {
-  vi.mocked(assertStorageReady).mockImplementationOnce(() => {
-    throw new StorageNotReadyError();
+  it("returns a retryable setup response for a pending API-key organization", async () => {
+    vi.mocked(assertStorageReady).mockImplementationOnce(() => {
+      throw new StorageNotReadyError();
+    });
+    verifyApiKey.mockResolvedValueOnce({
+      valid: true,
+      key: { id: "key", referenceId: "org-1", permissions: { apply: ["*"] } },
+    });
+    const response = await apply("ek_pending");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("5");
+    expect(applyResources).not.toHaveBeenCalled();
   });
-  verifyApiKey.mockResolvedValueOnce({
-    valid: true,
-    key: { id: "key", referenceId: "org", permissions: { apply: ["*"] } },
-  });
-  orgRows = [{ name: "Pending", metadata: '{"clickhouseReady":false}' }];
-  const attempt = resolveApplyAuth(headers({ authorization: "Bearer ek_pending" }));
-  await expect(attempt).rejects.toBeInstanceOf(StorageNotReadyError);
-  const error: unknown = await attempt.catch((cause: unknown) => cause);
-  const response = applyAuthErrorResponse(error);
-  expect(response?.status).toBe(503);
-  expect(response?.headers.get("Retry-After")).toBe("5");
 });

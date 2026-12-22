@@ -1,4 +1,3 @@
-import { createMiddleware } from "@tanstack/react-start";
 import { eq } from "drizzle-orm";
 import { StorageNotReadyError } from "#app/common/storage-readiness.ts";
 import { parseAlertingPrincipal } from "#app/data/alerting/session.ts";
@@ -30,9 +29,9 @@ export interface ApplyAuth {
   /**
    * Actions the principal holds under the `apply` scope, or `null` when the
    * request is session-authenticated (sessions have no per-action
-   * restriction). For API keys this is `permissions.apply`; the middleware's
-   * holds-scope gate guarantees a non-null value here has at least one entry
-   * (possibly the wildcard `"*"`). The handler checks `canApplyMutate` on the
+   * restriction). For API keys the resolver checks that `permissions.apply`
+   * has at least one entry (possibly the wildcard `"*"`).
+   * The handler checks `canApplyMutate` on the
    * `dryRun: false` path so a read-only key can plan but not write.
    */
   applyActions: readonly string[] | null;
@@ -173,20 +172,22 @@ export function applyAuthErrorResponse(error: unknown): Response | null {
   return null;
 }
 
-/**
- * Authorize an apply request via an org-scoped ingest key (CI) OR a logged-in
- * session (interactive). The resolved org is exposed on the context. Auth
- * failures are returned as explicit 401/403 responses (thrown Responses are
- * sent by the server handler) rather than escaping as a generic 500.
- */
-export const requireOrgOrApiKeyMiddleware = createMiddleware().server(async ({ request, next }) => {
-  let apiAuth: ApplyAuth;
-  try {
-    apiAuth = await resolveApplyAuth(request.headers);
-  } catch (error) {
-    const response = applyAuthErrorResponse(error);
-    if (response) throw response;
-    throw error;
-  }
-  return next({ context: buildApplyContext(apiAuth) });
-});
+/** Authorize both apply routes, checking the target when the URL names an organization. */
+export function withApplyAuth(
+  handler: (args: {
+    request: Request;
+    context: ReturnType<typeof buildApplyContext>;
+  }) => Promise<Response>,
+) {
+  return async ({ request, params }: { request: Request; params: { orgId?: string } }) => {
+    let apiAuth: ApplyAuth;
+    try {
+      apiAuth = await resolveApplyAuth(request.headers, params.orgId);
+    } catch (error) {
+      const response = applyAuthErrorResponse(error);
+      if (response) return response;
+      throw error;
+    }
+    return handler({ request, context: buildApplyContext(apiAuth) });
+  };
+}

@@ -17,33 +17,13 @@ vi.mock("#app/db/client.ts", () => ({
 }));
 
 import { ApplyValidationError } from "#app/data/as-code/errors.ts";
-import { Route } from "./apply";
+import { postApply as POST } from "./-apply.server";
 
-const POST = (
-  Route.options as unknown as {
-    server: {
-      handlers: {
-        POST: (a: {
-          request: Request;
-          context: {
-            session: { session: { activeOrganizationId: string } };
-            organization: { id: string; name: string };
-            applyActions: readonly string[] | null;
-            sql: { queryWithMeta: ReturnType<typeof vi.fn> };
-          };
-        }) => Promise<Response>;
-      };
-    };
-  }
-).server.handlers.POST;
-
-// Session-authenticated ctx: applyActions null means "no per-action
-// restriction" — the action gate is skipped.
+// Sessions have no per-action restrictions.
 const ctx = {
-  session: { session: { activeOrganizationId: "org-1" } },
   organization: { id: "org-1", name: "Acme" },
   applyActions: null,
-  sql: { queryWithMeta: vi.fn() },
+  sql: { query: vi.fn(), queryColumns: vi.fn(), queryWithMeta: vi.fn(), preview: vi.fn() },
 };
 const req = (body: unknown) =>
   new Request("http://x/api/apply", {
