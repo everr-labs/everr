@@ -2,55 +2,48 @@ import { authClient } from "#app/lib/auth-client.ts";
 import {
   CLI_ACCOUNT_APPROVAL_HEADER,
   CLI_ACCOUNT_APPROVAL_VALUE,
+  CLI_EXPECTED_USER_HEADER,
 } from "#app/lib/cli-device-client.ts";
 
-export type DeviceActionResult = { ok: true } | { ok: false; message: string };
+type DeviceActionResult = { ok: true } | { ok: false; message: string; reload: boolean };
 
-// better-auth requires a device code to be verified/claimed by the current
-// session before it can be approved or denied, so both helpers run that
-// two-step handshake. Centralized here so the device page and authentication
-// "Authorize device" step don't reimplement the protocol.
-// https://better-auth.com/docs/plugins/device-authorization
-async function verifyDeviceCode(userCode: string): Promise<DeviceActionResult> {
+function deviceError(
+  error: { status: number; error_description?: string } | null,
+  fallback: string,
+): DeviceActionResult {
+  return {
+    ok: false,
+    message: error?.error_description ?? fallback,
+    reload: error?.status === 412,
+  };
+}
+
+export async function decideDevice(
+  action: "approve" | "deny",
+  userCode: string,
+  expectedUserId: string,
+): Promise<DeviceActionResult> {
+  const headers = { [CLI_EXPECTED_USER_HEADER]: expectedUserId };
+  // Better Auth requires the same account to claim the code before deciding.
   const verification = await authClient.device({
     query: { user_code: userCode },
+    fetchOptions: { headers },
   });
   if (verification.error) {
-    return {
-      ok: false,
-      message: verification.error.error_description ?? "Could not verify the device code.",
-    };
+    return deviceError(verification.error, "Could not verify the device code.");
   }
-  return { ok: true };
-}
 
-export async function approveDevice(userCode: string): Promise<DeviceActionResult> {
-  const verified = await verifyDeviceCode(userCode);
-  if (!verified.ok) return verified;
-
-  const result = await authClient.device.approve({
-    userCode,
-    fetchOptions: { headers: { [CLI_ACCOUNT_APPROVAL_HEADER]: CLI_ACCOUNT_APPROVAL_VALUE } },
-  });
+  const result =
+    action === "approve"
+      ? await authClient.device.approve({
+          userCode,
+          fetchOptions: {
+            headers: { ...headers, [CLI_ACCOUNT_APPROVAL_HEADER]: CLI_ACCOUNT_APPROVAL_VALUE },
+          },
+        })
+      : await authClient.device.deny({ userCode, fetchOptions: { headers } });
   if (result.error || !result.data?.success) {
-    return {
-      ok: false,
-      message: result.error?.error_description ?? "Could not authorize the device.",
-    };
-  }
-  return { ok: true };
-}
-
-export async function denyDevice(userCode: string): Promise<DeviceActionResult> {
-  const verified = await verifyDeviceCode(userCode);
-  if (!verified.ok) return verified;
-
-  const result = await authClient.device.deny({ userCode });
-  if (result.error || !result.data?.success) {
-    return {
-      ok: false,
-      message: result.error?.error_description ?? "Could not deny the device.",
-    };
+    return deviceError(result.error, `Could not ${action} the device.`);
   }
   return { ok: true };
 }

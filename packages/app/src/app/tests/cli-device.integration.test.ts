@@ -44,7 +44,7 @@ async function setupDevice() {
   const login = await auth.api.signInEmail({ body: credentials, returnHeaders: true });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!cookie) throw new Error("Missing browser session");
-  const browserHeaders = { cookie };
+  const browserHeaders = { cookie, "x-everr-device-expected-user": login.response.user.id };
 
   // Use the HTTP entry point so approval, token issuance and API authorization
   // exercise the same adapter and session hooks as a deployed installation.

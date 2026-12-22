@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CLI_ACCOUNT_APPROVAL_HEADER,
   CLI_ACCOUNT_APPROVAL_VALUE,
+  CLI_EXPECTED_USER_HEADER,
 } from "#app/lib/cli-device-client.ts";
 import {
   cliAccountSessionToken,
@@ -63,14 +64,18 @@ function makeTestAuth() {
     plugins: [deviceAuthorization(), organization()],
   });
 
-  async function signUp() {
+  async function signUp(email = "cli-user@example.com") {
     const signUp = await auth.api.signUpEmail({
-      body: { email: "cli-user@example.com", password: "password-1234", name: "CLI User" },
+      body: { email, password: "password-1234", name: "CLI User" },
       returnHeaders: true,
     });
     const sessionCookie = signUp.headers.get("set-cookie")?.split(";")[0];
     if (!sessionCookie) throw new Error("sign-up did not set a session cookie");
-    return new Headers({ cookie: sessionCookie, origin: BASE_URL });
+    return new Headers({
+      cookie: sessionCookie,
+      origin: BASE_URL,
+      [CLI_EXPECTED_USER_HEADER]: signUp.response.user.id,
+    });
   }
 
   async function requestCode(clientId: string, scope = "openid") {
@@ -118,6 +123,55 @@ function makeTestAuth() {
 }
 
 describe("cli device organization (device flow integration)", () => {
+  it("rejects a stale page before another account can claim, approve or deny a code", async () => {
+    const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
+    const displayed = await signUp();
+    const current = await signUp("second@example.com");
+    const stale = new Headers(current);
+    const displayedUserId = displayed.get(CLI_EXPECTED_USER_HEADER);
+    if (!displayedUserId) throw new Error("Missing displayed account");
+    stale.set(CLI_EXPECTED_USER_HEADER, displayedUserId);
+
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    const claim = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/device?user_code=${code.user_code}`, { headers: stale }),
+    );
+    expect(claim.status).toBe(412);
+    expect(await claim.json()).toMatchObject({
+      error_description: expect.stringContaining("Reload"),
+    });
+
+    // The failed verification must leave the code available for the displayed account.
+    await reviewCode(code.user_code, displayed);
+    expect((await decide("approve", code.user_code, displayed, { account: true })).ok).toBe(true);
+    expect(isCliAccountSession((await redeem(ACCOUNT_CLIENT_ID, code.device_code)).token)).toBe(
+      true,
+    );
+
+    // This code belongs to the cookie's account, so Better Auth's ownership
+    // check alone would allow either decision from the stale page.
+    const otherCode = await requestCode(ACCOUNT_CLIENT_ID);
+    await reviewCode(otherCode.user_code, current);
+    expect((await decide("approve", otherCode.user_code, stale, { account: true })).status).toBe(
+      412,
+    );
+    expect((await decide("deny", otherCode.user_code, stale)).status).toBe(412);
+    expect((await decide("deny", otherCode.user_code, current)).ok).toBe(true);
+  });
+
+  it("requires the displayed account even when the browser session owns the code", async () => {
+    const { auth, decide, requestCode, reviewCode, signUp } = makeTestAuth();
+    const headers = await signUp();
+    const code = await requestCode(ACCOUNT_CLIENT_ID);
+    const missing = new Headers(headers);
+    missing.delete(CLI_EXPECTED_USER_HEADER);
+    await expect(
+      auth.api.deviceVerify({ query: { user_code: code.user_code }, headers: missing }),
+    ).rejects.toMatchObject({ status: "PRECONDITION_FAILED" });
+    await reviewCode(code.user_code, headers);
+    expect((await decide("approve", code.user_code, missing, { account: true })).status).toBe(412);
+  });
+
   it("binds legacy approval to the browser's organization at approval time", async () => {
     const { auth, decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
     const headers = await signUp();
@@ -179,7 +233,7 @@ describe("cli device organization (device flow integration)", () => {
   });
 
   it.each([{ oldServer: false }, { oldServer: true }])(
-    "keeps approval from an older UI or server legacy ($oldServer)",
+    "keeps approval without explicit account consent legacy ($oldServer)",
     async ({ oldServer }) => {
       const { decide, redeem, requestCode, reviewCode, signUp } = makeTestAuth();
       const headers = await signUp();

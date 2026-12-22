@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { BetterAuthPlugin, DBAdapterInstance, DBTransactionAdapter } from "better-auth";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from "better-auth/api";
 import {
   CLI_ACCOUNT_APPROVAL_HEADER,
   CLI_ACCOUNT_APPROVAL_VALUE,
+  CLI_EXPECTED_USER_HEADER,
 } from "#app/lib/cli-device-client.ts";
 import {
   getActiveOrganizationIdFromAuthSession,
@@ -89,13 +90,23 @@ export function cliDeviceOrganizationPlugin() {
           }),
         },
         {
-          matcher: (context) => context.path === "/device/approve",
+          matcher: ({ path }) =>
+            path === "/device" || path === "/device/approve" || path === "/device/deny",
           handler: createAuthMiddleware(async (context) => {
+            // GET /device claims the code. The browser cookie can change before
+            // that request or between the claim and the final decision.
+            const session = await getAuthoritativeSessionFromCtx(context);
+            const headers = context.request?.headers ?? context.headers;
+            if (!session || headers?.get(CLI_EXPECTED_USER_HEADER) !== session.user.id) {
+              throw new APIError("PRECONDITION_FAILED", {
+                error: "access_denied",
+                error_description:
+                  "We couldn't confirm the signed-in account. Reload this page and check the account before trying again.",
+              });
+            }
+            if (context.path !== "/device/approve") return;
             const store = deviceApprovalContext.getStore();
             if (!store) return;
-            const session = await getSessionFromCtx(context);
-            if (!session) return;
-            const headers = context.request?.headers ?? context.headers;
             store.approval = {
               account: headers?.get(CLI_ACCOUNT_APPROVAL_HEADER) === CLI_ACCOUNT_APPROVAL_VALUE,
               organizationId: getActiveOrganizationIdFromAuthSession(session),

@@ -5,7 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 import { authClient } from "#app/lib/auth-client.ts";
-import { approveDevice, denyDevice } from "#app/lib/device-auth.ts";
+import { decideDevice } from "#app/lib/device-auth.ts";
 
 export const Route = createFileRoute("/_authenticated/device")({
   staticData: { authEntry: "/auth/sign-up" },
@@ -20,11 +20,23 @@ function CliDeviceApprovalPage() {
   const { user_code: userCode } = Route.useSearch();
   const { session } = Route.useRouteContext();
   const deviceCode = userCode.toUpperCase();
-  return <DeviceApproval key={deviceCode} deviceCode={deviceCode} email={session.user.email} />;
+  return (
+    <DeviceApproval
+      key={`${deviceCode}:${session.user.id}`}
+      deviceCode={deviceCode}
+      user={session.user}
+    />
+  );
 }
 
-function DeviceApproval({ deviceCode, email }: { deviceCode: string; email: string }) {
-  const [status, setStatus] = useState<"idle" | "approved" | "denied" | "error">("idle");
+function DeviceApproval({
+  deviceCode,
+  user,
+}: {
+  deviceCode: string;
+  user: { id: string; email: string };
+}) {
+  const [status, setStatus] = useState<"idle" | "approved" | "denied" | "error" | "reload">("idle");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -44,11 +56,10 @@ function DeviceApproval({ deviceCode, email }: { deviceCode: string; email: stri
         return;
       }
 
-      const result =
-        action === "approve" ? await approveDevice(deviceCode) : await denyDevice(deviceCode);
+      const result = await decideDevice(action, deviceCode, user.id);
       if (!result.ok) {
         setErrorMessage(result.message);
-        setStatus("error");
+        setStatus(result.reload ? "reload" : "error");
         return;
       }
 
@@ -65,7 +76,11 @@ function DeviceApproval({ deviceCode, email }: { deviceCode: string; email: stri
     <main className="bg-muted/20 flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-2xl">
         <h1 className="text-center text-4xl font-semibold tracking-tight">Authenticate Device</h1>
-        <p className="text-muted-foreground mt-3 text-center text-base">Signed in as {email}</p>
+        {status !== "reload" ? (
+          <p className="text-muted-foreground mt-3 text-center text-base">
+            Signed in as {user.email}
+          </p>
+        ) : null}
 
         <section className="bg-background mt-10 rounded-2xl border px-6 py-10 sm:px-12">
           {status === "idle" || status === "error" ? (
@@ -110,6 +125,15 @@ function DeviceApproval({ deviceCode, email }: { deviceCode: string; email: stri
                 </p>
               ) : null}
             </>
+          ) : null}
+
+          {status === "reload" ? (
+            <div className="text-center">
+              <p role="alert" className="text-destructive mb-4">
+                {errorMessage}
+              </p>
+              <Button onClick={() => window.location.reload()}>Reload page</Button>
+            </div>
           ) : null}
 
           {status === "approved" ? (
