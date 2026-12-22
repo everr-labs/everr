@@ -5,7 +5,7 @@ use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use tracing_subscriber::layer::SubscriberExt as _;
 
-use super::{LaravelErrors, bridge, report_unhandled_panics, route_header};
+use super::{LaravelErrors, bridge, record_stacks, report_unhandled_panics, route_header};
 
 fn routes(route: &mut Router) {
     route.get("/boom", async || -> laravel::Result<&'static str> {
@@ -69,6 +69,7 @@ async fn export(path: &str) -> Vec<LogDataWithResource> {
         .with_routing(|routing, _| {
             routing.api(routes);
         })
+        .with_errors(record_stacks)
         .create();
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
@@ -159,6 +160,23 @@ async fn an_errors_causes_are_exported_in_its_stacktrace() {
 
     let stack = attribute(error, "exception.stacktrace").unwrap();
     assert!(stack.contains("Caused by: connection reset"), "{stack}");
+}
+
+#[tokio::test]
+async fn a_failed_request_exports_its_stack_from_where_it_failed() {
+    let logs = export("/boom").await;
+    let error = exceptions(&logs)[0];
+
+    let stack = attribute(error, "exception.stacktrace").unwrap();
+    // The handler's frame comes first, where `/boom` returned its error.
+    assert!(
+        stack.lines().next().unwrap().contains("(src/tests.rs:"),
+        "{stack}"
+    );
+    // Laravel's and the runtime's frames in between are counted, not listed.
+    assert!(stack.contains("frames outside the application"), "{stack}");
+    // Files are relative to the build directory, whose path can name the machine's user.
+    assert!(!stack.contains(env!("CARGO_MANIFEST_DIR")), "{stack}");
 }
 
 #[tokio::test]

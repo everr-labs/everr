@@ -22,13 +22,14 @@
 //! [`route_header`] sends each response's route template to the browser, so
 //! `@everr/otel-web` names a request `GET /users/{user}`, as the server's span does.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::sync::{Once, OnceLock};
 use std::time::SystemTime;
 
 use laravel::axum::http::HeaderValue;
 use laravel::config::Config;
+use laravel::errors::{Errors, Frame};
 use laravel::foundation::{ApplicationBuilder, LogLayers};
 use laravel::http::{Next, Request, Response};
 // Laravel's own crate, for what `laravel-rust` keeps internal: the summary its exporter sends in
@@ -134,14 +135,113 @@ pub async fn route_header(request: Request, next: Next) -> Response {
 /// `ApplicationBuilder::run` in `main`, since Laravel has no shutdown hook for log exporters.
 ///
 /// It also records the panics Laravel doesn't catch, such as one in a task spawned with
-/// `tokio::spawn` or on a thread the application starts.
+/// `tokio::spawn` or on a thread the application starts, and has Laravel record the stack of every
+/// server error and panic, which needs line tables in release builds:
+///
+/// ```toml
+/// [profile.release]
+/// debug = "line-tables-only"
+/// ```
 pub fn run(app: ApplicationBuilder) -> ExitCode {
     report_unhandled_panics();
-    let code = app.run();
+    let code = app.with_errors(record_stacks).run();
     if let Some(provider) = PROVIDER.get() {
         let _ = provider.shutdown();
     }
     code
+}
+
+thread_local! {
+    /// The stack of the error Laravel's reporters saw last on this thread, with the error's text.
+    /// Laravel logs a reported error right after its reporters run, on the same thread.
+    static REPORTED: RefCell<Option<(String, Vec<String>)>> = const { RefCell::new(None) };
+}
+
+/// Has Laravel record a stack for every server error and panic, which it otherwise does only with
+/// `APP_DEBUG`, and keeps each one for the exception record of the line Laravel logs next.
+/// Client errors (`4xx`) never record one.
+fn record_stacks(errors: &mut Errors, _: &Config) {
+    errors.capture_backtraces(true);
+    errors.report_all(|error| REPORTED.set(Some((error.to_string(), stack(error)))));
+}
+
+/// The error's stack, one line per frame, from where it was created down through the
+/// application's own frames. The frames between them that aren't the application's, such as
+/// Laravel's middleware and the async runtime, are counted instead of listed.
+///
+/// Without line tables, as in a release build by default, no frame is known to be the
+/// application's, so this is empty and the record keeps the error's location only.
+fn stack(error: &laravel::Error) -> Vec<String> {
+    let frames = error.frames();
+    if !frames.iter().any(|frame| frame.in_app) {
+        return Vec::new();
+    }
+    let root = build_root(error, &frames);
+
+    let mut lines = Vec::new();
+    let mut hidden = 0;
+    let mut reached_app = false;
+    for frame in &frames {
+        if reached_app && !frame.in_app {
+            hidden += 1;
+            continue;
+        }
+        if hidden > 0 {
+            lines.push(format!("... {hidden} frames outside the application"));
+            hidden = 0;
+        }
+        reached_app |= frame.in_app;
+        lines.push(format_frame(frame, root));
+    }
+    if hidden > 0 {
+        lines.push(format!("... {hidden} frames outside the application"));
+    }
+    lines
+}
+
+/// The directory the application was built in, which the debug info puts in front of each of its
+/// files. Laravel's location for the error leaves it out, so it's what a frame's file has in front
+/// of that location.
+fn build_root<'a>(error: &laravel::Error, frames: &'a [Frame]) -> Option<&'a str> {
+    let location = error
+        .location()
+        .map(|location| location.file())
+        .or_else(|| {
+            error
+                .downcast_ref::<Panic>()
+                .and_then(Panic::location)
+                .map(|location| location.file.as_str())
+        })?;
+    frames
+        .iter()
+        .filter(|frame| frame.in_app)
+        .find_map(|frame| frame.file.as_deref()?.strip_suffix(location))
+        .filter(|root| !root.is_empty())
+}
+
+/// A frame as `at function (file:line:column)`, with an application file relative to the build
+/// directory, whose path can name the machine's user. Without the build directory, as for an error
+/// Laravel created, an application file starts at its `src` directory.
+fn format_frame(frame: &Frame, root: Option<&str>) -> String {
+    let function = frame.function.as_deref().unwrap_or("<unknown>");
+    let Some(file) = frame.file.as_deref() else {
+        return format!("at {function}");
+    };
+    let relative = root.and_then(|root| file.strip_prefix(root)).or_else(|| {
+        frame
+            .in_app
+            .then(|| file.rfind("/src/").or_else(|| file.rfind("\\src\\")))
+            .flatten()
+            .map(|at| &file[at + 1..])
+    });
+    let mut place = relative.unwrap_or(file).to_owned();
+    for number in [frame.line, frame.column]
+        .into_iter()
+        .map_while(|number| number)
+    {
+        place = format!("{place}:{number}");
+    }
+    format!("at {function} ({place})")
 }
 
 /// Logs each panic as a fatal error, then lets the previous hook print it.
@@ -298,6 +398,17 @@ impl<S: tracing::Subscriber> Layer<S> for FrameworkLines {
                 .is_none_or(|logged| logged.summary.error_type == APPLICATION_ERROR),
         };
         event.record(&mut fields);
+        if metadata.target() == "laravel::errors" {
+            // A stack left from an error whose line didn't pass `LOG_LEVEL` belongs to no line.
+            REPORTED.with_borrow_mut(|reported| {
+                if reported
+                    .as_ref()
+                    .is_some_and(|(text, _)| *text != fields.message)
+                {
+                    *reported = None;
+                }
+            });
+        }
         if is_awaited_panic(&fields) {
             return;
         }
@@ -465,7 +576,8 @@ impl LogProcessor for LaravelErrors {
             record.set_event_name("");
         }
         let target = record.target().map(AsRef::as_ref);
-        if target != Some("laravel::errors") && target != Some(PANIC_TARGET) {
+        let reported = target == Some("laravel::errors");
+        if !reported && target != Some(PANIC_TARGET) {
             return;
         }
 
@@ -488,9 +600,18 @@ impl LogProcessor for LaravelErrors {
         if let Some(location) = &location {
             record.add_attribute("error.fingerprint", format!("{kind}@{location}"));
         }
-        // Rust errors carry no stack, so the trace is where Laravel saw the error and its causes.
-        let stack = location
-            .map(|location| format!("at {location}"))
+        // The stack Laravel recorded, or, without one, where Laravel saw the error. Then its causes.
+        let recorded = reported
+            .then(|| REPORTED.take().map(|(_, stack)| stack))
+            .flatten()
+            .filter(|stack| !stack.is_empty());
+        let stack = recorded
+            .unwrap_or_else(|| {
+                location
+                    .map(|location| format!("at {location}"))
+                    .into_iter()
+                    .collect()
+            })
             .into_iter()
             .chain(causes.iter().flat_map(|causes| caused_by(causes)))
             .collect::<Vec<_>>()

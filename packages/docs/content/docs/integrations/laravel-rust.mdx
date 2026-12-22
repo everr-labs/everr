@@ -49,6 +49,13 @@ fn main() -> ExitCode {
 }
 ```
 
+To send each error's stack trace from release builds, add line tables to the release profile in `Cargo.toml`. They make the binary larger, but not slower. Without them, an error only carries the location where it was created:
+
+```toml title="Cargo.toml"
+[profile.release]
+debug = "line-tables-only"
+```
+
 ## Route templates in the browser
 
 If your app also sends browser telemetry with [`@everr/otel-web`](/docs/integrations/browser-telemetry), add the crate's route header to both middleware groups in `src/app.rs`:
@@ -144,7 +151,7 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 
 - **Traces** from Laravel, with the standard OpenTelemetry attributes. A job's spans join the trace of the request that dispatched it.
 - **Your application's log lines**, as written, with the trace of the request or job they ran in. Keep secrets and personal data out of them.
-- **One error per failure**, with its type, message, location, and causes. Panics are recorded as fatal, including panics outside a request or job, such as in a spawned task. When the failure comes from a framework error, such as a database or HTTP client error, Laravel's summary (for example `database error 22P02`) replaces the error's text, which can quote query values, URLs, or response bodies.
+- **One error per failure**, with its type, message, stack trace, and causes. The stack lists your application's frames and counts the framework's frames between them. Stack traces are recorded only for server errors and panics, not for client errors such as a `404`. Panics are recorded as fatal, including panics outside a request or job, such as in a spawned task. When the failure comes from a framework error, such as a database or HTTP client error, Laravel's summary (for example `database error 22P02`) replaces the error's text, which can quote query values, URLs, or response bodies.
 - **Laravel's own log lines**, with only the fields Laravel itself exports with its traces. Lines that quote message content, such as mail recipients or subjects, stay local.
 - **Warnings and errors from dependencies**, such as a database pool timeout or a reset connection. Their lower-level lines stay local, since they can quote SQL, payloads, or other data.
 - **Request paths**, as written: Laravel records each request's path on its span (`url.path`) and in its request line, which it logs at `debug` outside local development. A path that holds a token or personal data, such as a password reset link, is sent too, so keep secrets in the request body or a header instead.

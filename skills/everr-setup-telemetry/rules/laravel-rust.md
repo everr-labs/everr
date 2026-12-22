@@ -35,6 +35,13 @@ Laravel keeps log lines local and records failures only on spans. `everr-laravel
    }
    ```
 
+4. Keep line tables in release builds, so each error's `exception.stacktrace` names the application's files and lines. `run` already has Laravel record the stack of server errors and panics; do not call `Errors::capture_backtraces` yourself.
+
+   ```toml
+   [profile.release]
+   debug = "line-tables-only"
+   ```
+
 ## Browser Route Templates
 
 When the app has a browser half instrumented with `@everr/otel-web` (see [Browser](browser.md)), wire both route sources. Laravel's routes live in Rust, so the browser can't derive templates itself.
@@ -121,6 +128,6 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 Exercise a route that queries the database, a route that fails, and a queued job (`laravel dev` runs a worker). Then check, with the [Validation](validation.md) queries:
 
 - `traces`: a `Server` span named `GET /route/{param}` with database child spans, and a `Consumer` span for the job in the same trace.
-- `logs`: application lines with a `TraceId`, and one record per failure with `exception.type` and `error.fingerprint`.
+- `logs`: application lines with a `TraceId`, and one record per failure with `exception.type`, `error.fingerprint`, and an `exception.stacktrace` that starts at the application's frame where the failure happened.
 
 Stop the server with Ctrl+C before querying a short run, so `run` flushes the last log lines.

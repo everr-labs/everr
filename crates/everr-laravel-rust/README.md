@@ -4,7 +4,7 @@ OpenTelemetry logs and errors for [Laravel Rust](https://laravel.com/rust).
 
 Laravel exports traces when the `OTEL_*` variables set an endpoint, but its log lines stay local. This crate sends them to the same endpoint, with the same headers and service resource, so logs and traces line up. Every failure Laravel reports, whether a request, job, or command error or a caught panic, becomes an OTel exception log record:
 
-- `exception.type`, `exception.message`, and `exception.stacktrace` (the location Laravel recorded, then the error's causes).
+- `exception.type`, `exception.message`, and `exception.stacktrace`: the stack Laravel recorded, from where the error was created down through your application's frames, then the error's causes. The frames in between that aren't yours, such as Laravel's middleware and the async runtime, are counted instead of listed.
 - `error.fingerprint`, the error type and source location, so `card declined for order 41` and `card declined for order 43` group together.
 - `ERROR` severity, or `FATAL` for a panic.
 - The trace and span of the request or job that failed.
@@ -53,6 +53,15 @@ fn main() -> ExitCode {
 ```
 
 `run` exports the log lines still buffered when the application stops, since Laravel has no shutdown hook for log exporters yet. It also records the panics Laravel doesn't catch, such as one in a task spawned with `tokio::spawn`, as fatal errors with the same type Laravel gives the panics it catches. They still print as before.
+
+`run` also has Laravel record the stack of every server error and panic (`Errors::capture_backtraces`), which Laravel otherwise does only with `APP_DEBUG`. Client errors (`4xx`) never record one. A release build needs line tables for the stack to name your files and lines:
+
+```toml
+[profile.release]
+debug = "line-tables-only"
+```
+
+Without them, an error's stack is only the location Laravel recorded. A panic Laravel doesn't catch also gets only its location.
 
 If you already have a `with_logging` callback, such as for Sentry, call `everr_laravel_rust::logs(logging, config)` inside it.
 
