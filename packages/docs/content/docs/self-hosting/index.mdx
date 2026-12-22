@@ -105,6 +105,8 @@ everr cloud status
 
 Approve the login in your browser. The CLI selects the installation's only workspace automatically for members. `everr cloud status` prints the app URL, workspace, and ingestion endpoint (`EVERR_PUBLIC_INGEST_URL`). If a Git clone links to a different workspace, use `everr cloud org list` to find this installation's ID and update the link with `everr cloud link --org <id>`. Switching installations requires another login. See [Connect to an installation](/docs/quick-start/installation#connect-to-an-installation).
 
+If your previous login required choosing a workspace in the browser, upgrade both the server and the CLI, then sign in again using your installation URL. Existing API keys for `everr apply` keep their permissions.
+
 </Step>
 
 </Steps>

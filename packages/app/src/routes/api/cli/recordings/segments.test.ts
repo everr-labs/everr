@@ -21,7 +21,9 @@ const mockedReadSegments = vi.mocked(readSegments);
 
 function callSegments(query: string, headers: Record<string, string> = {}) {
   return segmentsHandlers.GET({
-    request: new Request(`http://localhost/api/cli/recordings/segments?${query}`, { headers }),
+    request: new Request(`http://localhost/api/cli/orgs/org-42/recordings/segments?${query}`, {
+      headers,
+    }),
     context: cliOrganizationContext(),
   });
 }
@@ -38,8 +40,8 @@ beforeEach(() => {
   mockedReadSegments.mockImplementation(async () => ({ readAt: READ_AT, lines: rows() }));
 });
 
-describe("/api/cli/recordings/segments", () => {
-  it("returns the Segments as uncached JSON lines for the session's organization", async () => {
+describe("/api/cli/orgs/$orgId/recordings/segments", () => {
+  it("returns the segments as uncached JSON lines for the requested organization", async () => {
     const response = await callSegments("stream=9c41e2f0&at=2026-11-14T10:21:41.730Z");
 
     expect(response.status).toBe(200);

@@ -19,7 +19,7 @@ const { __handler: handler } = requireOrgRequestMiddleware as unknown as {
 
 function run() {
   const next = vi.fn(async (options?: unknown) => options);
-  const result = handler({ request: new Request("https://everr.test/api/cli/sql"), next });
+  const result = handler({ request: new Request("https://everr.test/api/events/stream"), next });
   return { result, next };
 }
 

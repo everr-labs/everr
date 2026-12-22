@@ -108,7 +108,6 @@ it("authorizes a standalone device once and checks workspace access on each requ
     });
 
   expect(await discover()).toMatchObject({
-    legacyOrganizationId: null,
     organizations: [{ id: organizationId, name: "Operations" }],
   });
   const current = await read(organizationId);

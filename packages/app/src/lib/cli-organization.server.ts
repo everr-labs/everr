@@ -15,70 +15,39 @@ export async function assertCliInstallationReady(): Promise<void> {
   }
 }
 
-async function getCliSession(headers: Headers) {
-  // CLI credentials must keep their issued scope. Browser session recovery can
-  // select another organization after the original membership is removed.
+async function getCliUser(headers: Headers) {
+  // Verify the stored session without running browser organization recovery.
   const resolved = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
   if (!resolved?.session || !resolved.user) throw new AuthError("Unauthenticated", 401);
-
-  const { session, user } = resolved;
-  const accountSession = isCliAccountSession(session.token);
-  if (accountSession) return { user, legacyOrganizationId: null };
-  if (!session.activeOrganizationId) {
-    throw new AuthError("No active organization for this login. Run everr cloud login again", 403);
+  if (!isCliAccountSession(resolved.session.token)) {
+    throw new AuthError("CLI account session required. Run everr cloud login again", 401);
   }
-  return { user, legacyOrganizationId: session.activeOrganizationId };
+  await assertCliInstallationReady();
+  return resolved.user;
 }
 
 export async function getCliAccount(headers: Headers) {
-  const { user, legacyOrganizationId } = await getCliSession(headers);
-  await assertCliInstallationReady();
-
-  let organizations;
-  if (legacyOrganizationId === null) {
-    organizations = await db
-      .select({ id: organization.id, name: organization.name })
-      .from(organization)
-      .innerJoin(member, eq(member.organizationId, organization.id))
-      .where(eq(member.userId, user.id))
-      .orderBy(organization.name, organization.id);
-  } else {
-    const membership = await findOrganizationForMember(db, user.id, legacyOrganizationId);
-    organizations = membership ? [{ id: membership.id, name: membership.name }] : [];
-  }
+  const user = await getCliUser(headers);
+  const organizations = await db
+    .select({ id: organization.id, name: organization.name })
+    .from(organization)
+    .innerJoin(member, eq(member.organizationId, organization.id))
+    .where(eq(member.userId, user.id))
+    .orderBy(organization.name, organization.id);
   return {
     userId: user.id,
     name: user.name || user.email,
     email: user.email,
     organizations,
-    legacyOrganizationId,
   };
 }
 
-export async function resolveCliOrganization(headers: Headers, targetOrganizationId?: string) {
-  const { user, legacyOrganizationId } = await getCliSession(headers);
-  await assertCliInstallationReady();
-
-  const organizationId = targetOrganizationId ?? legacyOrganizationId;
-  if (organizationId === null) {
-    throw new AuthError(
-      "Select an organization using a CLI version that supports organization selection",
-      403,
-    );
-  }
-  if (legacyOrganizationId !== null && organizationId !== legacyOrganizationId) {
-    throw new AuthError(
-      "This login is limited to its original organization. Run everr cloud login again",
-      403,
-    );
-  }
-
+export async function resolveCliOrganization(headers: Headers, organizationId: string) {
+  const user = await getCliUser(headers);
   const membership = await findOrganizationForMember(db, user.id, organizationId);
   if (!membership) {
     throw new AuthError(
-      targetOrganizationId === undefined
-        ? "Not a member of the active organization"
-        : `Not a member of organization "${organizationId}". Contact your administrator for an invitation`,
+      `Not a member of organization "${organizationId}". Contact your administrator for an invitation`,
       403,
     );
   }
@@ -97,7 +66,7 @@ export function withCliOrganization<Params>(
     context: CliOrganizationContext;
   }) => Response | Promise<Response>,
 ) {
-  return async ({ request, params }: { request: Request; params: Params & { orgId?: string } }) => {
+  return async ({ request, params }: { request: Request; params: Params & { orgId: string } }) => {
     let context: CliOrganizationContext;
     try {
       context = await resolveCliOrganization(request.headers, params.orgId);

@@ -19,7 +19,7 @@ const context = cliOrganizationContext();
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("GET /api/cli/resources", () => {
+describe("GET /api/cli/orgs/$orgId/resources", () => {
   it("returns all resources for the org", async () => {
     mockedList.mockResolvedValueOnce([
       {
@@ -32,7 +32,7 @@ describe("GET /api/cli/resources", () => {
     ]);
 
     const res = await resourcesHandlers.GET({
-      request: new Request("http://localhost/api/cli/resources"),
+      request: new Request("http://localhost/api/cli/orgs/org-42/resources"),
       context,
     });
 
@@ -55,7 +55,7 @@ describe("GET /api/cli/resources", () => {
   it("passes kind and repoid filters through", async () => {
     mockedList.mockResolvedValueOnce([]);
     await resourcesHandlers.GET({
-      request: new Request("http://localhost/api/cli/resources?kind=runbook&repoid="),
+      request: new Request("http://localhost/api/cli/orgs/org-42/resources?kind=runbook&repoid="),
       context,
     });
     expect(mockedList).toHaveBeenCalledWith("org-42", {
@@ -66,7 +66,7 @@ describe("GET /api/cli/resources", () => {
 
   it("rejects an unknown kind with 400", async () => {
     const res = await resourcesHandlers.GET({
-      request: new Request("http://localhost/api/cli/resources?kind=nope"),
+      request: new Request("http://localhost/api/cli/orgs/org-42/resources?kind=nope"),
       context,
     });
     expect(res.status).toBe(400);

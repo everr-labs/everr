@@ -4,7 +4,7 @@ import { StorageNotReadyError } from "#app/common/storage-readiness.ts";
 import { parseAlertingPrincipal } from "#app/data/alerting/session.ts";
 import { querySqlApiWithMeta } from "#app/lib/clickhouse.ts";
 import { AuthError } from "#app/lib/org-session.server.ts";
-import { Route as LegacyApply } from "#app/routes/api/apply.ts";
+import { Route as KeyApply } from "#app/routes/api/apply.ts";
 import { getRouteHandler } from "#app/routes/api/cli/-test-utils.ts";
 import { Route as ScopedApply } from "#app/routes/api/cli/orgs/$orgId/apply.ts";
 import {
@@ -69,7 +69,7 @@ function headers(map: Record<string, string>): Headers {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   access = "enabled";
   orgRows = [{ name: "Acme", metadata: null }];
   findOrganizationForMember.mockResolvedValue({
@@ -136,12 +136,13 @@ describe("resolveApplyAuth", () => {
   it("rejects a signed-in session for a suspended organization", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u" },
-      session: { id: "s", token: "legacy-token", activeOrganizationId: "org-1" },
+      session: { token: "ecli_session" },
     });
     access = "suspended";
-    const error = await resolveApplyAuth(headers({ authorization: "Bearer session-token" })).catch(
-      (e: unknown) => e,
-    );
+    const error = await resolveApplyAuth(
+      headers({ authorization: "Bearer ecli_session" }),
+      "org-1",
+    ).catch((e: unknown) => e);
     expect(error).toMatchObject({ message: "Organization suspended" });
     expect(applyAuthErrorResponse(error)?.status).toBe(403);
   });
@@ -204,10 +205,13 @@ describe("resolveApplyAuth", () => {
     });
 
     getSession.mockResolvedValueOnce({
-      session: { token: "legacy-token", activeOrganizationId: "org-1" },
+      session: { token: "ecli_session" },
       user: { id: "u1" },
     });
-    const viaSession = await resolveApplyAuth(headers({ authorization: "Bearer session-token" }));
+    const viaSession = await resolveApplyAuth(
+      headers({ authorization: "Bearer ecli_session" }),
+      "org-1",
+    );
     expect(parseAlertingPrincipal(viaSession.principalId)).toEqual({
       kind: "user",
       id: "u1",
@@ -233,10 +237,10 @@ describe("resolveApplyAuth", () => {
     );
   });
 
-  it("resolves a session bearer to the active org (+name)", async () => {
+  it("resolves an account session to the requested org regardless of the active org", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { token: "legacy-token", activeOrganizationId: "org-9" },
+      session: { token: "ecli_session", activeOrganizationId: "org-1" },
     });
     findOrganizationForMember.mockResolvedValueOnce({
       id: "org-9",
@@ -244,7 +248,10 @@ describe("resolveApplyAuth", () => {
       metadata: null,
       memberRole: "member",
     });
-    const result = await resolveApplyAuth(headers({ authorization: "Bearer sess_token" }));
+    const result = await resolveApplyAuth(
+      headers({ authorization: "Bearer ecli_session" }),
+      "org-9",
+    );
     expect(result).toEqual({
       organizationId: "org-9",
       organizationName: "Globex",
@@ -252,35 +259,26 @@ describe("resolveApplyAuth", () => {
       principalId: "user:u1",
       applyActions: null,
     });
+    expect(findOrganizationForMember).toHaveBeenCalledWith(expect.anything(), "u1", "org-9");
     expect(verifyApiKey).not.toHaveBeenCalled();
   });
 
-  it("throws when the session has no active org", async () => {
+  it("throws when the user is no longer a member of the requested org", async () => {
     getSession.mockResolvedValueOnce({
       user: { id: "u1" },
-      session: { token: "legacy-token", activeOrganizationId: null },
-    });
-    await expect(resolveApplyAuth(headers({ authorization: "Bearer sess_token" }))).rejects.toThrow(
-      /no active organization/i,
-    );
-  });
-
-  it("throws when the user is no longer a member of the active org", async () => {
-    getSession.mockResolvedValueOnce({
-      user: { id: "u1" },
-      session: { token: "legacy-token", activeOrganizationId: "org-1" },
+      session: { token: "ecli_session" },
     });
     findOrganizationForMember.mockResolvedValueOnce(undefined);
-    await expect(resolveApplyAuth(headers({ authorization: "Bearer sess_token" }))).rejects.toThrow(
-      "Not a member of the active organization",
-    );
+    await expect(
+      resolveApplyAuth(headers({ authorization: "Bearer ecli_session" }), "org-1"),
+    ).rejects.toThrow('Not a member of organization "org-1"');
   });
 
   it("throws when the session is invalid", async () => {
     getSession.mockResolvedValueOnce(null);
-    await expect(resolveApplyAuth(headers({ authorization: "Bearer sess_token" }))).rejects.toThrow(
-      /unauthenticated/i,
-    );
+    await expect(
+      resolveApplyAuth(headers({ authorization: "Bearer ecli_session" }), "org-1"),
+    ).rejects.toThrow(/unauthenticated/i);
   });
 });
 
@@ -357,50 +355,64 @@ describe("applyAuthErrorResponse", () => {
   });
 });
 
-describe.each([
-  { path: "/api/apply", route: LegacyApply, params: {} },
-  { path: "/api/cli/orgs/org-1/apply", route: ScopedApply, params: { orgId: "org-1" } },
-])("POST $path", ({ path, route, params }) => {
+const keyRoute = { path: "/api/apply", route: KeyApply, params: {} };
+const scopedRoute = {
+  path: "/api/cli/orgs/org-1/apply",
+  route: ScopedApply,
+  params: { orgId: "org-1" },
+};
+
+function postApply({ path, route, params }: typeof keyRoute | typeof scopedRoute, token?: string) {
   const post = getRouteHandler<ReturnType<typeof withApplyAuth>>(route, "POST", path);
-  function apply(token?: string) {
-    return post({
-      request: new Request(`https://example.test${path}`, {
-        method: "POST",
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-        body: JSON.stringify({
-          repoid: "repo",
-          state: { dashboards: [], runbooks: [], alerts: [] },
-        }),
+  return post({
+    request: new Request(`https://example.test${path}`, {
+      method: "POST",
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      body: JSON.stringify({
+        repoid: "repo",
+        state: { dashboards: [], runbooks: [], alerts: [] },
       }),
-      params,
-    });
-  }
-
-  it("returns 401 for a missing credential and 403 for a session without an organization", async () => {
-    expect((await apply()).status).toBe(401);
-    getSession.mockResolvedValueOnce({
-      user: { id: "u1" },
-      session: { token: "legacy-token", activeOrganizationId: null },
-    });
-    expect((await apply("legacy-token")).status).toBe(403);
-    expect(applyResources).not.toHaveBeenCalled();
+    }),
+    params,
   });
+}
 
-  it("applies to the authenticated session's organization", async () => {
-    getSession.mockResolvedValueOnce({
+it("requires an API key on /api/apply even for an account session", async () => {
+  const response = await postApply(keyRoute, "ecli_session");
+  expect(response.status).toBe(401);
+  await expect(response.text()).resolves.toContain("API key");
+  expect(getSession).not.toHaveBeenCalled();
+  expect(applyResources).not.toHaveBeenCalled();
+});
+
+it("applies to the organization named in the URL for an account session", async () => {
+  getSession.mockResolvedValueOnce({
+    user: { id: "u1" },
+    session: { token: "ecli_session" },
+  });
+  const response = await postApply(scopedRoute, "ecli_session");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ organization: { id: "org-1", name: "Acme" } });
+  expect(applyResources).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }));
+});
+
+describe.each([keyRoute, scopedRoute])("POST $path", (route) => {
+  const apply = (token?: string) => postApply(route, token);
+
+  it("rejects missing credentials and organization-bound sessions", async () => {
+    expect((await apply()).status).toBe(401);
+    getSession.mockResolvedValue({
       user: { id: "u1" },
       session: { token: "legacy-token", activeOrganizationId: "org-1" },
     });
-    const response = await apply("legacy-token");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ organization: { id: "org-1", name: "Acme" } });
-    expect(applyResources).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }));
+    expect((await apply("legacy-token")).status).toBe(401);
+    expect(applyResources).not.toHaveBeenCalled();
   });
 
   it("lets unexpected authentication failures propagate", async () => {
     const error = new Error("Database unavailable");
-    getSession.mockRejectedValueOnce(error);
-    await expect(apply("legacy-token")).rejects.toBe(error);
+    verifyApiKey.mockRejectedValueOnce(error);
+    await expect(apply("ek_write")).rejects.toBe(error);
     expect(applyResources).not.toHaveBeenCalled();
   });
 

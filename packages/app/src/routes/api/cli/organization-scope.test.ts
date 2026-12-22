@@ -7,8 +7,6 @@ import {
 } from "#app/server/alerting/testing/pglite-database.ts";
 import { getRouteHandler } from "./-test-utils";
 import { Route as Account } from "./account";
-import { Route as Capabilities } from "./capabilities";
-import { Route as LegacyMe } from "./me";
 import { Route as Apply } from "./orgs/$orgId/apply";
 import { Route as Me } from "./orgs/$orgId/me";
 import { Route as List } from "./orgs/$orgId/resources";
@@ -176,15 +174,22 @@ beforeEach(async () => {
 });
 
 describe("CLI organization routes", () => {
-  it("advertises selection without credentials and requires a valid session for account discovery", async () => {
-    const capability = await request(Capabilities, "GET", { path: "capabilities", token: "" });
-    expect(capability.headers.get("Cache-Control")).toBe("no-store");
-    await expect(capability.json()).resolves.toEqual({ organizationSelection: true });
-    expect(getSession).not.toHaveBeenCalled();
+  it("rejects expired or organization-bound sessions, even for the original organization", async () => {
     expect((await account("expired")).status).toBe(401);
+    const legacy = await account(LEGACY_TOKEN);
+    expect(legacy.status).toBe(401);
+    await expect(legacy.text()).resolves.toContain("everr cloud login");
+    const me = await request(Me, "GET", {
+      path: `orgs/${ALPHA.id}/me`,
+      params: { orgId: ALPHA.id },
+      token: LEGACY_TOKEN,
+    });
+    expect(me.status).toBe(401);
+    expect(forOrganization).not.toHaveBeenCalled();
+    expect(mergeTelemetryIdentity).not.toHaveBeenCalled();
   });
 
-  it("discovers all current memberships for an account and only the original scope for a legacy session", async () => {
+  it("discovers all current memberships, including an empty list after removal", async () => {
     await createOrganization(BETA);
     await joinOrganization(BETA.id);
     const response = await account();
@@ -194,38 +199,16 @@ describe("CLI organization routes", () => {
       email: IDENTITY.email,
       name: IDENTITY.name,
       organizations: [ALPHA, BETA],
-      legacyOrganizationId: null,
     });
     expect(getSession).toHaveBeenLastCalledWith({
       headers: expect.any(Headers),
       query: { disableCookieCache: true },
     });
-    const legacy = await account(LEGACY_TOKEN);
-    await expect(legacy.json()).resolves.toMatchObject({
-      organizations: [ALPHA],
-      legacyOrganizationId: ALPHA.id,
-    });
-
-    const legacyMe = (token: string) => request(LegacyMe, "GET", { path: "me", token });
-    expect((await legacyMe(ACCOUNT_TOKEN)).status).toBe(403);
-    expect((await legacyMe(LEGACY_TOKEN)).status).toBe(200);
-    expect(
-      (
-        await request(Me, "GET", {
-          path: `orgs/${BETA.id}/me`,
-          params: { orgId: BETA.id },
-          token: LEGACY_TOKEN,
-        })
-      ).status,
-    ).toBe(403);
 
     await database.db.delete(member).where(eq(member.organizationId, ALPHA.id));
-    expect((await legacyMe(LEGACY_TOKEN)).status).toBe(403);
-    await expect((await account(LEGACY_TOKEN)).json()).resolves.toMatchObject({
-      organizations: [],
-      legacyOrganizationId: ALPHA.id,
-    });
     await expect((await account()).json()).resolves.toMatchObject({ organizations: [BETA] });
+    await database.db.delete(member).where(eq(member.organizationId, BETA.id));
+    await expect((await account()).json()).resolves.toMatchObject({ organizations: [] });
   });
 
   it("uses request membership, suspension, SQL access, and telemetry for each concurrent target", async () => {

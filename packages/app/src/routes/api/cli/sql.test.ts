@@ -27,13 +27,13 @@ beforeEach(() => {
   vi.spyOn(trace, "getActiveSpan").mockReturnValue(span as never);
 });
 
-describe("/api/cli/sql", () => {
+describe("/api/cli/orgs/$orgId/sql", () => {
   it("returns a friendly retryable response while organization setup is pending", async () => {
     vi.mocked(assertStorageReady).mockImplementationOnce(() => {
       throw new StorageNotReadyError();
     });
     const response = await sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body: "SELECT 1",
       }),
@@ -57,7 +57,7 @@ describe("/api/cli/sql", () => {
     mockedQuerySqlApi.mockResolvedValue([{ ok: 1 }]);
 
     const response = await sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body: "SELECT 1 AS ok",
         headers: { "content-type": "text/plain" },
@@ -73,7 +73,7 @@ describe("/api/cli/sql", () => {
 
   it("returns 400 for empty SQL before checking storage readiness", async () => {
     const response = await sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body: "   ",
         headers: { "content-type": "text/plain" },
@@ -94,7 +94,7 @@ describe("/api/cli/sql", () => {
     mockedQuerySqlApi.mockResolvedValue([{ ok: 1 }]);
 
     const response = await sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body: sql,
         headers: { "content-type": "text/plain" },
@@ -110,7 +110,7 @@ describe("/api/cli/sql", () => {
     mockedQuerySqlApi.mockRejectedValue(new Error("Syntax error near nope"));
 
     const response = await sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body: "SELECT nope",
         headers: { "content-type": "text/plain" },
@@ -126,7 +126,7 @@ describe("/api/cli/sql", () => {
 
   async function postSql(body: string) {
     return sqlHandlers.POST({
-      request: new Request("http://localhost/api/cli/sql", {
+      request: new Request("http://localhost/api/cli/orgs/org-42/sql", {
         method: "POST",
         body,
         headers: { "content-type": "text/plain" },

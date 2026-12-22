@@ -12,7 +12,7 @@ vi.mock("@composition/deployment", () => ({
   },
 }));
 
-describe("/api/cli/me", () => {
+describe("/api/cli/orgs/$orgId/me", () => {
   it.each([
     {
       name: "Alice Smith",

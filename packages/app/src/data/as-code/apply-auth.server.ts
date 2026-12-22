@@ -79,7 +79,7 @@ async function resolveKeyOrganization(organizationId: string) {
 /**
  * Resolve apply auth from request headers. Accepts two credentials:
  *  - an organization-scoped API key (prefix `ek_`): org from the key.
- *  - a logged-in session bearer token: org authorized for this request.
+ *  - a CLI account session: only on the organization-specific route.
  * The `ek_` prefix decides the path so a session token never hits verifyApiKey.
  * API keys are additionally required to carry the `apply` scope — a key minted
  * for telemetry ingest only must not be able to mutate dashboards, runbooks,
@@ -119,6 +119,9 @@ export async function resolveApplyAuth(
     };
   }
 
+  if (!targetOrganizationId) {
+    throw new AuthError("An API key is required for /api/apply", 401);
+  }
   const { organization, user } = await resolveCliOrganization(headers, targetOrganizationId);
   return {
     organizationId: organization.id,

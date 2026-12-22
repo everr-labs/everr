@@ -15,7 +15,7 @@ vi.mock("#app/data/as-code/resource-admin.server.ts", async (importOriginal) => 
 
 const mockedAdopt = vi.mocked(adoptResource);
 
-const url = "http://localhost/api/cli/resources/dashboard/default/errors/adopt";
+const url = "http://localhost/api/cli/orgs/org-42/resources/dashboard/default/errors/adopt";
 const params = { kind: "dashboard", project: "default", slug: "errors" };
 const context = cliOrganizationContext();
 

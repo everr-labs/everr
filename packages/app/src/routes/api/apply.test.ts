@@ -26,7 +26,7 @@ const ctx = {
   sql: { query: vi.fn(), queryColumns: vi.fn(), queryWithMeta: vi.fn(), preview: vi.fn() },
 };
 const req = (body: unknown) =>
-  new Request("http://x/api/apply", {
+  new Request("http://x/api/cli/orgs/org-1/apply", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -39,7 +39,7 @@ beforeEach(() => {
   applyResources.mockReset();
 });
 
-describe("POST /api/apply", () => {
+describe("POST /api/cli/orgs/$orgId/apply", () => {
   it("applies and returns the per-kind summary with the org", async () => {
     applyResources.mockResolvedValueOnce({
       dryRun: true,
