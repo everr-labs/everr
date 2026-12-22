@@ -27,6 +27,11 @@ export const sharedRouteModules = {
   root: moduleReference("../routes/__root.tsx"),
   authenticated: moduleReference("../routes/-_authenticated.tsx"),
   organization: moduleReference("../routes/_authenticated/-_organization.tsx"),
+  dashboard: moduleReference("../routes/_authenticated/_organization/-_dashboard.tsx"),
+  dashboardLayout: moduleReference("../components/dashboard-layout.tsx"),
+  dashboards: moduleReference(
+    "../routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned/_previewable/dashboards/index.tsx",
+  ),
   access: moduleReference("../routes/_authenticated/_organization/_dashboard/_appAccess.tsx"),
   provisioned: moduleReference(
     "../routes/_authenticated/_organization/_dashboard/_appAccess/_provisioned.tsx",

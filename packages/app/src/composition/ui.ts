@@ -8,4 +8,5 @@ export interface SignInFooterProps {
 export interface ProductUI {
   SignInFooter: ComponentType<SignInFooterProps>;
   DeviceLoginRecovery: ComponentType;
+  PreviewOrganizationSwitch?: ComponentType<{ organizationId: string }>;
 }

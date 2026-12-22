@@ -2,13 +2,17 @@ import { getActiveOrgPolicy } from "@everr/app/data/product";
 import { resetRouteAccess } from "@everr/app/lib/route-access-cache";
 import { productRouteFiles, sharedRouteModules } from "@everr/app/testing/routes";
 import { fakeExploreBackend } from "@everr/telemetry-explorer/testing";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createFileRoute,
   createMemoryHistory,
   createRootRoute,
   createRouter,
+  Outlet,
+  RouterProvider,
 } from "@tanstack/react-router";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -25,7 +29,22 @@ const state = vi.hoisted(() => ({
   member: true,
   accessError: null as Error | null,
   membershipReads: vi.fn(),
+  setActive: vi.fn(async ({ organizationId }: { organizationId: string }) => {
+    if (state.session) state.session.session.activeOrganizationId = organizationId;
+    return { error: null };
+  }),
   load: vi.fn(),
+}));
+vi.mock("@everr/app/identity/client", () => ({
+  authClient: {
+    useListOrganizations: () => ({
+      data: [
+        { id: "org", name: "Projects" },
+        { id: "client", name: "Projects" },
+      ],
+    }),
+    organization: { setActive: state.setActive },
+  },
 }));
 vi.mock("@everr/app/data/organization-access", () => ({
   getActiveOrganizationAccess: vi.fn(async () => {
@@ -35,7 +54,7 @@ vi.mock("@everr/app/data/organization-access", () => ({
       ? {
           status: "available",
           organization: {
-            id: "org",
+            id: state.session?.session.activeOrganizationId,
             metadata: JSON.stringify({ clickhouseReady: state.ready }),
           },
           entryRedirect:
@@ -54,6 +73,7 @@ const sourceModule = (path: string) => new URL(path, import.meta.url).pathname;
 const guards = new Set([
   sharedRouteModules.authenticated,
   sharedRouteModules.organization,
+  sharedRouteModules.dashboard,
   sharedRouteModules.access,
   sharedRouteModules.provisioned,
   sharedRouteModules.signedIn,
@@ -81,6 +101,8 @@ for (const path of [
           }),
   }));
 }
+// Keep the real preview guard and recovery UI without mounting the app shell.
+vi.doMock(sharedRouteModules.dashboardLayout, () => ({ DashboardLayout: Outlet }));
 const { routeTree } = await import("@composition/routes");
 
 beforeEach(() => {
@@ -104,6 +126,53 @@ async function open(href: string) {
   await router.load();
   return router;
 }
+
+it.each(["", "&previewOrg=org"])(
+  "opens the active organization's preview with target %j",
+  async (target) => {
+    await open(`/dashboards?preview=pr-1${target}`);
+    expect(state.load).toHaveBeenCalledWith(
+      sharedRouteModules.dashboards,
+      expect.objectContaining({ id: "org" }),
+    );
+    expect(state.setActive).not.toHaveBeenCalled();
+  },
+);
+
+async function openMismatchedPreview(organizationId: string) {
+  const router = await open(`/dashboards?preview=pr-1&previewOrg=${organizationId}`);
+  render(
+    <QueryClientProvider client={router.options.context.queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("This preview belongs to another organization")).toBeVisible();
+  expect(state.setActive).not.toHaveBeenCalled();
+  expect(state.load.mock.calls.some(([path]) => path === sharedRouteModules.dashboards)).toBe(
+    false,
+  );
+  return router;
+}
+
+it("loads the same-named preview only after an explicit switch to its organization", async () => {
+  const router = await openMismatchedPreview("client");
+  await userEvent.click(screen.getByRole("button", { name: "Switch to Projects" }));
+  expect(state.setActive).toHaveBeenCalledWith({ organizationId: "client" });
+  await waitFor(() =>
+    expect(state.load).toHaveBeenCalledWith(
+      sharedRouteModules.dashboards,
+      expect.objectContaining({ id: "client" }),
+    ),
+  );
+  expect(router.state.location.search).toMatchObject({ preview: "pr-1", previewOrg: "client" });
+  expect(screen.queryByText("This preview belongs to another organization")).toBeNull();
+});
+
+it("offers no switch to a preview organization outside the user's memberships", async () => {
+  await openMismatchedPreview("unknown");
+  expect(screen.queryByRole("button", { name: /Switch to/ })).toBeNull();
+  expect(screen.getByRole("link", { name: "Back to app" })).toBeVisible();
+});
 
 it("blocks data loaders and preserves the entire destination for pending organizations", async () => {
   state.ready = false;
@@ -168,13 +237,14 @@ it("lets an organization restored elsewhere back in without a reset", async () =
   await router.navigate({ href: "/traces" });
   expect(router.state.location.pathname).toBe("/traces");
 });
-it("reads organization access again after a reset", async () => {
+it("reads organization access again after a reset and preserves the preview destination", async () => {
   const router = await open("/logs");
   state.member = false;
   resetRouteAccess(router.options.context.queryClient);
-  await router.navigate({ href: "/logs?service=web" });
+  const href = "/logs?preview=pr-1&previewOrg=org";
+  await router.navigate({ href });
   expect(router.state.location.pathname).toBe("/choose-organization");
-  expect(router.state.location.search.returnTo).toBe("/logs?service=web");
+  expect(router.state.location.search.returnTo).toBe(href);
 });
 it("allows invitations before organization selection and after signup", async () => {
   state.session = null;

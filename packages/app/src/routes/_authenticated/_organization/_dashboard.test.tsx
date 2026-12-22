@@ -218,6 +218,18 @@ const refreshPicker = (container: HTMLElement) =>
   container.querySelector("[data-app-header] .lucide-refresh-cw");
 
 describe("dashboard layout", () => {
+  it("can return home without the mismatched preview", async () => {
+    const { router } = renderLayout({ path: "/?preview=pr-1&previewOrg=other_org" });
+
+    expect(await screen.findByText("This preview belongs to another organization")).toBeVisible();
+    expect(screen.getByText("other_org")).toBeVisible();
+    expect(screen.queryByText("Route content")).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "Back to app" }));
+    expect(await screen.findByText("Route content")).toBeVisible();
+    expect(router.state.location.search).not.toHaveProperty("preview");
+    expect(router.state.location.search).not.toHaveProperty("previewOrg");
+  });
+
   it("renders only route content when there is no active organization", async () => {
     renderLayout({ activeOrganizationId: "" });
 

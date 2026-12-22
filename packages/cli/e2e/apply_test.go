@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -119,12 +120,24 @@ func TestPreviewApplySkipsConfirmationAndLinksThePreview(t *testing.T) {
 	cmd.Dir = resourceDir(t, env)
 
 	res := RunCmd(t, cmd).Success(t)
-	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=gio%2Fx\n")
+	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=gio%2Fx&previewOrg=org-1\n")
 	for _, body := range applyRequests(t, srv) {
 		if body["preview"] != "gio/x" {
 			t.Errorf("request preview = %v", body["preview"])
 		}
 	}
+}
+
+func TestPreviewLinkTargetsTheAppliedOrganization(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	srv.route("POST /api/cli/orgs/org-client/apply", reply{
+		Body: strings.Replace(applyPlan, "org-1", "org-client", 1),
+	})
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+
+	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--org", "org-client", "--preview", "pr-1").Success(t)
+	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=pr-1&previewOrg=org-client\n")
 }
 
 func TestApplyInfersTheRepoidFromTheOriginRemote(t *testing.T) {

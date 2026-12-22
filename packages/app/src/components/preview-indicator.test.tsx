@@ -33,9 +33,12 @@ describe("PreviewIndicator", () => {
     expect(mocks.navigate).toHaveBeenCalledTimes(1);
     const arg = mocks.navigate.mock.calls[0][0];
     expect(arg.to).toBe(".");
-    expect(arg.search({ preview: "gio/apply-previews", tab: "logs" })).toEqual({
-      tab: "logs",
-      preview: undefined,
-    });
+    expect(arg.search({ preview: "gio/apply-previews", previewOrg: "org-b", tab: "logs" })).toEqual(
+      {
+        tab: "logs",
+        preview: undefined,
+        previewOrg: undefined,
+      },
+    );
   });
 });

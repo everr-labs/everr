@@ -135,7 +135,8 @@ func run(ctx context.Context, w io.Writer, client *api.Client, opts *options) er
 	}
 	printSummary(w, summary, false)
 	if preview != nil {
-		link := client.BaseURL() + "/dashboards?preview=" + strings.ReplaceAll(url.QueryEscape(*preview), "+", "%20")
+		query := url.Values{"preview": {*preview}, "previewOrg": {summary.Organization.ID}}
+		link := client.BaseURL() + "/dashboards?" + strings.ReplaceAll(query.Encode(), "+", "%20")
 		fmt.Fprintf(w, "Preview: %s\n", previewLink(link))
 	}
 	return nil
