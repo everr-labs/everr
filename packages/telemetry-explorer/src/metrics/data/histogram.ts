@@ -299,15 +299,20 @@ export function exponentialBuckets(
   span: ExponentialSpan,
 ): { bounds: number[]; counts: number[] } {
   const base = 2 ** (2 ** -scale);
+  // Bounds past the largest number would be infinite and drop the bucket's
+  // observations from percentiles. From scale -10 down the base itself is
+  // infinite, so the bounds come from the exponent instead.
+  const edge = (index: number) =>
+    Math.min(Number.isFinite(base) ? base ** index : 2 ** (index * 2 ** -scale), Number.MAX_VALUE);
   const bounds: number[] = [];
   const counts: number[] = [];
   if (span.negative) {
     const [low, high] = span.negative;
     // Everything below the most negative bucket: nothing.
-    bounds.push(-(base ** (high + 1)));
+    bounds.push(-edge(high + 1));
     counts.push(0);
     for (let i = high; i >= low; i--) {
-      bounds.push(-(base ** i));
+      bounds.push(-edge(i));
       counts.push(negative[String(i)] ?? 0);
     }
     // Between the least negative bucket and zero: nothing. Without it, the
@@ -322,10 +327,10 @@ export function exponentialBuckets(
   if (span.positive) {
     const [low, high] = span.positive;
     // Between zero and the first bucket: nothing.
-    bounds.push(base ** low);
+    bounds.push(edge(low));
     counts.push(0);
     for (let i = low; i <= high; i++) {
-      bounds.push(base ** (i + 1));
+      bounds.push(edge(i + 1));
       counts.push(positive[String(i)] ?? 0);
     }
   }

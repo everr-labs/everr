@@ -5,6 +5,7 @@ import {
   exponentialBuckets,
   exponentialSpan,
   fitExponentialScale,
+  histogramHeatmap,
   rebucket,
 } from "./histogram";
 
@@ -108,6 +109,34 @@ describe("exponentialBuckets", () => {
   it("gives percentiles inside the bucket that holds them", () => {
     const { bounds, counts } = bucketsOf(0, { "1": 10 }, {}, 0);
     expect(bucketQuantile(0.5, bounds, counts)).toBeCloseTo(3);
+  });
+
+  it("clamps a positive bound past the largest number", () => {
+    // Scale 0: bucket 1023 holds (2^1023, 2^1024], and 2^1024 overflows.
+    const { bounds, counts } = bucketsOf(0, { "1023": 4 }, {}, 0);
+    expect(bounds).toEqual([0, 2 ** 1023, Number.MAX_VALUE]);
+    expect(bucketQuantile(0.5, bounds, counts)).toBe(
+      2 ** 1023 + (Number.MAX_VALUE - 2 ** 1023) / 2,
+    );
+    const heatmap = histogramHeatmap(
+      [{ ts: 0, labels: [], bounds, counts, count: 4, sum: 0, rate: 0 }],
+      [0],
+    );
+    expect(heatmap.bounds).toEqual([0, 2 ** 1023, Number.MAX_VALUE]);
+    expect(heatmap.counts).toEqual([[0, 0, 4, 0]]);
+  });
+
+  it("clamps a negative bound past the largest number", () => {
+    const { bounds, counts } = bucketsOf(0, {}, { "1023": 4 }, 0);
+    expect(bounds).toEqual([-Number.MAX_VALUE, -(2 ** 1023), 0, 0]);
+    expect(bucketQuantile(0.5, bounds, counts)).toBe(
+      -Number.MAX_VALUE + (Number.MAX_VALUE - 2 ** 1023) / 2,
+    );
+  });
+
+  it("keeps bounds below one when the base overflows", () => {
+    // Scale -10: base 2^1024, bucket -1 holds (2^-1024, 1].
+    expect(bucketsOf(-10, { "-1": 1 }, {}, 0).bounds).toEqual([0, 2 ** -1024, 1]);
   });
 });
 
