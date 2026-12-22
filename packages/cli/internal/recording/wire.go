@@ -1,6 +1,6 @@
 package recording
 
-// The body of `GET /api/cli/recordings/segments`: one JSON value per line.
+// The body of `GET /api/cli/orgs/{orgId}/recordings/segments`: one JSON value per line.
 //
 //	{"format":1,"read_ms":1794651702480}       the moment the page is read at
 //	{"segment_index":0,"Body":"[...]","event_index":"","piece":"","pieces":"","earlier":0}

@@ -1,7 +1,7 @@
 // Package recording implements `everr cloud recording show`: the page of a
 // recorded browser visit just after a moment, rebuilt here from its Segments.
 //
-// `GET /api/cli/recordings/segments` finds the Clip covering `--at` and sends
+// `GET /api/cli/orgs/{orgId}/recordings/segments` finds the Clip covering `--at` and sends
 // its Segments up to the moment the page is read, unparsed, and the indexes
 // alone of the rest of the Clip (wire.go). This
 // package puts the rrweb events back together (events.go), replays them into

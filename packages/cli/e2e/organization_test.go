@@ -24,7 +24,6 @@ const noOrganizations = `{"name":"Alice","email":"alice@example.test","userId":"
 func organizationServer(t *testing.T, account string) *cloudServer {
 	t.Helper()
 	srv := newLoginServer(t, account, http.StatusOK)
-	srv.route("GET /api/cli/capabilities", reply{Body: `{"organizationSelection":true}`})
 	for _, org := range []string{"org-personal", "org-client"} {
 		srv.route("GET /api/cli/orgs/"+org+"/me", reply{Body: `{"name":"Alice","email":"alice@example.test","userId":"alice",` +
 			`"organizationId":"` + org + `","organizationName":"Projects","ingestEndpoint":"https://ingest.example.test"}`})
@@ -227,7 +226,9 @@ func TestCloudOrganizationChangeRejectsADifferentAccount(t *testing.T) {
 func TestCloudLoginRejectsMissingOrInvalidAccountWithoutReplacingSession(t *testing.T) {
 	for name, response := range map[string]reply{
 		"missing":              {Status: http.StatusNotFound},
-		"html":                 {Body: "<html>Not found</html>"},
+		"wrong method":         {Status: http.StatusMethodNotAllowed},
+		"not implemented":      {Status: http.StatusNotImplemented},
+		"html":                 {ContentType: "text/html", Body: "<html>Not found</html>"},
 		"empty user ID":        {Body: strings.Replace(oneOrganization, `"userId":"alice"`, `"userId":""`, 1)},
 		"no memberships field": {Body: `{"userId":"alice","name":"Alice","email":"alice@example.test"}`},
 	} {
@@ -240,6 +241,9 @@ func TestCloudLoginRejectsMissingOrInvalidAccountWithoutReplacingSession(t *test
 			for _, args := range [][]string{{"cloud", "login", "--no-open"}, {"cloud", "org", "list"}} {
 				res := env.Run(args...).Failure(t, 1)
 				assertContains(t, res.Stderr, srv.URL)
+				if response.Status != 0 || response.ContentType == "text/html" {
+					assertContains(t, res.Stderr, "check the installation URL", "upgrade the installation")
+				}
 				if got := string(readFile(t, env.SessionPath())); got != saved {
 					t.Error("session was modified")
 				}
@@ -301,12 +305,11 @@ func TestCloudOrganizationsNeverFallBackWhenGitDoesNotRecognizeACheckout(t *test
 		res := inDirectory(t, env, nested, args...).Failure(t, 1)
 		assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
 	}
-	srv.expect(t, "GET /api/cli/capabilities", 0, "")
 	srv.expect(t, "DELETE /api/cli/orgs/org-personal/resources/dashboard/default/cpu", 0, "")
 	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 0, "")
 
 	const endpoint = "DELETE /api/cli/orgs/org-client/resources/dashboard/default/cpu"
-	srv.route(endpoint, reply{})
+	srv.route(endpoint, reply{Body: `{"ok":true}`})
 	inDirectory(t, env, nested, "resources", "delete", "dashboard", "cpu", "--org", "org-client").Success(t)
 	srv.expect(t, endpoint, 1, "new-token")
 }
@@ -331,7 +334,6 @@ func TestCloudOrganizationsRejectSkippedNestedCheckout(t *testing.T) {
 	organizationGit(t, outer, "config", "--local", "everr.orgId", "org-personal")
 	res = inDirectory(t, env, nested, "cloud", "query", "SELECT 1").Failure(t, 1)
 	assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
-	srv.expect(t, "GET /api/cli/capabilities", 0, "")
 	assertContains(t, inDirectory(t, env, nested, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
 
 	env.Setenv("GIT_DIR", filepath.Join(outer, ".git")).Setenv("GIT_WORK_TREE", outer)
@@ -349,26 +351,62 @@ func TestCloudOrganizationsRejectMissingLocalConfig(t *testing.T) {
 	}
 	res := inDirectory(t, env, repo, "cloud", "query", "SELECT 1").Failure(t, 1)
 	assertContains(t, res.Stderr, srv.URL, "could not read everr.orgId", "config")
-	srv.expect(t, "GET /api/cli/capabilities", 0, "")
 	assertContains(t, inDirectory(t, env, repo, "cloud", "query", "SELECT 1", "--org", "org-client").Success(t).Stdout, "org-client")
 }
 
-func TestCloudOrganizationsVerifyScopedSupportAfterAnInstallationDowngrade(t *testing.T) {
+func TestCloudOrganizationsNeverRetryUnsupportedScopedRoutes(t *testing.T) {
 	srv := organizationServer(t, oneOrganization)
 	env := NewEnv(t)
 	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
-	srv.route("GET /api/cli/capabilities", reply{Status: http.StatusNotFound})
-	for _, args := range [][]string{
-		{"cloud", "query", "SELECT 1"},
-		{"apply", resourceDir(t, env), "--yes"},
-		{"resources", "delete", "dashboard", "cpu"},
-		{"resources", "adopt", "dashboard", "cpu", "--yes"},
+	dir := resourceDir(t, env)
+	for _, tc := range []struct {
+		args     []string
+		endpoint string
+		response reply
+		message  string
+	}{
+		{[]string{"cloud", "query", "SELECT 1"}, "POST /api/cli/orgs/org-personal/sql", reply{Status: http.StatusNotFound}, "404"},
+		{[]string{"apply", ".", "--yes"}, "POST /api/cli/orgs/org-personal/apply", reply{Status: http.StatusMethodNotAllowed}, "405"},
+		{[]string{"resources", "delete", "dashboard", "cpu"}, "DELETE /api/cli/orgs/org-personal/resources/dashboard/default/cpu", reply{ContentType: "text/html; charset=utf-8", Body: "<html>Not found</html>"}, "HTML"},
+		{[]string{"resources", "adopt", "dashboard", "cpu", "--yes"}, "POST /api/cli/orgs/org-personal/resources/dashboard/default/cpu/adopt", reply{Status: http.StatusNotImplemented}, "501"},
 	} {
-		res := env.Run(args...).Failure(t, 1)
-		assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
+		srv.route(tc.endpoint, tc.response)
+		res := inDirectory(t, env, dir, tc.args...).Failure(t, 1)
+		assertContains(t, res.Stderr, srv.URL, "org-personal", tc.message, "check the installation URL", "upgrade the installation")
+		srv.expect(t, tc.endpoint, 1, "new-token")
 	}
-	srv.expect(t, "GET /api/cli/capabilities", 4, "")
-	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 0, "")
+	srv.expect(t, "GET /api/cli/account", 1, "new-token")
+	srv.expect(t, "POST /api/apply", 0, "")
+}
+
+func TestCloudOrganizationsRejectNullResponses(t *testing.T) {
+	srv := newCloudServer(t, map[string]reply{
+		"GET /api/cli/orgs/org-1/resources":                       {Body: "null"},
+		"GET /api/cli/orgs/org-1/resources/dashboard/default/cpu": {Body: "null"},
+		"POST /api/cli/orgs/org-1/sql":                            {Body: "null"},
+	})
+	env := NewEnv(t)
+	env.WriteSession(srv.URL, "token")
+	for _, args := range [][]string{{"resources", "list"}, {"resources", "show", "dashboard", "cpu"}, {"cloud", "query", "SELECT 1"}} {
+		res := env.Run(args...).Failure(t, 1)
+		if res.Stdout != "" {
+			t.Errorf("%v returned %q", args, res.Stdout)
+		}
+	}
+}
+
+func TestCloudOrganizationsRejectMismatchedStatusAndApplyResponses(t *testing.T) {
+	srv := organizationServer(t, oneOrganization)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
+	srv.route("GET /api/cli/orgs/org-personal/me", reply{Body: `{"name":"Alice","email":"alice@example.test","userId":"alice","organizationId":"org-1","organizationName":"Other"}`})
+	const endpoint = "POST /api/cli/orgs/org-personal/apply"
+	srv.route(endpoint, reply{Body: applyPlan})
+	for _, args := range [][]string{{"cloud", "status"}, {"apply", resourceDir(t, env), "--yes"}} {
+		res := env.Run(args...).Failure(t, 1)
+		assertContains(t, res.Stderr, srv.URL, "org-personal", "org-1")
+	}
+	srv.expect(t, endpoint, 1, "new-token")
 }
 
 func TestCloudOrganizationsRejectResourcePathDelimitersBeforeRequests(t *testing.T) {
@@ -387,10 +425,9 @@ func TestCloudOrganizationsRejectResourcePathDelimitersBeforeRequests(t *testing
 		res := env.Run(append([]string{"resources"}, tc.args...)...).Failure(t, 2)
 		assertContains(t, res.Stderr, "invalid resource "+tc.part)
 	}
-	srv.expect(t, "GET /api/cli/capabilities", 0, "")
 }
 
-func TestCloudOrganizationsStopApplyIfSupportDisappearsAfterPlanning(t *testing.T) {
+func TestCloudOrganizationsNeverRetryAFailedWriteAfterPlanning(t *testing.T) {
 	srv := organizationServer(t, oneOrganization)
 	env := NewEnv(t)
 	env.Run("cloud", "login", "--url", srv.URL, "--no-open").Success(t)
@@ -398,13 +435,13 @@ func TestCloudOrganizationsStopApplyIfSupportDisappearsAfterPlanning(t *testing.
 	srv.route(endpoint, reply{
 		Body: strings.Replace(applyPlan, "org-1", "org-personal", 1),
 		BeforeReply: func(context.Context) {
-			srv.route("GET /api/cli/capabilities", reply{Status: http.StatusNotFound})
+			srv.route(endpoint, reply{Status: http.StatusNotFound})
 		},
 	})
 
 	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--yes").Failure(t, 1)
-	assertContains(t, res.Stderr, srv.URL, "upgrade the installation")
-	srv.expect(t, endpoint, 1, "new-token")
+	assertContains(t, res.Stderr, srv.URL, "org-personal", "404", "upgrade the installation")
+	srv.expect(t, endpoint, 2, "new-token")
 	srv.expect(t, "POST /api/apply", 0, "")
 }
 
@@ -510,11 +547,7 @@ func TestCloudOrganizationsRespectAPIKeyTargetsAndIgnorePersonalDefaults(t *test
 	srv.expect(t, "POST /api/apply", 1, "ek_client")
 	srv.expect(t, "POST /api/cli/orgs/org-personal/apply", 1, "ek_client")
 	srv.expect(t, "POST /api/cli/orgs/org-client/apply", 1, "ek_client")
-	for _, r := range srv.requests("GET /api/cli/capabilities") {
-		if r.Header.Get("Authorization") != "" {
-			t.Error("public capabilities request exposed the API key")
-		}
-	}
+	srv.expect(t, "GET /api/cli/account", 1, "new-token")
 }
 
 func TestCloudOrganizationsScopeResourcesAndRecordings(t *testing.T) {
@@ -524,7 +557,7 @@ func TestCloudOrganizationsScopeResourcesAndRecordings(t *testing.T) {
 	srv.route("GET /api/cli/orgs/org-personal/resources/dashboard/default/cpu", reply{Body: `{"name":"cpu","description":"personal"}`})
 	srv.route("GET /api/cli/orgs/org-client/resources/dashboard/default/cpu", reply{Body: `{"name":"cpu","description":"client"}`})
 	srv.route("GET /api/cli/orgs/org-client/resources", reply{Body: resourceList})
-	srv.route("DELETE /api/cli/orgs/org-client/resources/dashboard/default/cpu", reply{})
+	srv.route("DELETE /api/cli/orgs/org-client/resources/dashboard/default/cpu", reply{Body: `{"ok":true}`})
 	srv.route("POST /api/cli/orgs/org-client/resources/dashboard/default/cpu/adopt", reply{Body: `{"kind":"dashboard","project":"default","slug":"cpu","repoid":"test-repo","alreadyOwned":false}`})
 	srv.route("GET /api/cli/orgs/org-client/recordings/segments", reply{Body: segmentsBody(t, readMs, "Client checkout")})
 	assertContains(t, env.Run("resources", "show", "dashboard", "cpu", "--json").Success(t).Stdout, `"personal"`)

@@ -165,10 +165,6 @@ func TestAPIKeyFallsBackToTheSavedSessionURL(t *testing.T) {
 	store := isolateConfig(t)
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/everr/api/cli/capabilities" {
-			io.WriteString(w, `{"organizationSelection":true}`)
-			return
-		}
 		if r.URL.Path != "/everr/api/apply" && r.URL.Path != "/everr/api/cli/orgs/org-test/apply" {
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}

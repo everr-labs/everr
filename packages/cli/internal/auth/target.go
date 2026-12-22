@@ -32,9 +32,6 @@ func NewClient(ctx context.Context, allowAPIKey bool, explicit *string) (*api.Cl
 		return nil, target, err
 	}
 	if target.ID != "" {
-		if err := client.RequireOrganizationSelection(ctx); err != nil {
-			return nil, target, err
-		}
 		client = client.ForOrganization(target.ID)
 	} else if saved != nil {
 		return nil, target, fmt.Errorf("no organization selected on %s; run `everr cloud org list`, then pass `--org <id>` or set a personal default with `everr cloud org use`", client.BaseURL())

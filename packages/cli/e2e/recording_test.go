@@ -57,10 +57,6 @@ func newSegmentsServer(t *testing.T, status int, body []byte, headers map[string
 	t.Helper()
 	s := &segmentsServer{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/cli/capabilities" {
-			io.WriteString(w, `{"organizationSelection":true}`)
-			return
-		}
 		if r.Method != http.MethodGet || r.URL.Path != "/api/cli/orgs/org-1/recordings/segments" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -186,11 +182,11 @@ func TestRecordingErrors(t *testing.T) {
 			unwanted: []string{"nope"},
 		},
 		{
-			name:     "an HTML error page is left out, with a login hint",
+			name:     "an HTML error page is left out without a login hint",
 			status:   500,
 			body:     "<!DOCTYPE html><html>" + strings.Repeat("x", 36_000) + "</html>",
-			want:     []string{"CLI recording request failed with 500", "an HTML error page (36", "run `everr cloud login`"},
-			unwanted: []string{"xxxx", "upgrade"},
+			want:     []string{"CLI recording request failed with 500", "an HTML error page (36"},
+			unwanted: []string{"xxxx", "upgrade", "cloud login"},
 		},
 		{
 			name:     "a text error body is one bounded line",

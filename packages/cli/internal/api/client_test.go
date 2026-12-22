@@ -33,11 +33,11 @@ func serve(t *testing.T, method, path string, status int, body string) (*httptes
 
 func sessionClient(t *testing.T, baseURL string) *Client {
 	t.Helper()
-	client, err := FromSession(session.Session{APIBaseURL: baseURL, Token: "test-token"})
+	client, err := FromSession(session.Session{APIBaseURL: baseURL, Token: "test-token", UserID: "user"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return client
+	return client.ForOrganization("org-1")
 }
 
 func tokenClient(t *testing.T, baseURL, token string) *Client {
@@ -47,6 +47,30 @@ func tokenClient(t *testing.T, baseURL, token string) *Client {
 		t.Fatal(err)
 	}
 	return client
+}
+
+func TestUnscopedSessionCannotSendOrganizationRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+	client, err := FromSession(session.Session{APIBaseURL: srv.URL, Token: "token", UserID: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Apply(t.Context(), &ApplyRequest{}); err == nil {
+		t.Error("unscoped apply succeeded")
+	}
+	if _, err := client.PostSQL(t.Context(), "SELECT 1"); err == nil {
+		t.Error("unscoped query succeeded")
+	}
+}
+
+func TestDeleteRequiresConfirmationFromTheServer(t *testing.T) {
+	srv, _ := serve(t, "DELETE", "/api/cli/orgs/org-1/resources/dashboard/default/cpu", 200, `{"ok":false}`)
+	if err := sessionClient(t, srv.URL).DeleteResource(t.Context(), "dashboard", "default", "cpu"); err == nil {
+		t.Error("delete succeeded without server confirmation")
+	}
 }
 
 func TestApplyUnauthorizedWithAPIKeyBlamesTheKey(t *testing.T) {
@@ -60,9 +84,9 @@ func TestApplyUnauthorizedWithAPIKeyBlamesTheKey(t *testing.T) {
 }
 
 func TestApplyUnauthorizedWithSessionRequiresReauthentication(t *testing.T) {
-	srv, _ := serve(t, "POST", "/api/apply", 401, `{"error":"Unauthenticated"}`)
+	srv, _ := serve(t, "POST", "/api/cli/orgs/org-1/apply", 401, `{"error":"Unauthenticated"}`)
 	_, err := sessionClient(t, srv.URL).Apply(t.Context(), &ApplyRequest{Repoid: "repo-1"})
-	if err == nil || err.Error() != "Session expired. Run `everr cloud login` to re-authenticate." {
+	if err == nil || !strings.Contains(err.Error(), "Session expired. Run `everr cloud login` to re-authenticate.") {
 		t.Fatalf("err = %v, want reauthentication", err)
 	}
 }
@@ -128,7 +152,7 @@ func TestRecordingSegmentsGivesUpOnAReadThatStalls(t *testing.T) {
 
 func TestRedirectsAreNotFollowed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/cli/me" {
+		if r.URL.Path != "/api/cli/orgs/org-1/me" {
 			t.Errorf("redirect followed to %s", r.URL.Path)
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)

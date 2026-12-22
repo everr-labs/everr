@@ -31,10 +31,6 @@ func TestResourcesListStarsThisRepositorysResources(t *testing.T) {
 func TestResourcesListSendsFiltersAndPrintsJSON(t *testing.T) {
 	queries := make(chan string, 2)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/cli/capabilities" {
-			io.WriteString(w, `{"organizationSelection":true}`)
-			return
-		}
 		queries <- r.URL.RawQuery
 		io.WriteString(w, "[]")
 	}))
@@ -73,7 +69,7 @@ func TestResourcesShowPrintsYAMLOrJSON(t *testing.T) {
 }
 
 func TestResourcesDeleteRemovesTheResource(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"DELETE /api/cli/orgs/org-1/resources/alert/default/high-errors": {}})
+	srv := newCloudServer(t, map[string]reply{"DELETE /api/cli/orgs/org-1/resources/alert/default/high-errors": {Body: `{"ok":true}`}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 

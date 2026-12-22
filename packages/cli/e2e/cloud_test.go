@@ -25,6 +25,7 @@ type request struct {
 
 type reply struct {
 	Status      int
+	ContentType string
 	Body        string
 	BeforeReply func(context.Context)
 }
@@ -40,8 +41,6 @@ type cloudServer struct {
 
 func newCloudServer(t *testing.T, routes map[string]reply) *cloudServer {
 	t.Helper()
-	routes["GET /api/cli/capabilities"] = reply{Body: `{"organizationSelection":true}`}
-	routes["GET /everr/api/cli/capabilities"] = reply{Body: `{"organizationSelection":true}`}
 	s := &cloudServer{routes: routes, seen: map[string][]request{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -62,7 +61,10 @@ func newCloudServer(t *testing.T, routes map[string]reply) *cloudServer {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		w.Header().Set("Content-Type", "application/json")
+		if route.ContentType == "" {
+			route.ContentType = "application/json"
+		}
+		w.Header().Set("Content-Type", route.ContentType)
 		w.WriteHeader(status)
 		io.WriteString(w, route.Body)
 	}))
