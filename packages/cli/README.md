@@ -39,8 +39,11 @@ Queries, recordings, status, resources and apply honor `--org` for one command,
 then the current clone's local Git setting (`everr.orgId`), then your personal
 default. A link is shared by linked worktrees and stays local to the clone.
 An inaccessible target stops the command. Use `everr cloud org list --json`
-to discover valid IDs even when the link is stale. Older logins require one
-new login before you can switch organizations.
+to discover valid IDs even when the link is stale.
+
+If you signed in with a CLI that asked you to pick an organization in the
+browser, upgrade the CLI and run `everr cloud login` again. For self-hosted
+Everr, upgrade the server too and use `everr cloud login --url <app-url>`.
 
 `everr cloud recording show --stream <id> --at <time>` prints the page of a
 recorded browser visit just after a moment, as a bounded outline for agents.
@@ -53,7 +56,7 @@ Sessions live in `session.json` under the platform's user configuration director
 `${XDG_CONFIG_HOME:-~/.config}/everr` on Linux. Debug builds use `session-dev.json`
 and default to `http://localhost:5173`; releases default to `https://app.everr.dev`.
 Session files are private to the user. `EVERR_CONFIG_DIR` overrides the directory
-with an absolute path. Existing session files remain readable.
+with an absolute path.
 
 Use `everr cloud status` to check the installation, account, organization, and
 ingestion endpoint. `--json` returns `url`, account and organization identity, and
@@ -61,7 +64,7 @@ ingestion endpoint. `--json` returns `url`, account and organization identity, a
 (`flag`, `git-local`, or `default`). Git selections also report `configPath`.
 Cloud advertises its hosted ingest
 endpoint; self-hosted installations advertise `EVERR_PUBLIC_INGEST_URL`. A null
-endpoint means it is unconfigured or unavailable on an older server. The ingestion
+endpoint means the installation has no advertised ingestion endpoint. The ingestion
 endpoint is not stored in the session file. Save it in the application's exporter
 configuration and document the settings under Telemetry. App and ingestion URLs
 can differ. Ordinary queries use the saved session directly.

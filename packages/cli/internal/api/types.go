@@ -26,14 +26,14 @@ type MeResponse struct {
 	Email            string  `json:"email"`
 	Name             string  `json:"name"`
 	OrganizationName string  `json:"organizationName"`
-	OrganizationID   string  `json:"organizationId,omitempty"`
-	UserID           string  `json:"userId,omitempty"`
+	OrganizationID   string  `json:"organizationId"`
+	UserID           string  `json:"userId"`
 	IngestEndpoint   *string `json:"ingestEndpoint"`
 }
 
 func (m *MeResponse) UnmarshalJSON(data []byte) error {
 	type plain MeResponse
-	if err := requireFields(data, "email", "name", "organizationName"); err != nil {
+	if err := requireFields(data, "email", "name", "organizationName", "organizationId", "userId"); err != nil {
 		return err
 	}
 	return json.Unmarshal(data, (*plain)(m))
@@ -45,11 +45,10 @@ type Organization struct {
 }
 
 type AccountResponse struct {
-	UserID               string         `json:"userId"`
-	Email                string         `json:"email"`
-	Name                 string         `json:"name"`
-	Organizations        []Organization `json:"organizations"`
-	LegacyOrganizationID *string        `json:"legacyOrganizationId"`
+	UserID        string         `json:"userId"`
+	Email         string         `json:"email"`
+	Name          string         `json:"name"`
+	Organizations []Organization `json:"organizations"`
 }
 
 func (a *AccountResponse) UnmarshalJSON(data []byte) error {
@@ -57,18 +56,7 @@ func (a *AccountResponse) UnmarshalJSON(data []byte) error {
 	if err := requireFields(data, "userId", "email", "name", "organizations"); err != nil {
 		return err
 	}
-	var response struct {
-		plain
-		LegacyOrganizationID json.RawMessage `json:"legacyOrganizationId"`
-	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return err
-	}
-	if len(response.LegacyOrganizationID) == 0 {
-		return fmt.Errorf("missing field `legacyOrganizationId`")
-	}
-	*a = AccountResponse(response.plain)
-	return json.Unmarshal(response.LegacyOrganizationID, &a.LegacyOrganizationID)
+	return json.Unmarshal(data, (*plain)(a))
 }
 
 type ResourceSummary struct {

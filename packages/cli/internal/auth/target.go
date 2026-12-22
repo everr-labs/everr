@@ -32,11 +32,11 @@ func NewClient(ctx context.Context, allowAPIKey bool, explicit *string) (*api.Cl
 		return nil, target, err
 	}
 	if target.ID != "" {
-		if err := checkTargetSupport(ctx, client, saved, target.ID); err != nil {
+		if err := client.RequireOrganizationSelection(ctx); err != nil {
 			return nil, target, err
 		}
 		client = client.ForOrganization(target.ID)
-	} else if saved != nil && saved.UserID != "" {
+	} else if saved != nil {
 		return nil, target, fmt.Errorf("no organization selected on %s; run `everr cloud org list`, then pass `--org <id>` or set a personal default with `everr cloud org use`", client.BaseURL())
 	}
 	return client, target, nil
@@ -61,10 +61,7 @@ func commandCredential(allowAPIKey bool) (*api.Client, *session.Session, string,
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if saved == nil {
-		return nil, nil, "", noSessionError()
-	}
-	client, err := api.FromSession(*saved)
+	client, err := savedSessionClient(saved)
 	return client, saved, defaultID, err
 }
 
@@ -113,23 +110,14 @@ func resolveTarget(ctx context.Context, baseURL string, explicit *string, defaul
 	return OrganizationTarget{ID: defaultID, Source: "default"}, nil
 }
 
-func checkTargetSupport(ctx context.Context, client *api.Client, saved *session.Session, id string) error {
-	if err := client.RequireOrganizationSelection(ctx); err != nil {
-		return err
+func savedSessionClient(saved *session.Session) (*api.Client, error) {
+	if saved == nil {
+		return nil, errors.New("No active session. Run `everr cloud login`.")
 	}
-	if saved == nil || saved.UserID != "" {
-		return nil
+	if strings.TrimSpace(saved.UserID) == "" {
+		return nil, fmt.Errorf("the saved session for %s has no user ID; run `everr cloud login` again", saved.APIBaseURL)
 	}
-	// Legacy files do not establish that the server supports scoped requests.
-	account, err := getAccount(ctx, client)
-	if err != nil {
-		return err
-	}
-	if account == nil {
-		return unsupportedOrganizationError(client.BaseURL())
-	}
-	_, err = requireOrganization(account, id, client.BaseURL())
-	return err
+	return api.FromSession(*saved)
 }
 
 func validOrganizationID(id string) bool {
@@ -137,14 +125,6 @@ func validOrganizationID(id string) bool {
 		!strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
-func noSessionError() error {
-	return errors.New("No active session. Run `everr cloud login`.")
-}
-
 func invalidOrganizationError(id, source, baseURL string) error {
 	return fmt.Errorf("invalid organization ID %q from %s for %s; use a stable ID from `everr cloud org list`", id, source, baseURL)
-}
-
-func unsupportedOrganizationError(baseURL string) error {
-	return fmt.Errorf("%s does not support selecting an organization; upgrade the installation and run `everr cloud login` again", baseURL)
 }

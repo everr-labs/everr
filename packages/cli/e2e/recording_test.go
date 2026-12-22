@@ -45,7 +45,7 @@ func segmentsBody(t *testing.T, readMs int64, heading string) string {
 // 2026-11-14T10:21:42.480Z
 const readMs = 1_794_651_702_480
 
-// segmentsServer answers GET /api/cli/recordings/segments with status, body
+// segmentsServer answers GET /api/cli/orgs/org-1/recordings/segments with status, body
 // and headers, and records each request.
 type segmentsServer struct {
 	*httptest.Server
@@ -57,7 +57,11 @@ func newSegmentsServer(t *testing.T, status int, body []byte, headers map[string
 	t.Helper()
 	s := &segmentsServer{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/cli/recordings/segments" {
+		if r.URL.Path == "/api/cli/capabilities" {
+			io.WriteString(w, `{"organizationSelection":true}`)
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/api/cli/orgs/org-1/recordings/segments" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 			return

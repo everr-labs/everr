@@ -88,7 +88,7 @@ func TestFailedReleaseCheckWaitsADayBeforeRetrying(t *testing.T) {
 }
 
 func TestNoticeKeepsMachineOutputClean(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/cli/sql": {Body: "{\"ok\":1}\n"}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/sql": {Body: "{\"ok\":1}\n"}})
 	env := NewEnv(t).WithAPIBaseURL(srv.URL)
 	env.WriteSession(srv.URL, "token-sql")
 	writeUpdateCache(t, env, "2099.1.0", freshCheck)

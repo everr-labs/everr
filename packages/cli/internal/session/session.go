@@ -16,13 +16,12 @@ import (
 	"github.com/everr-labs/everr/packages/cli/internal/build"
 )
 
-// Session is the saved login. The JSON field names are the on-disk format
-// shared with the previous CLI.
+// Session is the saved login.
 type Session struct {
 	APIBaseURL string `json:"api_base_url"`
 	Token      string `json:"token"`
-	// UserID is recorded when the installation supports account discovery.
-	UserID string `json:"user_id,omitempty"`
+	// Older files without a user ID remain readable for login and logout.
+	UserID string `json:"user_id"`
 }
 
 func (s *Session) UnmarshalJSON(data []byte) error {
@@ -110,17 +109,11 @@ func (s *Store) read() (sessionFile, error) {
 	return file, nil
 }
 
-// Save replaces the saved session atomically, retaining existing preferences.
-func (s *Store) Save(session Session) error {
-	return s.saveLogin(session, nil)
-}
-
 // SaveLogin replaces the session and saves the login's personal default together.
 func (s *Store) SaveLogin(session Session, defaultID string) error {
-	return s.saveLogin(session, &defaultID)
-}
-
-func (s *Store) saveLogin(session Session, defaultID *string) error {
+	if strings.TrimSpace(session.UserID) == "" {
+		return errors.New("cannot save a login without a user ID")
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return err
@@ -131,15 +124,12 @@ func (s *Store) saveLogin(session Session, defaultID *string) error {
 		return err
 	}
 	file.Session = &session
-	if defaultID != nil && session.UserID != "" {
-		file.setDefault(session, *defaultID)
-	}
+	file.setDefault(session, defaultID)
 	return s.write(file)
 }
 
 // SetDefault updates the preference only while expected is still signed in.
-// userID also records account discovery support for sessions saved by older CLIs.
-func (s *Store) SetDefault(expected Session, userID, defaultID string) (bool, error) {
+func (s *Store) SetDefault(expected Session, defaultID string) (bool, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return false, err
@@ -149,7 +139,6 @@ func (s *Store) SetDefault(expected Session, userID, defaultID string) (bool, er
 	if err != nil || !sameLogin(file.Session, expected) {
 		return false, err
 	}
-	file.Session.UserID = userID
 	file.setDefault(*file.Session, defaultID)
 	return true, s.write(file)
 }
@@ -202,7 +191,7 @@ func (s *Store) Clear(expected Session) (bool, error) {
 }
 
 func sameLogin(current *Session, expected Session) bool {
-	return current != nil && current.APIBaseURL == expected.APIBaseURL && current.Token == expected.Token
+	return current != nil && *current == expected
 }
 
 // Wipe removes the saved session, if any.

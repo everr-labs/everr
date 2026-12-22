@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestOldSessionFilesStayReadableAndSavingKeepsOnlyURLAndToken(t *testing.T) {
+func TestOldSessionCanBeReplacedWithAnAccountLogin(t *testing.T) {
 	store := At(t.TempDir())
 	old := `{"session":{"api_base_url":"https://example.test","token":"old-token"},"settings":{"wizard_completed":true}}`
 	if err := os.WriteFile(store.Path(), []byte(old), 0o644); err != nil {
@@ -18,7 +18,8 @@ func TestOldSessionFilesStayReadableAndSavingKeepsOnlyURLAndToken(t *testing.T) 
 		t.Fatalf("load: %v, %v", session, err)
 	}
 	session.Token = "new-token"
-	if err := store.Save(*session); err != nil {
+	session.UserID = "alice"
+	if err := store.SaveLogin(*session, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -30,7 +31,7 @@ func TestOldSessionFilesStayReadableAndSavingKeepsOnlyURLAndToken(t *testing.T) 
 	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"session": map[string]any{"api_base_url": "https://example.test", "token": "new-token"}}
+	want := map[string]any{"session": map[string]any{"api_base_url": "https://example.test", "token": "new-token", "user_id": "alice"}}
 	if !reflect.DeepEqual(saved, want) {
 		t.Errorf("saved %v, want %v", saved, want)
 	}
@@ -45,10 +46,10 @@ func TestOldSessionFilesStayReadableAndSavingKeepsOnlyURLAndToken(t *testing.T) 
 
 func TestClearingASessionPreservesANewerLogin(t *testing.T) {
 	store := At(t.TempDir())
-	old := Session{APIBaseURL: "https://example.test", Token: "old-token"}
-	newer := Session{APIBaseURL: old.APIBaseURL, Token: "new-token"}
+	old := Session{APIBaseURL: "https://example.test", Token: "old-token", UserID: "alice"}
+	newer := Session{APIBaseURL: old.APIBaseURL, Token: "new-token", UserID: "bob"}
 	for _, s := range []Session{old, newer} {
-		if err := store.Save(s); err != nil {
+		if err := store.SaveLogin(s, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +76,7 @@ func TestWipeRemovesTheSessionAndToleratesNone(t *testing.T) {
 	if err := store.Wipe(); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(Session{APIBaseURL: "https://example.test", Token: "t"}); err != nil {
+	if err := store.SaveLogin(Session{APIBaseURL: "https://example.test", Token: "t", UserID: "alice"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Wipe(); err != nil {
@@ -103,20 +104,20 @@ func TestChangingTheDefaultKeepsNewLoginsAndLogout(t *testing.T) {
 	if err := store.SaveLogin(second, "org-two"); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := store.SetDefault(first, first.UserID, "org-other"); err != nil || changed {
+	if changed, err := store.SetDefault(first, "org-other"); err != nil || changed {
 		t.Fatalf("stale preference update = %t, %v", changed, err)
 	}
 	got, defaultID, err := store.LoadWithDefault()
 	if err != nil || got == nil || *got != second || defaultID != "org-two" {
 		t.Fatalf("active session and default = %+v, %q, %v", got, defaultID, err)
 	}
-	if changed, err := store.SetDefault(second, second.UserID, "org-three"); err != nil || !changed {
+	if changed, err := store.SetDefault(second, "org-three"); err != nil || !changed {
 		t.Fatalf("active preference update = %t, %v", changed, err)
 	}
 	if cleared, err := store.Clear(second); err != nil || !cleared {
 		t.Fatalf("clear = %t, %v", cleared, err)
 	}
-	if changed, err := store.SetDefault(second, second.UserID, "org-other"); err != nil || changed {
+	if changed, err := store.SetDefault(second, "org-other"); err != nil || changed {
 		t.Fatalf("preference update after logout = %t, %v", changed, err)
 	}
 	if saved, err := store.Load(); err != nil || saved != nil {

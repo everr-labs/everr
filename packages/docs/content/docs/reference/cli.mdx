@@ -62,7 +62,7 @@ Status, queries, recordings, `everr resources`, and `everr apply` use the first 
 
 The example query runs against your personal organization. The next query in the client checkout uses the client organization again. If a selected organization is inaccessible or the Git setting is invalid, the command stops. Use `everr cloud org list` to find a valid ID and repair the link with `everr cloud link --org <id>`. To remove the link, run `git config --local --unset-all everr.orgId`.
 
-Older logins remain limited to their original organization. Sign in again to switch organizations. Self-hosted installations need a version that supports organization selection to use a link or an explicit target.
+If you chose an organization in the browser during your last CLI login, upgrade the CLI and run `everr cloud login` again. This applies even if you only use one organization. For self-hosted Everr, upgrade the server too and sign in with `everr cloud login --url <app-url>`.
 
 ## Cloud
 

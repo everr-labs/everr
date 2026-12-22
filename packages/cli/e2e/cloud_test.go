@@ -40,6 +40,8 @@ type cloudServer struct {
 
 func newCloudServer(t *testing.T, routes map[string]reply) *cloudServer {
 	t.Helper()
+	routes["GET /api/cli/capabilities"] = reply{Body: `{"organizationSelection":true}`}
+	routes["GET /everr/api/cli/capabilities"] = reply{Body: `{"organizationSelection":true}`}
 	s := &cloudServer{routes: routes, seen: map[string][]request{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
@@ -123,14 +125,12 @@ func TestCloudHelp(t *testing.T) {
 func TestCloudStatusReportsIdentityWithoutExposingOrChangingTheSession(t *testing.T) {
 	for _, endpoint := range []string{"", "https://ingest.example.test"} {
 		t.Run(endpoint, func(t *testing.T) {
-			identity := map[string]any{"name": "Ada Lovelace", "email": "ada@example.com", "organizationName": "Acme"}
+			identity := map[string]any{"name": "Ada Lovelace", "email": "ada@example.com", "organizationName": "Acme", "organizationId": "org-1", "userId": "ada"}
 			if endpoint != "" {
-				identity["userId"] = "ada"
-				identity["organizationId"] = "org-acme"
 				identity["ingestEndpoint"] = endpoint
 			}
 			body, _ := json.Marshal(identity)
-			srv := newCloudServer(t, map[string]reply{"GET /api/cli/me": {Body: string(body)}})
+			srv := newCloudServer(t, map[string]reply{"GET /api/cli/orgs/org-1/me": {Body: string(body)}})
 			env := NewEnv(t)
 			env.WriteSession(srv.URL, "private-session-token")
 			saved := readFile(t, env.SessionPath())
@@ -140,11 +140,7 @@ func TestCloudStatusReportsIdentityWithoutExposingOrChangingTheSession(t *testin
 			if shownEndpoint == "" {
 				shownEndpoint = "not configured or unavailable on this server"
 			}
-			shownOrg := "Acme"
-			if endpoint != "" {
-				shownOrg += " (org-acme)"
-			}
-			want := "Name: Ada Lovelace\nEmail: ada@example.com\nOrganization: " + shownOrg + "\nSource: saved login\nInstallation: " + srv.URL +
+			want := "Name: Ada Lovelace\nEmail: ada@example.com\nOrganization: Acme (org-1)\nSource: personal default\nInstallation: " + srv.URL +
 				"\nIngestion endpoint: " + shownEndpoint + "\n"
 			if res.Stdout != want {
 				t.Errorf("stdout:\n%s\nwant:\n%s", res.Stdout, want)
@@ -162,7 +158,7 @@ func TestCloudStatusReportsIdentityWithoutExposingOrChangingTheSession(t *testin
 				t.Errorf("status --json = %v, want %v", got, identity)
 			}
 
-			srv.expect(t, "GET /api/cli/me", 2, "private-session-token")
+			srv.expect(t, "GET /api/cli/orgs/org-1/me", 2, "private-session-token")
 			if string(readFile(t, env.SessionPath())) != string(saved) {
 				t.Error("session file changed")
 			}
@@ -196,7 +192,7 @@ func TestCloudStatusReportsAPIErrorsAndKeepsTheSession(t *testing.T) {
 		{200, `{"email":"ada@example.com"}`, "decode"},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
-			srv := newCloudServer(t, map[string]reply{"GET /api/cli/me": {Status: tc.status, Body: tc.body}})
+			srv := newCloudServer(t, map[string]reply{"GET /api/cli/orgs/org-1/me": {Status: tc.status, Body: tc.body}})
 			env := NewEnv(t).WithAPIBaseURL(srv.URL)
 			env.WriteSession(srv.URL, "private-session-token")
 			saved := readFile(t, env.SessionPath())
@@ -207,7 +203,7 @@ func TestCloudStatusReportsAPIErrorsAndKeepsTheSession(t *testing.T) {
 			}
 			assertContains(t, res.Stderr, tc.message)
 			assertNotContains(t, res.Stderr, "private-session-token")
-			srv.expect(t, "GET /api/cli/me", 1, "private-session-token")
+			srv.expect(t, "GET /api/cli/orgs/org-1/me", 1, "private-session-token")
 			if string(readFile(t, env.SessionPath())) != string(saved) {
 				t.Error("session file changed")
 			}
@@ -245,8 +241,7 @@ func loginRoutes(identity string, tokenStatus int) map[string]reply {
 	}
 	return map[string]reply{
 		"POST /api/auth/device/token": {Status: tokenStatus, Body: token},
-		"GET /api/cli/account":        {Status: http.StatusNotFound},
-		"GET /api/cli/me":             {Body: identity},
+		"GET /api/cli/account":        {Body: identity},
 	}
 }
 
@@ -263,40 +258,38 @@ func newLoginServer(t *testing.T, identity string, tokenStatus int) *cloudServer
 }
 
 func TestLoginReplacesTheSessionWithoutCreatingRepositoryConfiguration(t *testing.T) {
-	for name, identity := range map[string]string{
-		"legacy server": `{"name":"Alice","email":"alice@example.test","organizationName":"Acme"}`,
-		"current server": `{"name":"Alice","email":"alice@example.test","userId":"alice","organizationName":"Acme",` +
-			`"organizationId":"org-acme","ingestEndpoint":"https://ingest.example.test"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			env := NewEnv(t)
-			root := filepath.Join(env.HomeDir, "repo")
-			if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			env.WriteSession("https://old.example.test", "old-token")
-			srv := newLoginServer(t, identity, 200)
+	env := NewEnv(t)
+	root := filepath.Join(env.HomeDir, "repo")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env.WriteSession("https://old.example.test", "old-token")
+	srv := newLoginServer(t, oneOrganization, 200)
 
-			cmd := env.Command("cloud", "login", "--url", srv.URL, "--no-open")
-			cmd.Dir = root
-			res := RunCmd(t, cmd).Success(t)
-			assertContains(t, res.Stdout, "Logged in as alice@example.test")
+	cmd := env.Command("cloud", "login", "--url", srv.URL, "--no-open")
+	cmd.Dir = root
+	res := RunCmd(t, cmd).Success(t)
+	assertContains(t, res.Stdout, "Logged in as alice@example.test")
 
-			srv.expect(t, "POST /api/auth/device/code", 1, "")
-			srv.expect(t, "POST /api/auth/device/token", 1, "")
-			srv.expect(t, "GET /api/cli/me", 1, "new-token")
-			var saved any
-			if err := json.Unmarshal(readFile(t, env.SessionPath()), &saved); err != nil {
-				t.Fatal(err)
-			}
-			want := map[string]any{"session": map[string]any{"api_base_url": srv.URL, "token": "new-token"}}
-			if !reflect.DeepEqual(saved, want) {
-				t.Errorf("saved session %v, want %v", saved, want)
-			}
-			if _, err := os.Stat(filepath.Join(root, ".everr")); !os.IsNotExist(err) {
-				t.Errorf(".everr was created: %v", err)
-			}
-		})
+	srv.expect(t, "POST /api/auth/device/code", 1, "")
+	srv.expect(t, "POST /api/auth/device/token", 1, "")
+	srv.expect(t, "GET /api/cli/account", 1, "new-token")
+	var saved any
+	if err := json.Unmarshal(readFile(t, env.SessionPath()), &saved); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"session": map[string]any{"api_base_url": srv.URL, "token": "new-token", "user_id": "alice"},
+		"organization_defaults": map[string]any{
+			"https://old.example.test": map[string]any{"ada": "org-1"},
+			srv.URL:                    map[string]any{"alice": "org-personal"},
+		},
+	}
+	if !reflect.DeepEqual(saved, want) {
+		t.Errorf("saved session %v, want %v", saved, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".everr")); !os.IsNotExist(err) {
+		t.Errorf(".everr was created: %v", err)
 	}
 }
 
@@ -312,7 +305,7 @@ func TestFailedLoginUsesTheSavedURLAndKeepsThePreviousSession(t *testing.T) {
 	}
 	srv.expect(t, "POST /api/auth/device/code", 1, "")
 	srv.expect(t, "POST /api/auth/device/token", 1, "")
-	srv.expect(t, "GET /api/cli/me", 0, "")
+	srv.expect(t, "GET /api/cli/account", 0, "")
 	if string(readFile(t, env.SessionPath())) != string(saved) {
 		t.Error("session file changed")
 	}
@@ -325,14 +318,14 @@ func TestLogoutRevokesAndRemovesTheSession(t *testing.T) {
 
 	assertContains(t, env.Run("cloud", "logout").Success(t).Stdout, "Logged out.")
 	srv.expect(t, "POST /api/auth/sign-out", 1, "old-token")
-	if _, err := os.Stat(env.SessionPath()); !os.IsNotExist(err) {
-		t.Errorf("session file still exists: %v", err)
-	}
+	saved := string(readFile(t, env.SessionPath()))
+	assertContains(t, saved, "org-1")
+	assertNotContains(t, saved, "old-token")
 	assertContains(t, env.Run("cloud", "logout").Success(t).Stdout, "No active session.")
 }
 
 func TestCloudQueryPostsSQLAndRendersNDJSONRows(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/cli/sql": {Body: "{\"ok\":1}\n"}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/sql": {Body: "{\"ok\":1}\n"}})
 	env := NewEnv(t).WithAPIBaseURL(srv.URL)
 	env.WriteSession(srv.URL, "token-sql")
 
@@ -340,8 +333,8 @@ func TestCloudQueryPostsSQLAndRendersNDJSONRows(t *testing.T) {
 	if res.Stdout != "{\"ok\":1}\n" || res.Stderr != "" {
 		t.Errorf("stdout %q, stderr %q", res.Stdout, res.Stderr)
 	}
-	srv.expect(t, "POST /api/cli/sql", 1, "token-sql")
-	got := srv.requests("POST /api/cli/sql")[0]
+	srv.expect(t, "POST /api/cli/orgs/org-1/sql", 1, "token-sql")
+	got := srv.requests("POST /api/cli/orgs/org-1/sql")[0]
 	if got.Body != "SELECT 1 AS ok" || !strings.HasPrefix(got.Header.Get("Content-Type"), "text/plain") {
 		t.Errorf("sent body %q with content type %q", got.Body, got.Header.Get("Content-Type"))
 	}
@@ -351,7 +344,7 @@ func TestCloudQueryPostsSQLAndRendersNDJSONRows(t *testing.T) {
 }
 
 func TestCloudQuerySurfacesTheErrorEnvelope(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/cli/sql": {Status: 400, Body: `{ "error": "Syntax error near nope" }`}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/sql": {Status: 400, Body: `{ "error": "Syntax error near nope" }`}})
 	env := NewEnv(t).WithAPIBaseURL(srv.URL)
 	env.WriteSession(srv.URL, "token-sql")
 
@@ -360,15 +353,15 @@ func TestCloudQuerySurfacesTheErrorEnvelope(t *testing.T) {
 		t.Fatalf("query succeeded:\n%s", res.Stdout)
 	}
 	assertContains(t, res.Stderr, "Syntax error near nope")
-	srv.expect(t, "POST /api/cli/sql", 1, "token-sql")
+	srv.expect(t, "POST /api/cli/orgs/org-1/sql", 1, "token-sql")
 }
 
 // The cloud half of remote_commands_use_the_saved_api_url_including_its_path_prefix;
 // the resources, ci, and apply halves belong with those commands.
 func TestCloudCommandsUseTheSavedURLIncludingItsPathPrefix(t *testing.T) {
 	srv := newCloudServer(t, map[string]reply{
-		"GET /everr/api/cli/me":   {Body: `{"name":"Alice","email":"alice@example.test","organizationName":"Acme"}`},
-		"POST /everr/api/cli/sql": {Body: "{\"value\":1}\n"},
+		"GET /everr/api/cli/orgs/org-1/me":   {Body: `{"name":"Alice","email":"alice@example.test","organizationName":"Acme","userId":"ada","organizationId":"org-1"}`},
+		"POST /everr/api/cli/orgs/org-1/sql": {Body: "{\"value\":1}\n"},
 	})
 	other := newCloudServer(t, map[string]reply{})
 	env := NewEnv(t).WithAPIBaseURL(other.URL)
@@ -376,8 +369,8 @@ func TestCloudCommandsUseTheSavedURLIncludingItsPathPrefix(t *testing.T) {
 
 	env.Run("cloud", "status", "--json").Success(t)
 	env.Run("cloud", "query", "SELECT 1").Success(t)
-	srv.expect(t, "GET /everr/api/cli/me", 1, "saved-token")
-	srv.expect(t, "POST /everr/api/cli/sql", 1, "saved-token")
+	srv.expect(t, "GET /everr/api/cli/orgs/org-1/me", 1, "saved-token")
+	srv.expect(t, "POST /everr/api/cli/orgs/org-1/sql", 1, "saved-token")
 }
 
 func TestLoginOpensTheVerificationURLWithTheBROWSERCommand(t *testing.T) {
@@ -391,7 +384,7 @@ func TestLoginOpensTheVerificationURLWithTheBROWSERCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.Setenv("BROWSER", filepath.Join(env.HomeDir, "missing-browser")+":"+opener+" --new-tab")
-	srv := newLoginServer(t, `{"name":"Alice","email":"alice@example.test","organizationName":"Acme"}`, 200)
+	srv := newLoginServer(t, oneOrganization, 200)
 
 	env.Run("cloud", "login", "--url", srv.URL).Success(t)
 

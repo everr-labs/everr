@@ -214,7 +214,8 @@ func (e *Env) SessionPath() string {
 func (e *Env) WriteSession(apiBaseURL, token string) {
 	e.t.Helper()
 	data, err := json.MarshalIndent(map[string]any{
-		"session": map[string]string{"api_base_url": apiBaseURL, "token": token},
+		"session":               map[string]string{"api_base_url": apiBaseURL, "token": token, "user_id": "ada"},
+		"organization_defaults": map[string]map[string]string{apiBaseURL: {"ada": "org-1"}},
 	}, "", "  ")
 	if err != nil {
 		e.t.Fatal(err)
@@ -251,7 +252,7 @@ func (e *Env) InitGitRepo(relativeDir, branch, remote string) string {
 			e.t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	git("init")
+	git("init", "-b", branch)
 	git("config", "user.email", "tests@everr.dev")
 	git("config", "user.name", "Everr Tests")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# test repo\n"), 0o644); err != nil {
@@ -259,7 +260,6 @@ func (e *Env) InitGitRepo(relativeDir, branch, remote string) string {
 	}
 	git("add", "README.md")
 	git("commit", "-m", "init")
-	git("checkout", "-b", branch)
 	git("remote", "add", "origin", remote)
 	return dir
 }

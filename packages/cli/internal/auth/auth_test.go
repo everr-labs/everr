@@ -165,14 +165,18 @@ func TestAPIKeyFallsBackToTheSavedSessionURL(t *testing.T) {
 	store := isolateConfig(t)
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/everr/api/apply" {
+		if r.URL.Path == "/everr/api/cli/capabilities" {
+			io.WriteString(w, `{"organizationSelection":true}`)
+			return
+		}
+		if r.URL.Path != "/everr/api/apply" && r.URL.Path != "/everr/api/cli/orgs/org-test/apply" {
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
 		auth = r.Header.Get("Authorization")
 		io.WriteString(w, `{"dryRun":true,"results":[],"organization":{"id":"org-test","name":"Test"}}`)
 	}))
 	defer srv.Close()
-	if err := store.Save(session.Session{APIBaseURL: srv.URL + "/everr", Token: "saved-token"}); err != nil {
+	if err := store.SaveLogin(session.Session{APIBaseURL: srv.URL + "/everr", Token: "saved-token", UserID: "alice"}, "org-test"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("EVERR_API_TOKEN", "legacy-key")

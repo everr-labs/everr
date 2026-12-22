@@ -8,4 +8,4 @@ Sign in once to use all your organizations on the same Everr installation. Appro
 
 Links from `everr apply --preview` include the destination organization. If your browser has another organization open, Everr asks you to switch before showing the preview.
 
-Existing sessions keep their original organization. Run `everr cloud login` once more to enable switching.
+**Breaking change.** Upgrade the CLI and run `everr cloud login` again, even if you only use one organization. Previous organization-bound logins no longer work. If you self-host Everr, upgrade the server too, then run `everr cloud login --url <app-url>`. CI jobs that use an API key for `everr apply` can keep using that key.

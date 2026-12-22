@@ -32,7 +32,7 @@ func resourceDir(t *testing.T, env *Env) string {
 func applyRequests(t *testing.T, srv *cloudServer) []map[string]any {
 	t.Helper()
 	var out []map[string]any
-	for _, r := range srv.requests("POST /api/apply") {
+	for _, r := range srv.requests("POST /api/cli/orgs/org-1/apply") {
 		var body map[string]any
 		if err := json.Unmarshal([]byte(r.Body), &body); err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestApplyHelpDescribesReconciliation(t *testing.T) {
 }
 
 func TestApplyDryRunPrintsThePlanWithoutApplying(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {Body: applyPlan}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	cmd := env.Command("apply", ".", "--dry-run")
@@ -61,7 +61,7 @@ func TestApplyDryRunPrintsThePlanWithoutApplying(t *testing.T) {
 		t.Errorf("stdout:\n%s\nwant:\n%s", res.Stdout, want)
 	}
 	assertContains(t, res.Stderr, "Target: "+srv.URL)
-	srv.expect(t, "POST /api/apply", 1, "token")
+	srv.expect(t, "POST /api/cli/orgs/org-1/apply", 1, "token")
 	body := applyRequests(t, srv)[0]
 	if body["repoid"] != "test-repo" || body["dryRun"] != true {
 		t.Errorf("request = %v", body)
@@ -73,7 +73,7 @@ func TestApplyDryRunPrintsThePlanWithoutApplying(t *testing.T) {
 }
 
 func TestLiveApplyRefusesWithoutConfirmationWhenNotInteractive(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {Body: applyPlan}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	cmd := env.Command("apply", ".")
@@ -81,11 +81,11 @@ func TestLiveApplyRefusesWithoutConfirmationWhenNotInteractive(t *testing.T) {
 
 	res := RunCmd(t, cmd).Failure(t, 1)
 	assertContains(t, res.Stderr, "refusing to apply to Acme without confirmation; re-run with --yes")
-	srv.expect(t, "POST /api/apply", 1, "token")
+	srv.expect(t, "POST /api/cli/orgs/org-1/apply", 1, "token")
 }
 
 func TestApplyWithYesPlansThenApplies(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {Body: applyPlan}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	cmd := env.Command("apply", ".", "--yes", "--adopt")
@@ -100,7 +100,7 @@ func TestApplyWithYesPlansThenApplies(t *testing.T) {
 }
 
 func TestApplyWithoutChangesHasNothingToApply(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {
 		Body: `{"dryRun":true,"results":[],"organization":{"id":"org-1","name":"Acme"}}`,
 	}})
 	env := NewEnv(t)
@@ -109,11 +109,11 @@ func TestApplyWithoutChangesHasNothingToApply(t *testing.T) {
 	cmd.Dir = resourceDir(t, env)
 
 	assertContains(t, RunCmd(t, cmd).Success(t).Stdout, "Nothing to apply.")
-	srv.expect(t, "POST /api/apply", 1, "token")
+	srv.expect(t, "POST /api/cli/orgs/org-1/apply", 1, "token")
 }
 
 func TestPreviewApplySkipsConfirmationAndLinksThePreview(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {Body: applyPlan}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	cmd := env.Command("apply", ".", "--preview", "gio/x")
@@ -141,18 +141,18 @@ func TestPreviewLinkTargetsTheAppliedOrganization(t *testing.T) {
 }
 
 func TestPreviewLinkKeepsNumericNamesAndIDsAsStrings(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/456/apply": {
 		Body: strings.Replace(applyPlan, "org-1", "456", 1),
 	}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 
-	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--preview", "123").Success(t)
+	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--preview", "123", "--org", "456").Success(t)
 	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=%22123%22&previewOrg=%22456%22\n")
 }
 
 func TestApplyInfersTheRepoidFromTheOriginRemote(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
+	srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/apply": {Body: applyPlan}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	repo := env.InitGitRepo("repo", "main", "git@github.com:Acme/API.git")
@@ -170,23 +170,25 @@ func TestApplyInfersTheRepoidFromTheOriginRemote(t *testing.T) {
 
 func TestApplyFailsWithoutARepositoryIdentity(t *testing.T) {
 	env := NewEnv(t)
-	env.WriteSession("http://127.0.0.1:1", "token")
+	env.WriteSession(newCloudServer(t, map[string]reply{}).URL, "token")
 	res := env.Run("apply", ".").Failure(t, 1)
 	assertContains(t, res.Stderr, "cannot determine the repository identity", "everr.yaml")
 }
 
 func TestApplyRejectsAMissingDirectory(t *testing.T) {
 	env := NewEnv(t)
-	env.WriteSession("http://127.0.0.1:1", "token")
+	env.WriteSession(newCloudServer(t, map[string]reply{}).URL, "token")
 	assertContains(t, env.Run("apply", "nope").Failure(t, 1).Stderr, "nope is not a directory")
 }
 
 // The apply half of remote_commands_use_the_saved_api_url_including_its_path_prefix.
 func TestApplyUsesTheSavedURLIncludingItsPathPrefix(t *testing.T) {
 	for _, apiKey := range []string{"", "api-key"} {
-		srv := newCloudServer(t, map[string]reply{"POST /everr/api/apply": {
-			Body: `{"dryRun":true,"results":[],"organization":{"id":"org-test","name":"Test"}}`,
-		}})
+		endpoint := "POST /everr/api/cli/orgs/org-1/apply"
+		if apiKey != "" {
+			endpoint = "POST /everr/api/apply"
+		}
+		srv := newCloudServer(t, map[string]reply{endpoint: {Body: applyPlan}})
 		other := newCloudServer(t, map[string]reply{})
 		env := NewEnv(t).WithAPIBaseURL(other.URL)
 		env.WriteSession(srv.URL+"/everr", "saved-token")
@@ -201,6 +203,6 @@ func TestApplyUsesTheSavedURLIncludingItsPathPrefix(t *testing.T) {
 		if token == "" {
 			token = "saved-token"
 		}
-		srv.expect(t, "POST /everr/api/apply", 1, token)
+		srv.expect(t, endpoint, 1, token)
 	}
 }

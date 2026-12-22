@@ -226,12 +226,10 @@ func (c *Client) get(ctx context.Context, endpoint string, query url.Values, tar
 	return decodeJSON(resp, target, "failed to decode CLI API response as JSON")
 }
 
-// GetAccount discovers the available memberships. A nil response and nil error
-// means the installation predates account discovery.
+// GetAccount returns the signed-in user and their current memberships.
 func (c *Client) GetAccount(ctx context.Context) (*AccountResponse, error) {
 	var out AccountResponse
-	supported, err := c.discover(ctx, "account", true, &out)
-	if !supported || err != nil {
+	if err := c.get(ctx, c.baseURL+"/api/cli/account", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

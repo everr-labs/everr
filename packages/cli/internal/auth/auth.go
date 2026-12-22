@@ -119,38 +119,9 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 	if err != nil {
 		return err
 	}
-	account, err := getAccount(ctx, client)
+	account, err := getAccount(ctx, client, "")
 	if err != nil {
 		return err
-	}
-	if account == nil {
-		if opts.Organization != nil {
-			return unsupportedOrganizationError(client.BaseURL())
-		}
-		me, err := client.GetMe(ctx)
-		if err != nil {
-			return err
-		}
-		if err := store.Save(s); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Logged in as %s\nUsing organization: %s\n", me.Email, me.OrganizationName)
-		return nil
-	}
-	if account.LegacyOrganizationID != nil {
-		selected, err := chooseOrganization(ctx, client, account, opts.Organization, "", nil, "")
-		if err != nil {
-			return err
-		}
-		if err := store.Save(s); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Logged in as %s\n", account.Email)
-		if selected.ID != "" {
-			fmt.Fprintf(out, "Using organization: %s (%s)\n", selected.Name, selected.ID)
-		}
-		fmt.Fprintln(out, "This login is limited to its original organization. Run `everr cloud login` again to authorize access to your organizations.")
-		return nil
 	}
 	s.UserID = account.UserID
 	remembered, err := store.DefaultOrganization(s.APIBaseURL, s.UserID)
@@ -168,7 +139,7 @@ func Login(ctx context.Context, out io.Writer, opts LoginOptions) error {
 	switch {
 	case selected.ID != "":
 		fmt.Fprintf(out, "Personal default: %s (%s)\n", selected.Name, selected.ID)
-	case len(availableOrganizations(account)) == 0:
+	case len(account.Organizations) == 0:
 		fmt.Fprintln(out, "No organizations are available. Ask your administrator for an invitation.")
 	default:
 		fmt.Fprintln(out, "Choose a personal default with `everr cloud org use --org <id>`. Run `everr cloud org list` to see your organizations.")
@@ -230,22 +201,14 @@ func Status(ctx context.Context, out io.Writer, asJSON bool, explicit *string) e
 	}
 	fmt.Fprintf(out, "Name: %s\n", me.Name)
 	fmt.Fprintf(out, "Email: %s\n", me.Email)
-	if me.OrganizationID != "" {
-		fmt.Fprintf(out, "Organization: %s (%s)\n", me.OrganizationName, me.OrganizationID)
-	} else {
-		fmt.Fprintf(out, "Organization: %s\n", me.OrganizationName)
-	}
+	fmt.Fprintf(out, "Organization: %s (%s)\n", me.OrganizationName, me.OrganizationID)
 	switch target.Source {
 	case "flag":
 		fmt.Fprintln(out, "Source: --org")
 	case "git-local":
 		fmt.Fprintf(out, "Source: local Git config (everr.orgId in %s)\n", target.ConfigPath)
 	case "default":
-		if target.ID != "" {
-			fmt.Fprintln(out, "Source: personal default")
-		} else {
-			fmt.Fprintln(out, "Source: saved login")
-		}
+		fmt.Fprintln(out, "Source: personal default")
 	}
 	fmt.Fprintf(out, "Installation: %s\n", client.BaseURL())
 	fmt.Fprintf(out, "Ingestion endpoint: %s\n", ingest)

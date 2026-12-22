@@ -27,7 +27,7 @@ func TestInteractiveOrganizationSelectionRechecksMembershipBeforeSaving(t *testi
 			organizations += `,{"id":"org-client","name":"Projects"}`
 		}
 		io.WriteString(w, `{"userId":"user","email":"user@example.test","name":"User","organizations":[`+
-			organizations+`],"legacyOrganizationId":null}`)
+			organizations+`]}`)
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()

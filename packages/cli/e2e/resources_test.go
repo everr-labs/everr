@@ -11,7 +11,7 @@ const resourceList = `[{"kind":"dashboard","project":"default","slug":"cpu","rep
 	`{"kind":"runbook","project":"default","slug":"oom","repoid":"","updatedAt":"2026-07-02"}]`
 
 func TestResourcesListStarsThisRepositorysResources(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"GET /api/cli/resources": {Body: resourceList}})
+	srv := newCloudServer(t, map[string]reply{"GET /api/cli/orgs/org-1/resources": {Body: resourceList}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 	cmd := env.Command("resources", "list")
@@ -25,12 +25,16 @@ func TestResourcesListStarsThisRepositorysResources(t *testing.T) {
 	if res.Stdout != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", res.Stdout, want)
 	}
-	srv.expect(t, "GET /api/cli/resources", 1, "token")
+	srv.expect(t, "GET /api/cli/orgs/org-1/resources", 1, "token")
 }
 
 func TestResourcesListSendsFiltersAndPrintsJSON(t *testing.T) {
 	queries := make(chan string, 2)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/cli/capabilities" {
+			io.WriteString(w, `{"organizationSelection":true}`)
+			return
+		}
 		queries <- r.URL.RawQuery
 		io.WriteString(w, "[]")
 	}))
@@ -52,7 +56,7 @@ func TestResourcesListSendsFiltersAndPrintsJSON(t *testing.T) {
 }
 
 func TestResourcesShowPrintsYAMLOrJSON(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"GET /api/cli/resources/dashboard/team/cpu": {
+	srv := newCloudServer(t, map[string]reply{"GET /api/cli/orgs/org-1/resources/dashboard/team/cpu": {
 		Body: `{"kind":"Dashboard","metadata":{"name":"cpu"}}`,
 	}})
 	env := NewEnv(t)
@@ -69,14 +73,14 @@ func TestResourcesShowPrintsYAMLOrJSON(t *testing.T) {
 }
 
 func TestResourcesDeleteRemovesTheResource(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"DELETE /api/cli/resources/alert/default/high-errors": {}})
+	srv := newCloudServer(t, map[string]reply{"DELETE /api/cli/orgs/org-1/resources/alert/default/high-errors": {}})
 	env := NewEnv(t)
 	env.WriteSession(srv.URL, "token")
 
 	res := env.Run("resources", "delete", "alert", "high-errors").Success(t)
 	assertContains(t, res.Stdout, "Deleted alert/default/high-errors.", "the next `everr apply` will recreate it")
 	assertContains(t, res.Stderr, "Target: "+srv.URL)
-	srv.expect(t, "DELETE /api/cli/resources/alert/default/high-errors", 1, "token")
+	srv.expect(t, "DELETE /api/cli/orgs/org-1/resources/alert/default/high-errors", 1, "token")
 }
 
 func TestResourcesAdoptNeedsConfirmationWhenNotInteractive(t *testing.T) {
@@ -98,7 +102,7 @@ func TestResourcesAdoptMovesOwnershipToThisRepository(t *testing.T) {
 		{"false", "Adopted runbook/default/oom into «github.com/acme/api»."},
 		{"true", "runbook/default/oom is already owned by «github.com/acme/api». Nothing to do."},
 	} {
-		srv := newCloudServer(t, map[string]reply{"POST /api/cli/resources/runbook/default/oom/adopt": {
+		srv := newCloudServer(t, map[string]reply{"POST /api/cli/orgs/org-1/resources/runbook/default/oom/adopt": {
 			Body: `{"kind":"runbook","project":"default","slug":"oom","repoid":"github.com/acme/api","alreadyOwned":` + tc.alreadyOwned + `}`,
 		}})
 		env := NewEnv(t)
@@ -107,8 +111,8 @@ func TestResourcesAdoptMovesOwnershipToThisRepository(t *testing.T) {
 		cmd.Dir = env.InitGitRepo("repo", "main", "https://github.com/acme/api.git")
 
 		assertContains(t, RunCmd(t, cmd).Success(t).Stdout, tc.message)
-		srv.expect(t, "POST /api/cli/resources/runbook/default/oom/adopt", 1, "token")
-		if body := srv.requests("POST /api/cli/resources/runbook/default/oom/adopt")[0].Body; body != `{"repoid":"github.com/acme/api"}` {
+		srv.expect(t, "POST /api/cli/orgs/org-1/resources/runbook/default/oom/adopt", 1, "token")
+		if body := srv.requests("POST /api/cli/orgs/org-1/resources/runbook/default/oom/adopt")[0].Body; body != `{"repoid":"github.com/acme/api"}` {
 			t.Errorf("adopt body = %s", body)
 		}
 	}
@@ -121,11 +125,11 @@ func TestResourcesCommandsRequireASession(t *testing.T) {
 
 // The resources half of remote_commands_use_the_saved_api_url_including_its_path_prefix.
 func TestResourcesUseTheSavedURLIncludingItsPathPrefix(t *testing.T) {
-	srv := newCloudServer(t, map[string]reply{"GET /everr/api/cli/resources": {Body: "[]"}})
+	srv := newCloudServer(t, map[string]reply{"GET /everr/api/cli/orgs/org-1/resources": {Body: "[]"}})
 	other := newCloudServer(t, map[string]reply{})
 	env := NewEnv(t).WithAPIBaseURL(other.URL)
 	env.WriteSession(srv.URL+"/everr", "saved-token")
 
 	env.Run("resources", "list").Success(t)
-	srv.expect(t, "GET /everr/api/cli/resources", 1, "saved-token")
+	srv.expect(t, "GET /everr/api/cli/orgs/org-1/resources", 1, "saved-token")
 }
