@@ -53,7 +53,7 @@ describe("getLogsExplorer", () => {
     expect(mockedQuery).toHaveBeenCalledTimes(1);
     const sql = mockedQuery.mock.calls[0]?.[0] ?? "";
     expect(sql).toContain("FROM logs");
-    expect(sql).toContain("Timestamp >= parseDateTimeBestEffort({fromTime:String})");
+    expect(sql).toContain("Timestamp >= parseDateTime64BestEffort({fromTime:String}, 9)");
     expect(sql).toContain("positionCaseInsensitive(Body, {query:String}) > 0");
     expect(sql).toContain("ServiceName IN {services:Array(String)}");
     expect(sql).toContain("TraceId = {traceId:String}");

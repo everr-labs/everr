@@ -68,8 +68,8 @@ export function loadLifecycleEvents(
        FROM alert_events
       WHERE is_live
         AND event_type IN ({types:Array(String)})
-        AND event_time >= parseDateTimeBestEffort({from:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY slug, event_time`,
     { types: ALERTING_EVENT_TYPES, from: window.fromISO, to: window.toISO },
   );
@@ -109,8 +109,8 @@ export function loadPriorStates(
       WHERE is_live
         AND event_type IN ({types:Array(String)})
         AND instance_fingerprint != ''
-        AND event_time >= parseDateTimeBestEffort({floor:String})
-        AND event_time < parseDateTimeBestEffort({from:String})
+        AND event_time >= parseDateTime64BestEffort({floor:String}, 9)
+        AND event_time < parseDateTime64BestEffort({from:String}, 9)
       GROUP BY slug, instance_fingerprint`,
     {
       types: ALERTING_EVENT_TYPES,
@@ -140,8 +140,8 @@ export function loadRecentTimeline(
       WHERE slug = {slug:String}
         AND is_live
         AND event_type IN ({types:Array(String)})
-        AND event_time >= parseDateTimeBestEffort({since:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({since:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY event_time DESC
       LIMIT 12`,
     {
@@ -177,8 +177,8 @@ export function loadLastEvaluation(
       WHERE slug = {slug:String}
         AND is_live
         AND event_type = 'evaluation_succeeded'
-        AND event_time >= parseDateTimeBestEffort({since:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({since:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY event_time DESC
       LIMIT 1`,
     {
@@ -216,8 +216,8 @@ export function loadInstanceLabels(
       WHERE slug = {slug:String}
         AND is_live
         AND instance_fingerprint != ''
-        AND event_time >= parseDateTimeBestEffort({from:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       GROUP BY instance_fingerprint`,
     {
       slug: opts.path,
@@ -260,7 +260,7 @@ export async function loadSilenceImpact(
        FROM alert_events
       WHERE is_live
         AND silence_id IN ({ids:Array(UUID)})
-        AND event_time >= parseDateTimeBestEffort({from:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
         AND event_type IN ('notification_deferred', 'notification_suppressed')
       GROUP BY silence_id
       LIMIT 200`,

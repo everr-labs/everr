@@ -19,8 +19,8 @@ export function buildFilterOptionsQuery(
         (SELECT groupArray(v) FROM (
           SELECT DISTINCT ServiceName AS v
           FROM ${tableName}
-          WHERE Timestamp >= parseDateTimeBestEffort({fromTime:String})
-            AND Timestamp <= parseDateTimeBestEffort({toTime:String})
+          WHERE Timestamp >= parseDateTime64BestEffort({fromTime:String}, 9)
+            AND Timestamp <= parseDateTime64BestEffort({toTime:String}, 9)
             AND ServiceName != ''
           ORDER BY v
           LIMIT 100

@@ -19,8 +19,8 @@ export interface WhereResult {
 
 export function buildWhereClause(input: WhereInput): WhereResult {
   const clauses = [
-    "Timestamp >= parseDateTimeBestEffort({fromTime:String})",
-    "Timestamp <= parseDateTimeBestEffort({toTime:String})",
+    "Timestamp >= parseDateTime64BestEffort({fromTime:String}, 9)",
+    "Timestamp <= parseDateTime64BestEffort({toTime:String}, 9)",
   ];
   const params: Record<string, unknown> = {};
 
