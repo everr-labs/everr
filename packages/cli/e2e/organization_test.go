@@ -243,6 +243,37 @@ func TestCloudOrganizationsRejectBrokenGitAndAllowExplicitOverrides(t *testing.T
 	srv.expect(t, "POST /api/cli/orgs/org-client/sql", 2, "new-token")
 }
 
+func TestCloudOrganizationsNeverFallBackWhenGitDoesNotRecognizeACheckout(t *testing.T) {
+	srv := organizationServer(t, twoOrganizations)
+	env := NewEnv(t)
+	env.Run("cloud", "login", "--url", srv.URL, "--no-open", "--org", "org-personal").Success(t)
+	repo := env.InitGitRepo("repo", "project", "git@github.com:customer/project.git")
+	organizationGit(t, repo, "config", "--local", "everr.orgId", "org-client")
+	if err := os.Remove(filepath.Join(repo, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"resources", "delete", "dashboard", "cpu"},
+		{"cloud", "query", "SELECT 1"},
+	} {
+		res := inDirectory(t, env, nested, args...).Failure(t, 1)
+		assertContains(t, res.Stderr, srv.URL, "could not find the local Git configuration")
+	}
+	srv.expect(t, "GET /api/cli/capabilities", 0, "")
+	srv.expect(t, "DELETE /api/cli/orgs/org-personal/resources/dashboard/default/cpu", 0, "")
+	srv.expect(t, "POST /api/cli/orgs/org-personal/sql", 0, "")
+
+	const endpoint = "DELETE /api/cli/orgs/org-client/resources/dashboard/default/cpu"
+	srv.route(endpoint, reply{})
+	inDirectory(t, env, nested, "resources", "delete", "dashboard", "cpu", "--org", "org-client").Success(t)
+	srv.expect(t, endpoint, 1, "new-token")
+}
+
 func TestCloudOrganizationsVerifyScopedSupportAfterAnInstallationDowngrade(t *testing.T) {
 	srv := organizationServer(t, oneOrganization)
 	env := NewEnv(t)

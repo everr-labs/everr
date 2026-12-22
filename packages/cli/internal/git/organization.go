@@ -21,18 +21,20 @@ type OrganizationConfig struct {
 // FindOrganizationConfig returns nil outside a worktree.
 func FindOrganizationConfig(ctx context.Context, dir string) (*OrganizationConfig, error) {
 	out, stderr, err := runConfig(ctx, dir, "rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--git-common-dir")
-	if errors.Is(err, exec.ErrNotFound) {
+	missingGit := errors.Is(err, exec.ErrNotFound)
+	if missingGit || strings.HasPrefix(stderr, "fatal: not a git repository (") {
+		// Git also reports "not a git repository" for a damaged checkout
+		// (e.g. missing HEAD) that can still have a project link.
 		possible, inspectErr := couldBeCheckout(dir)
 		if inspectErr != nil {
 			return nil, fmt.Errorf("could not find the local Git configuration: %w", inspectErr)
 		}
-		if possible {
+		if !possible {
+			return nil, nil
+		}
+		if missingGit {
 			return nil, errors.New("Git is required to read the project link; install Git and retry")
 		}
-		return nil, nil
-	}
-	if strings.HasPrefix(stderr, "fatal: not a git repository (") {
-		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("could not find the local Git configuration: %w", configError(stderr, err))
