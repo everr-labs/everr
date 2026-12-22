@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -135,11 +136,24 @@ func run(ctx context.Context, w io.Writer, client *api.Client, opts *options) er
 	}
 	printSummary(w, summary, false)
 	if preview != nil {
-		query := url.Values{"preview": {*preview}, "previewOrg": {summary.Organization.ID}}
+		query := url.Values{
+			"preview":    {routerString(*preview)},
+			"previewOrg": {routerString(summary.Organization.ID)},
+		}
 		link := client.BaseURL() + "/dashboards?" + strings.ReplaceAll(query.Encode(), "+", "%20")
 		fmt.Fprintf(w, "Preview: %s\n", previewLink(link))
 	}
 	return nil
+}
+
+// TanStack Router parses JSON in query values. Quote strings like "123" or
+// "true" so a PR number or organization ID stays a string in the browser.
+func routerString(value string) string {
+	if !json.Valid([]byte(value)) {
+		return value
+	}
+	quoted, _ := json.Marshal(value) // Marshaling a string cannot fail.
+	return string(quoted)
 }
 
 func hasChanges(summary *api.ApplySummary) bool {

@@ -139,8 +139,17 @@ it.each(["", "&previewOrg=org"])(
   },
 );
 
-async function openMismatchedPreview(organizationId: string) {
-  const router = await open(`/dashboards?preview=pr-1&previewOrg=${organizationId}`);
+it("keeps a numeric PR preview name as a string in the intended organization", async () => {
+  const router = await open("/dashboards?preview=%22123%22&previewOrg=org");
+  expect(router.state.location.search).toMatchObject({ preview: "123", previewOrg: "org" });
+  expect(state.load).toHaveBeenCalledWith(
+    sharedRouteModules.dashboards,
+    expect.objectContaining({ id: "org" }),
+  );
+});
+
+async function openMismatchedPreview(organizationId: string, preview = "pr-1") {
+  const router = await open(`/dashboards?preview=${preview}&previewOrg=${organizationId}`);
   render(
     <QueryClientProvider client={router.options.context.queryClient}>
       <RouterProvider router={router} />
@@ -153,6 +162,11 @@ async function openMismatchedPreview(organizationId: string) {
   );
   return router;
 }
+
+it("blocks a numeric PR preview until the user switches organizations", async () => {
+  await openMismatchedPreview("client", "%22123%22");
+  expect(screen.getByRole("button", { name: "Switch to Projects" })).toBeVisible();
+});
 
 it("loads the same-named preview only after an explicit switch to its organization", async () => {
   const router = await openMismatchedPreview("client");

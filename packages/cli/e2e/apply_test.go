@@ -140,6 +140,17 @@ func TestPreviewLinkTargetsTheAppliedOrganization(t *testing.T) {
 	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=pr-1&previewOrg=org-client\n")
 }
 
+func TestPreviewLinkKeepsNumericNamesAndIDsAsStrings(t *testing.T) {
+	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {
+		Body: strings.Replace(applyPlan, "org-1", "456", 1),
+	}})
+	env := NewEnv(t)
+	env.WriteSession(srv.URL, "token")
+
+	res := inDirectory(t, env, resourceDir(t, env), "apply", ".", "--preview", "123").Success(t)
+	assertContains(t, res.Stdout, "Preview: "+srv.URL+"/dashboards?preview=%22123%22&previewOrg=%22456%22\n")
+}
+
 func TestApplyInfersTheRepoidFromTheOriginRemote(t *testing.T) {
 	srv := newCloudServer(t, map[string]reply{"POST /api/apply": {Body: applyPlan}})
 	env := NewEnv(t)
