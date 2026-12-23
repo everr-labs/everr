@@ -110,7 +110,7 @@ func TestProfileSamplesAreWrittenToTheLandingTableWithTheRetentionStamp(t *testi
 	require.Len(t, statements, 1)
 	header, body, ok := strings.Cut(statements[0], "\n")
 	require.True(t, ok)
-	require.Equal(t, "INSERT INTO otel.otel_profiles SETTINGS type_json_skip_duplicated_paths = 1 FORMAT JSONEachRow", header)
+	require.Equal(t, "INSERT INTO otel.otel_profiles SETTINGS type_json_skip_duplicated_paths = 1, date_time_input_format = 'best_effort', precise_float_parsing = 1 FORMAT JSONEachRow", header)
 
 	var rows []map[string]any
 	for line := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {

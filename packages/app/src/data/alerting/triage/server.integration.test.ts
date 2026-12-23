@@ -12,7 +12,7 @@
  * comes from the global mock in `src/test-setup.ts`.
  *
  * As in every ClickHouse suite here, nothing below claims Tenant isolation
- * (chdb has no row policy) or anything about ClickHouse 26.4 (chdb is 26.7).
+ * (chdb has no row policy) or anything about ClickHouse 26.4 (chdb is 26.11).
  */
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";

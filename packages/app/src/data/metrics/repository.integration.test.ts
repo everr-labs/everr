@@ -54,6 +54,10 @@ const repo = new ChartedRepository({
 
 beforeAll(() => {
   store = openMigratedChdbStore("everr-metrics-");
+  // Cloud stores metric values exactly: the collector writes them over the
+  // native protocol. These fixtures write them as JSON text, which Cloud's
+  // setting defaults parse imprecisely (0.3 as 0.30000000000000004).
+  run("SET precise_float_parsing = 1");
 
   const point = (fields: Record<string, unknown>) => ({
     ServiceName: "api",

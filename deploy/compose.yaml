@@ -68,7 +68,7 @@ services:
   # clickhouse-init.sh creates the databases and users on every start. The app
   # applies the schema and grants on startup.
   clickhouse:
-    image: clickhouse/clickhouse-server:26.8.34.13
+    image: clickhouse/clickhouse-server:26.10.32.31
     restart: unless-stopped
     environment:
       CLICKHOUSE_USER: default
