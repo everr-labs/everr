@@ -43,6 +43,9 @@ For a new GitHub App:
    redirect URI and the setup URL to `<app URL>/api/github/install/callback`,
    turn on "Redirect on update" so that an existing installation can be linked,
    and leave "Request user authorization (OAuth) during installation" off.
+   `<app URL>` is `BETTER_AUTH_URL`, and the redirect URI must match it exactly:
+   GitHub reports a mismatch on its own page, so it does not reach Everr's logs.
+   Under Optional features, keep "User-to-server token expiration" on.
 3. Put the App ID, client ID, client secret, install URL, private key, state secret and matching webhook
    secret in the existing `GITHUB_APP_*` settings shown in that package's
    `.env.example`. Reuse configured values when they already exist.
