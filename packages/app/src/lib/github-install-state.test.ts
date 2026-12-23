@@ -32,3 +32,9 @@ it("rejects a state whose organization was changed after signing", () => {
 it("rejects expired installation state", () => {
   expect(() => parseInstallState(createInstallState(input), 1_601)).toThrow("State has expired.");
 });
+
+it("carries the installation through the GitHub sign-in", () => {
+  const state = createInstallState({ ...input, installationId: 123 });
+
+  expect(parseInstallState(state, 1_001).installationId).toBe(123);
+});

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 vi.mock("#app/integrations/github/configuration.ts", () => ({
   getGithubConfiguration: () => ({
     GITHUB_APP_INSTALL_URL: "https://github.com/apps/everr/installations/new",
+    GITHUB_APP_CLIENT_ID: "client-id",
+    GITHUB_APP_CLIENT_SECRET: "client-secret",
   }),
 }));
 

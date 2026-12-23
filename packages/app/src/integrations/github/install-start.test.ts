@@ -2,10 +2,15 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const mocked = vi.hoisted(() => ({
   suspended: vi.fn(),
+  clientSecret: "client-secret",
 }));
 
 vi.mock("./configuration", () => ({
-  getGithubConfiguration: () => ({ GITHUB_APP_INSTALL_URL: "https://github.test/install" }),
+  getGithubConfiguration: () => ({
+    GITHUB_APP_INSTALL_URL: "https://github.test/install",
+    GITHUB_APP_CLIENT_ID: "client-id",
+    GITHUB_APP_CLIENT_SECRET: mocked.clientSecret,
+  }),
 }));
 vi.mock("#app/lib/session.server.ts", () => ({
   getSession: () =>
@@ -23,6 +28,7 @@ const start = () => handleInstallStart(new Request("https://everr.test/api/githu
 
 beforeEach(() => {
   mocked.suspended.mockReset();
+  mocked.clientSecret = "client-secret";
 });
 
 it("sends an admin of an active organization to GitHub", async () => {
@@ -41,4 +47,11 @@ it("refuses to connect GitHub to a suspended organization", async () => {
 
   expect(response.status).toBe(403);
   expect(mocked.suspended).toHaveBeenCalledWith("org-1");
+});
+
+it("refuses to start when the installation could not be verified afterwards", async () => {
+  mocked.suspended.mockResolvedValue(false);
+  mocked.clientSecret = "";
+
+  expect((await start()).status).toBe(503);
 });
