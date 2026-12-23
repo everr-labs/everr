@@ -1,10 +1,11 @@
 /**
  * The shapes the alerting triage screen renders.
  *
- * Everything here is already formatted for display. Durations, values and
- * condition text are resolved on the server, where the spec and the raw
- * timestamps are, so a component never has to re-derive alerting semantics it
- * cannot see the inputs for.
+ * Everything here is already formatted for display, except clock times: those
+ * are ISO, because only the browser knows the viewer's time zone. Durations,
+ * values and condition text are resolved on the server, where the spec and the
+ * raw timestamps are, so a component never has to re-derive alerting semantics
+ * it cannot see the inputs for.
  */
 
 import type { RuleInventoryState, TriageStatus } from "#app/data/alerting/rules/read.ts";
@@ -25,6 +26,13 @@ export type AlertSilenceView = {
   suppressed: number;
 };
 
+/** A degraded rule's delivery line, printed by `formatNotification`. */
+export type NoVerdict = {
+  /** ISO; `null` when the failed attempt left no stamp. */
+  since: string | null;
+  retryCap: string | null;
+};
+
 export type TriageAlert = {
   /** `project/slug`, the as-code identity of the rule. */
   path: string;
@@ -34,7 +42,7 @@ export type TriageAlert = {
   /** Human summary of the evaluated rows behind `value`. */
   measured: string;
   /** What delivery did with the last verdict. */
-  notification: string;
+  notification: string | NoVerdict;
   /** Last evaluated value of the worst instance; `null` when nothing evaluated. */
   value: string | null;
   /** The rule's condition, rendered the way the YAML reads it. */
@@ -112,7 +120,7 @@ export type RuleStateSegment = {
 };
 
 export type LifecycleEvent = {
-  /** Clock time. `null` for a row whose stamp did not parse. */
+  /** ISO. `null` for a row whose stamp did not parse. */
   time: string | null;
   text: string;
   current?: boolean;
@@ -244,7 +252,7 @@ export type AlertDetail = {
   /** What delivery is doing about `status`, ready to print beside it: what
    *  the journal did with the last verdict, or, for a silenced or paused
    *  rule, what the state stops and whether evaluation goes on. */
-  notification: string;
+  notification: string | NoVerdict;
   /** Numeric threshold, for placing the guide line on the signal chart. */
   threshold: number;
   window: ChartWindow;
