@@ -49,7 +49,7 @@ it("refuses to connect GitHub to a suspended organization", async () => {
   expect(mocked.suspended).toHaveBeenCalledWith("org-1");
 });
 
-it("refuses to start when the installation could not be verified afterwards", async () => {
+it("refuses to start without the OAuth client credentials", async () => {
   mocked.suspended.mockResolvedValue(false);
   mocked.clientSecret = "";
 

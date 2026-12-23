@@ -288,7 +288,11 @@ describe("/api/github/install/callback", () => {
     const response = await callback("installation_id=456&state=ok");
 
     expect(response.headers.get("location")).toBe(
-      "https://github.com/login/oauth/authorize?client_id=client-id&state=authorize-state",
+      `https://github.com/login/oauth/authorize?${new URLSearchParams({
+        client_id: "client-id",
+        redirect_uri: "http://localhost:5173/api/github/install/callback",
+        state: "authorize-state",
+      })}`,
     );
     expect(createInstallState).toHaveBeenCalledWith({
       organizationId: "org_1",

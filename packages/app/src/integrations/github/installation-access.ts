@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { authEnv } from "#app/env/auth.ts";
 import type { GithubConfiguration } from "./configuration";
 
 const requestTimeoutMs = 10_000;
@@ -15,9 +16,14 @@ export function githubOAuthCredentials(configuration: GithubConfiguration) {
   return clientId && clientSecret ? { clientId, clientSecret } : undefined;
 }
 
-// Without a redirect_uri, GitHub returns to the App's first registered redirect URI.
+// The redirect_uri must be registered on the App. Without one, GitHub would use
+// the first registered, so reordering them would break the flow.
 export function githubAuthorizeURL(clientId: string, state: string): string {
-  const search = new URLSearchParams({ client_id: clientId, state });
+  const search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: new URL("/api/github/install/callback", authEnv.BETTER_AUTH_URL).toString(),
+    state,
+  });
   return `https://github.com/login/oauth/authorize?${search}`;
 }
 
