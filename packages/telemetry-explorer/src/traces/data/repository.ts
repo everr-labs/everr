@@ -63,11 +63,6 @@ function rootSpanValueSql(expression: string): string {
     argMin(${expression}, (Timestamp, SpanId)))`;
 }
 
-// Traces store Timestamp as DateTime64(9); attribute discovery must parse its
-// bounds the same way the search queries do, or sub-second rows near the upper
-// bound get dropped and the offered keys/values disagree with the results.
-const tracesTimeBound = (param: string) => `parseDateTime64BestEffort({${param}:String}, 9)`;
-
 export class TracesRepository {
   private readonly tableName: string;
   private readonly recordingsTable: string;
@@ -317,7 +312,6 @@ export class TracesRepository {
       sources: TRACES_ATTRIBUTE_SOURCES,
       columnFor: tracesAttributeColumn,
       timeColumn: "Timestamp",
-      timeBound: tracesTimeBound,
     });
     const rows = await this.client.execute<AttributeKeyRowRaw>(sql, params);
     return decodeAttributeKeyRows(rows);
@@ -329,7 +323,6 @@ export class TracesRepository {
       tableName: this.tableName,
       columnFor: tracesAttributeColumn,
       timeColumn: "Timestamp",
-      timeBound: tracesTimeBound,
     });
     const rows = await this.client.execute<AttributeValueRowRaw>(sql, params);
     return decodeAttributeValueRows(rows);

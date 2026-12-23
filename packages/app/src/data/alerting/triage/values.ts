@@ -124,8 +124,8 @@ export async function loadInstanceValues(
           WHERE slug IN ({slugs:Array(String)})
             AND is_live
             AND event_type = 'evaluation_succeeded'
-            AND event_time >= parseDateTimeBestEffort({from:String})
-            AND event_time <= parseDateTimeBestEffort({to:String})
+            AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+            AND event_time <= parseDateTime64BestEffort({to:String}, 9)
        )
       WHERE isFinite(v)
       GROUP BY slug, fingerprint, bucket

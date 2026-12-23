@@ -162,6 +162,25 @@ describe("the lifecycle events behind the state chart", () => {
 
     expect(events.map((row) => row.event_type)).toEqual(["instance_pending", "instance_fired"]);
   });
+
+  it("splits events inside one second at the window's millisecond bounds", async () => {
+    const at = (iso: string) => new Date(iso);
+    write(
+      transition({ eventType: "instance_pending", at: at("2026-06-10T10:00:00.200Z") }),
+      transition({ eventType: "instance_fired", at: at("2026-06-10T10:59:59.500Z") }),
+    );
+    const window = {
+      fromDate: at("2026-06-10T10:00:00.400Z"),
+      fromISO: "2026-06-10T10:00:00.400Z",
+      toISO: "2026-06-10T10:59:59.999Z",
+    };
+
+    const events = await loadLifecycleEvents(query, window);
+    const prior = await loadPriorStates(query, window);
+
+    expect(events.map((row) => row.event_type)).toEqual(["instance_fired"]);
+    expect(prior.map((row) => row.last_event_type)).toEqual(["instance_pending"]);
+  });
 });
 
 describe("the state an Alert instance carried into the window", () => {
@@ -364,6 +383,17 @@ describe("what a Silence withheld", () => {
 
     expect(impact.get(SILENCE)).toEqual({ held: 2, dropped: 1 });
     expect(impact.get(other)).toEqual({ held: 1, dropped: 0 });
+  });
+
+  it("counts a notification created just before the Silence that held it", async () => {
+    const second = Math.floor(minutesAgo(20).getTime() / 1000) * 1000;
+    write(journalHoldRow(chain(new Date(second + 200), "a"), silenceCopy(SILENCE)));
+
+    const impact = await loadSilenceImpact(query, [
+      { id: SILENCE, startsAt: new Date(second + 400) },
+    ]);
+
+    expect(impact.get(SILENCE)).toEqual({ held: 1, dropped: 0 });
   });
 
   it("asks the database nothing when there is no Silence to ask about", async () => {
