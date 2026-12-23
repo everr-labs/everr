@@ -437,7 +437,7 @@ it("preserves atomic provisioning and cleanup under the shared post-commit ident
         beforeMembershipChange: async () => {},
         afterMembershipChange: async () => {},
         assertAccountDeletionAllowed: async () => {},
-        assertDeletable: async () => {},
+        beforeOrganizationDelete: async () => {},
       },
       provider: {
         withIdentityRequest: (run) => run(),

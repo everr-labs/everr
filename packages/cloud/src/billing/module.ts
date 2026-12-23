@@ -42,14 +42,15 @@ export function createBillingModule(deps: BillingDependencies) {
         connected: Boolean(customer?.id),
       };
     },
-    async assertDeletable(orgId: string) {
+    // The Polar customer stays, so its orders remain findable by the organization ID.
+    // The request keeps this lock until the local deletion commits.
+    async beforeOrganizationDelete(orgId: string) {
       return lock(`billing:${orgId}`, async () => {
-        const customer = await identity.customerForOrganization(orgId);
-        if (customer)
-          throw new BillingError(
-            "forbidden",
-            "Organizations connected to billing cannot be deleted yet.",
-          );
+        const [subscription] = await db
+          .select({ id: orgSubscription.polarSubscriptionId })
+          .from(orgSubscription)
+          .where(eq(orgSubscription.orgId, orgId));
+        if (subscription) await polar.revokeSubscription(subscription.id);
       });
     },
     async beforeUserUpdate(userId: string, update: Partial<Person> & { emailVerified?: boolean }) {

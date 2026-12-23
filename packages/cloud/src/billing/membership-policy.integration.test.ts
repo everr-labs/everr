@@ -20,7 +20,7 @@ const state = {
   afterMembershipChange: vi.fn(),
   readOrgEntitlement: vi.fn(),
   beforeUserDelete: vi.fn(),
-  assertDeletable: vi.fn(),
+  beforeOrganizationDelete: vi.fn(),
   afterOrganizationCreate: vi.fn(),
   lockQuery: vi.fn(),
   releaseLock: vi.fn(),
@@ -74,7 +74,7 @@ beforeAll(async () => {
           beforeMembershipChange: state.beforeMembershipChange,
           afterMembershipChange: state.afterMembershipChange,
           beforeUserDelete: state.beforeUserDelete,
-          assertDeletable: state.assertDeletable,
+          beforeOrganizationDelete: state.beforeOrganizationDelete,
         },
         readOrgEntitlement: state.readOrgEntitlement,
       }),
@@ -544,7 +544,7 @@ describe("account deletion", () => {
     async (stage) => {
       entitlement("hobby");
       const error = new Error(`${stage} unavailable`);
-      if (stage === "organization") state.assertDeletable.mockRejectedValueOnce(error);
+      if (stage === "organization") state.beforeOrganizationDelete.mockRejectedValueOnce(error);
       if (stage === "user") state.beforeUserDelete.mockRejectedValueOnce(error);
       if (stage === "entitlement") state.readOrgEntitlement.mockRejectedValueOnce(error);
       const request = auth.deleteAccount({ headers: ownerHeaders, deleteOrganization: true });

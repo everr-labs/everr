@@ -86,6 +86,14 @@ export async function refetchRouteAccess<T>(
   }
 }
 
+export function updateRouteAccess<T>(
+  queryClient: QueryClient,
+  key: readonly unknown[],
+  update: (current: T | undefined) => T | undefined,
+) {
+  queryClient.setQueryData<T>([ROUTE_ACCESS_KEY, ...key], update);
+}
+
 /** Call after anything that changes the session, the active organization, or its access. */
 export function resetRouteAccess(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: [ROUTE_ACCESS_KEY] });

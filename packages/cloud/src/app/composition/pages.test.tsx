@@ -10,6 +10,7 @@ vi.mock("@everr/app/members", () => ({
   prefetchMembersPage: prefetchMembers,
 }));
 vi.mock("@everr/app/account-settings", () => ({ AccountSettings: () => null }));
+vi.mock("@everr/app/organization-settings", () => ({ OrganizationGeneralSettings: () => null }));
 vi.mock("../../components/members-unavailable", () => ({
   MembersUnavailable: () => <div>Upgrade plan</div>,
 }));

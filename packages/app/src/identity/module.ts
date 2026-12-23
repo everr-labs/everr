@@ -361,7 +361,7 @@ export function createApplicationAuth(
             );
           },
           beforeDeleteOrganization: async ({ organization }) => {
-            await enforceIdentityPolicy(() => policy.assertDeletable(organization.id));
+            await enforceIdentityPolicy(() => policy.beforeOrganizationDelete(organization.id));
           },
         },
       }),

@@ -5,7 +5,10 @@ import { BillingError } from "../billing/types";
 
 type BillingIdentity = Pick<
   ReturnType<typeof createBillingModule>,
-  "beforeUserDelete" | "beforeMembershipChange" | "afterMembershipChange" | "assertDeletable"
+  | "beforeUserDelete"
+  | "beforeMembershipChange"
+  | "afterMembershipChange"
+  | "beforeOrganizationDelete"
 >;
 
 export function createCloudIdentityPolicy({
@@ -43,6 +46,7 @@ export function createCloudIdentityPolicy({
       enforce(() => billing.beforeMembershipChange(organizationId, userId, role)),
     afterMembershipChange: (organizationId) =>
       enforce(() => billing.afterMembershipChange(organizationId)),
-    assertDeletable: (organizationId) => enforce(() => billing.assertDeletable(organizationId)),
+    beforeOrganizationDelete: (organizationId) =>
+      enforce(() => billing.beforeOrganizationDelete(organizationId)),
   };
 }
