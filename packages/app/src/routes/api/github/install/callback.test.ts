@@ -329,8 +329,12 @@ describe("/api/github/install/callback", () => {
     expectNotLinked(await callback("code=abc&state=ok"), "github_verification_failed");
   });
 
-  it("does not link when GitHub fails", async () => {
-    mockGithub(new Response(null, { status: 500 }));
+  it.each([
+    ["fails", { status: 500 }],
+    ["has no requests left", { status: 403, headers: { "x-ratelimit-remaining": "0" } }],
+    ["asks to retry later", { status: 403, headers: { "retry-after": "60" } }],
+  ])("reports a failed check, not a refusal, when GitHub %s", async (_, init) => {
+    mockGithub(new Response(null, init));
 
     expectNotLinked(await callback("code=abc&state=ok"), "github_verification_failed");
   });

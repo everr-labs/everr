@@ -101,6 +101,9 @@ export async function handleInstallCallback(request: Request): Promise<Response>
 
   try {
     if (!(await canAccessInstallation(credentials, code, installationId))) {
+      serverLogger.info("github.install.not_accessible", {
+        "github.installation.id": installationId,
+      });
       return redirectToGithub("error", "installation_not_accessible");
     }
   } catch (error) {

@@ -59,7 +59,10 @@ export async function canAccessInstallation(
       signal: AbortSignal.timeout(requestTimeoutMs),
     },
   );
-  if (response.status === 403 || response.status === 404) return false;
+  // GitHub also answers 403 when rate limited, which says nothing about access.
+  const rateLimited =
+    response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after");
+  if ((response.status === 403 && !rateLimited) || response.status === 404) return false;
   if (!response.ok) {
     throw new Error(`GitHub installation lookup failed with status ${response.status}`);
   }
