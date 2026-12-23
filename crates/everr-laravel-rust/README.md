@@ -33,7 +33,7 @@ cargo add everr-laravel-rust
 Enable the `opentelemetry` feature on `laravel-rust`, which the starter app leaves off:
 
 ```toml
-laravel-rust = { version = "0.4", features = ["database-postgres", "opentelemetry"] }
+laravel-rust = { version = "0.5", features = ["database-postgres", "opentelemetry"] }
 ```
 
 ## Use
@@ -98,7 +98,7 @@ Logs go to `<endpoint>/v1/logs`. Without an endpoint, or with an `OTEL_EXPORTER_
 
 | everr-laravel-rust | laravel-rust | OpenTelemetry crates |
 | ------------------ | ------------ | -------------------- |
-| 0.1                | 0.4          | 0.33                 |
+| 0.1                | 0.5          | 0.33                 |
 
 Each release supports one `laravel-rust` line. The crate reads Laravel's internals from `laravel-rust-core`, which `laravel-rust` pins to its own exact version, so a wider range could resolve to a second copy of Laravel that the app never uses.
 
