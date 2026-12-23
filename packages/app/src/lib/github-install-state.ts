@@ -5,6 +5,8 @@ type InstallStatePayload = {
   exp: number;
   organizationId: string;
   userId: string;
+  // Set once GitHub has reported the installation, for the sign-in that follows.
+  installationId?: number;
 };
 
 const stateTTLSeconds = 10 * 60;
@@ -18,12 +20,14 @@ function sign(input: string): string {
 export function createInstallState(input: {
   organizationId: string;
   userId: string;
+  installationId?: number;
   now?: number;
 }): string {
   const now = input.now ?? Math.floor(Date.now() / 1000);
   const payload: InstallStatePayload = {
     organizationId: input.organizationId,
     userId: input.userId,
+    installationId: input.installationId,
     exp: now + stateTTLSeconds,
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");

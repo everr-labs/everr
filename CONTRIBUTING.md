@@ -39,8 +39,14 @@ For a new GitHub App:
    the selected package's dotenv file.
 2. Create a GitHub App in [GitHub developer settings](https://github.com/settings/apps).
    Set its webhook URL to the Smee channel URL. Give it Actions read permission
-   and subscribe to Workflow job and Workflow run events.
-3. Put the App ID, install URL, private key, state secret and matching webhook
+   and subscribe to Workflow job and Workflow run events. Set both a
+   redirect URI and the setup URL to `<app URL>/api/github/install/callback`,
+   turn on "Redirect on update" so that an existing installation can be linked,
+   and leave "Request user authorization (OAuth) during installation" off.
+   `<app URL>` is `BETTER_AUTH_URL`, and the redirect URI must match it exactly:
+   GitHub reports a mismatch on its own page, so it does not reach Everr's logs.
+   Under Optional features, keep "User-to-server token expiration" on.
+3. Put the App ID, client ID, client secret, install URL, private key, state secret and matching webhook
    secret in the existing `GITHUB_APP_*` settings shown in that package's
    `.env.example`. Reuse configured values when they already exist.
 4. Run `pnpm dev`, connect the installation from `/github`, and redeliver a
@@ -88,7 +94,8 @@ drives it the way a user does, and keeps the evidence under `.verify-everr/artif
 - A GitHub App `installation_id` is scoped to the install target account (user/org), not the individual user who clicks install.
 - Everr enforces exclusive mapping: one `installation_id` can be linked to only one tenant.
 - If another tenant tries to link the same installation, the app returns `github_install=error&reason=already_linked`.
-- This prevents cross-tenant takeover of the same installation mapping.
+- This keeps another tenant from taking over an installation that is already linked.
+- Before linking an installation, Everr sends the user through GitHub sign-in and checks that they can access at least one repository in the installation. Otherwise the app returns `github_install=error&reason=installation_not_accessible`.
 
 Downsides:
 

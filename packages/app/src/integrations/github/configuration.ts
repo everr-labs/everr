@@ -2,6 +2,10 @@ import { z } from "zod";
 
 const schema = z.object({
   GITHUB_APP_INSTALL_URL: z.url(),
+  // Optional so that a server without them keeps ingesting events. Linking an
+  // installation is refused until both are set.
+  GITHUB_APP_CLIENT_ID: z.string().optional(),
+  GITHUB_APP_CLIENT_SECRET: z.string().optional(),
   GITHUB_APP_STATE_SECRET: z.string().min(32),
   GITHUB_APP_WEBHOOK_SECRET: z.string().min(32),
   INGRESS_COLLECTOR_URL: z.url(),

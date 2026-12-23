@@ -59,7 +59,9 @@ function OrganizationSettingsLayout() {
           role="alert"
           className="mx-auto mb-4 w-full max-w-4xl rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
-          Failed to link GitHub installation{reason ? ` (${reason})` : ""}.
+          {reason === "installation_not_accessible"
+            ? "The GitHub App is installed, but not linked to this organization: your GitHub account can't access any repository in the installation. Sign in to GitHub with an account that can, then try again."
+            : `Failed to link GitHub installation${reason ? ` (${reason})` : ""}.`}
         </p>
       )}
       <Outlet />

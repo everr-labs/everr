@@ -4,6 +4,7 @@ import { isOrganizationSuspended } from "#app/lib/org-session.server.ts";
 import { isOrganizationAdmin } from "#app/lib/organization-role.ts";
 import { getSession } from "#app/lib/session.server.ts";
 import { getGithubConfiguration } from "./configuration";
+import { githubOAuthCredentials } from "./installation-access";
 
 export async function handleInstallStart(request: Request): Promise<Response> {
   const configuration = getGithubConfiguration();
@@ -28,6 +29,13 @@ export async function handleInstallStart(request: Request): Promise<Response> {
   }
   if (await isOrganizationSuspended(activeOrgId)) {
     return new Response("organization suspended", { status: 403 });
+  }
+
+  if (!githubOAuthCredentials(configuration)) {
+    return new Response(
+      "GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET are required to connect GitHub",
+      { status: 503 },
+    );
   }
 
   const installURL = new URL(configuration.GITHUB_APP_INSTALL_URL);

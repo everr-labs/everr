@@ -1,6 +1,6 @@
 # Web GitHub connection and webhook ingress
 
-Admins connect GitHub from `/settings/organization/integrations`: `Install GitHub App` opens `/api/github/install/start`, which redirects to the App's GitHub install page with a signed `state`; GitHub then calls back and links the installation to the organization. GitHub delivers `workflow_run`/`workflow_job` webhooks to `/webhook/github`, which verifies the HMAC signature, queues a collector job, and drops events whose installation is not linked to any organization.
+Admins connect GitHub from `/settings/organization/integrations`: `Install GitHub App` opens `/api/github/install/start`, which redirects to the App's GitHub install page with a signed `state`; GitHub then calls back, Everr sends the user through GitHub sign-in to check that they can access the installation, and links it to the organization. GitHub delivers `workflow_run`/`workflow_job` webhooks to `/webhook/github`, which verifies the HMAC signature, queues a collector job, and drops events whose installation is not linked to any organization.
 
 ## Sub-features
 
@@ -35,6 +35,6 @@ Preconditions:
 ## Gotchas
 
 - `web-webhook` signs with the selected application's configured `GITHUB_APP_WEBHOOK_SECRET`, which is what GitHub does with the App's configured secret. It proves the ingress path, not GitHub's side.
-- `gh-install-redirect` and `gh-linked-runs` need `GITHUB_APP_INSTALL_URL`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, a matching `GITHUB_APP_WEBHOOK_SECRET` and `GITHUB_APP_STATE_SECRET` in the selected package's dotenv file (`packages/app/.env` or `packages/cloud/.env`). The default graph configures each combined collector's private GitHub receiver directly; no collector configuration copy is needed. Report them as blocked with that list. Never insert `github_installation_organizations` rows to fake a link.
+- `gh-install-redirect` and `gh-linked-runs` need `GITHUB_APP_INSTALL_URL`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, a matching `GITHUB_APP_WEBHOOK_SECRET` and `GITHUB_APP_STATE_SECRET` in the selected package's dotenv file (`packages/app/.env` or `packages/cloud/.env`). The default graph configures each combined collector's private GitHub receiver directly; no collector configuration copy is needed. Report them as blocked with that list. Never insert `github_installation_organizations` rows to fake a link.
 - The "stale installation dropped" log line goes to the app's OTel logger, not `web.log`. Only the task completion lines are visible there.
 - The collector job completing with `success` does not mean data was stored; always pair it with the `ci-spans` check.
