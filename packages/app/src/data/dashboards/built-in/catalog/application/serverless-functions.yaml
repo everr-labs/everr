@@ -397,7 +397,7 @@ document:
                       SELECT Timestamp AS ts,
                              coalesce(nullIf(toString(ResourceAttributes.`faas.name`), ''), ServiceName) AS function,
                              toString(SpanAttributes.`faas.trigger`) AS trigger,
-                             toString(SpanAttributes.`faas.invocation_id`) AS invocation_id,
+                             coalesce(nullIf(toString(SpanAttributes.`faas.invocation.id`), ''), toString(SpanAttributes.`faas.invocation_id`)) AS invocation_id,
                              round(Duration / 1000000, 1) AS duration_ms,
                              StatusMessage AS status
                       FROM traces

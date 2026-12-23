@@ -155,9 +155,9 @@ document:
                       FROM (
                         SELECT TimeUnix, ResourceAttributes['service.instance.id'] AS instance,
                                sumIf(Value, MetricName = 'v8js.memory.heap.used') AS used,
-                               maxIf(Value, MetricName = 'v8js.memory.heap.limit') AS lim,
+                               greatest(sumIf(Value, MetricName = 'v8js.memory.heap.space.size'), sumIf(Value, MetricName = 'v8js.memory.heap.limit')) AS lim,
                                used / nullIf(lim, 0) * 100 AS pct
-                        FROM (SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_gauge WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.limit') UNION ALL SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_sum WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.limit'))
+                        FROM (SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_gauge WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.space.size', 'v8js.memory.heap.limit') UNION ALL SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_sum WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.space.size', 'v8js.memory.heap.limit'))
                         GROUP BY TimeUnix, instance
                         HAVING lim > 0
                       )
@@ -234,8 +234,8 @@ document:
                       FROM (
                         SELECT toStartOfInterval(TimeUnix, INTERVAL {step:UInt32} * 6 SECOND) AS ts, TimeUnix, ResourceAttributes['service.instance.id'] AS instance,
                                sumIf(Value, MetricName = 'v8js.memory.heap.used') AS used,
-                               maxIf(Value, MetricName = 'v8js.memory.heap.limit') AS lim
-                        FROM (SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_gauge WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.limit') UNION ALL SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_sum WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.limit'))
+                               greatest(sumIf(Value, MetricName = 'v8js.memory.heap.space.size'), sumIf(Value, MetricName = 'v8js.memory.heap.limit')) AS lim
+                        FROM (SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_gauge WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.space.size', 'v8js.memory.heap.limit') UNION ALL SELECT TimeUnix, ResourceAttributes, MetricName, Value FROM metrics_sum WHERE TimeUnix >= {from:String} AND TimeUnix <= {to:String} AND ServiceName IN $service AND coalesce(nullIf(ResourceAttributes['service.namespace'], ''), '(none)') IN $namespace AND MetricName IN ('v8js.memory.heap.used', 'v8js.memory.heap.space.size', 'v8js.memory.heap.limit'))
                         GROUP BY ts, TimeUnix, instance
                       )
                       ARRAY JOIN [used, lim] AS bytes, ['used', 'limit'] AS series
