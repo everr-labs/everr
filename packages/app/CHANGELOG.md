@@ -1,5 +1,58 @@
 # @everr/app
 
+## 0.14.0
+
+### Minor Changes
+
+- b8666a2: Pages you have opened before now show their last results as soon as they load, then update when the current data arrives. This covers the dashboard and runbook lists, the metrics catalog, the totals, histograms and filters of the Logs page, and the filters of the Traces page. Dashboards and runbooks themselves, their panels and variables, metric charts and profiles are not kept in your browser. A result is kept for 30 days, until you sign out, or until loading it again fails, and it survives Everr releases: only a result that a release made incompatible is dropped and fetched again. If something you saw before is gone or no longer yours to see, Everr stops showing it from then on.
+- b44e5d6: Account's and Organization's settings now have their dedicated sidebar, improving the navigation.
+- e01e9fe: The GitHub integration page no longer offers importing past workflow history. Connected repositories keep sending new GitHub Actions runs as before.
+- 0d68a33: CI pages now show where runs fail, track each job over time, and look like the other Explore pages. They only state what GitHub reports; they don't guess at causes.
+
+  - The Runs page is now the CI/CD page, at `/cicd`, in the sidebar's new Software Delivery section. Run and workflow pages moved under it too (`/cicd/runs/...`, `/cicd/workflows/...`), so links saved to the old addresses no longer open. It shows CI across all repositories instead of a list of individual runs. Every level, from all of CI to a workflow, a job and its steps, has the same layout: six numbers (success rate on the default branch, re-runs (the share of runs started again with GitHub's Re-run), p95 duration, runner minutes, estimated cost, and failed minutes, the runner minutes of jobs that failed or were cancelled) with their trend and change from the previous period; a Needs attention list (workflows failing on the default branch, numbers that got worse, and flaky jobs, which failed and passed on the same commit), showing the three most urgent with Show more for the rest; then the level below with the same numbers, sortable by any of them, 50 rows at a time with Show more for the rest. Click a row to go one level down. Individual runs are listed on each workflow's new Runs tab, filterable by result and branch, with a link to the step each failed run failed at, and runs can still be found by number with ⌘K.
+  - A run's page opens on a summary. For a failed run, it shows the step each job failed at and the last lines that step printed, with their colors and error and warning lines marked as in the step log. It also compares the failure with the workflow's recent runs on the repository's default branch: a new failure (with a link to the commits since the last passing run), a job that was already failing (with the run where it started), or one that fails on and off. Only earlier failures at the same step count as the same failure, and other attempts of the same run are not counted as earlier runs. For other runs, it compares the run time with the usual one and names the jobs that ran or waited for a runner much longer than usual. Runs collected before this release have no comparison, because the default branch wasn't recorded for them. The summary lists every job against its recent runs, with its peak CPU, memory and disk use as a share of the runner for jobs that run the Everr action, and shows the run's timeline. A bar under the header switches between the summary and each job; a job shows its steps beside the selected step's log, starting on the step it failed at. Step logs show each line's time and mark error and warning lines like the Logs page does, and an Open in Logs button opens the step's lines in the Logs page for searching.
+  - A workflow's page also has its runs over time and its runs (filterable by result and branch), its failures grouped by job and failing step, its jobs' runner types and sizes with how much CPU, memory and disk the typical and the busiest run used (for jobs that run the Everr action), and its job timeline, which offers a Retry button when it fails to load. It now sits under CI/CD.
+  - Each job has its own page with its numbers, its steps with the same numbers, its runs over time, its latest runs with the step each failed one failed at, and its failures grouped by failing step.
+  - The Cost analysis page is gone: estimated cost is now one of the numbers on every CI level, from all of CI down to a step, with its trend and change, and you can sort workflows, jobs and steps by it. It counts each job rounded up to a whole minute, as GitHub bills it, at GitHub's list price for runners asked for by GitHub's own labels (such as `ubuntu-latest` or `macos-15`), and self-hosted runners as $0. Other runners, such as larger runners your organization names or other providers' runners, no longer get a guessed price: they are left out, and the cost shows a + and how many runner minutes it left out, or "unpriced" when no runner has a known price. The change in cost from the previous period is only shown when every runner in both periods has a known price. The runner type each job runs on is on the workflow's Resources tab.
+  - The Trace tab is replaced by a Trace button that opens the run's full trace in Explore.
+  - A step that GitHub reported twice no longer appears twice in a job's step list, and p95 durations are now exact on busy workflows instead of estimated from a sample.
+
+- ec2c6ce: The CI Runs pages now list only finished workflow runs. Queued and in-progress runs no longer appear, and a run's page opens once the run has finished.
+
+  Runs are now placed in time by when they started: the time shown on each run, the time range filter, the sort order and the volume chart all use the run's start time.
+
+### Patch Changes
+
+- da92411: Active sessions in Security settings no longer fail to load when you signed in more than a day ago. Everr asks for your password in place (or Google, for accounts without one), then shows the list. In Everr Cloud, the analytics switch in Profile settings applies as soon as you change it, with no Save button.
+- 3b2199b: An alert rule's detail panel now shows when the rule last ran and, separately, when it last breached. "Last evaluated" used to show the last time the rule matched its condition, so a rule that ran on schedule but had never breached read "Never". It now updates on every run, and the new "Last breached" row shows the last time a row matched the condition, or "Never" if none has.
+- d297365: Documentation links in the app, such as those on the home page, the API keys page, the alerts and notification pages, the dashboards and runbooks setup pages, and the MCP connection settings, now open the matching page of the reorganized docs instead of a page that no longer exists.
+- 0d68a33: Repository and workflow pages now show each CI run's actual result and duration, matching the Runs page. Before, a run whose last job was skipped could show as skipped even when it succeeded or failed, which also skewed success rates and branch statuses. Run durations are now the run's start-to-finish time, including the repository's Duration Trends chart, and in-progress runs no longer appear on these pages.
+- 59c2cff: Connecting GitHub now includes a GitHub sign-in, which confirms that your GitHub account can access at least one repository in the installation. If you run Everr with your own GitHub App, set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET`, and add `<app URL>/api/github/install/callback` to the App's redirect URIs. Installations that are already connected keep working.
+- 08e519d: A record that has no route in `everr.route.pattern` when it's captured now gets one when it's sent, from the page it belongs to. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. A resolver that learns a page's pattern late (Inertia with `encryptHistory`, for example) now routes that page's page view too. Request spans captured before your resolver exists also get their page's route.
+
+  A `beforeSend` hook doesn't see the route on these records, because it's added after the hook runs. Set `everr.route.pattern` to `null` in the hook to keep it off.
+
+- 175cae5: On the Metrics page, exponential histogram values near the largest number JavaScript can represent (about 1.8e308) now count toward percentiles. Before, the bucket holding them had an infinite bound, so the percentile lines skipped every interval where that bucket held the percentile. The heatmap now gives that bucket a finite bound too.
+- 238b130: A re-run job's resource usage charts now show only that attempt's CPU, memory, disk and network use. Before, they also included the samples from the job's earlier attempts in the same run.
+- 0d68a33: Run volume charts and job timelines now use the same green and red as the run status icons, and other results (such as skipped runs) show in a faint gray instead of blue.
+- 226db86: The CI Runs pages no longer refresh on their own in the background. The runs list now refreshes only through the refresh picker, so it stays consistent with the rest of the app. To see updates on a run's details page, reload it.
+- efc37b8: Self-hosted builds no longer include browser telemetry, so they no longer show the cookie consent banner or the Privacy preferences section on the Profile page. The `VITE_EVERR_PUBLIC_INGEST_KEY` and `VITE_EVERR_INGEST_ENDPOINT` build variables no longer have an effect on self-hosted builds. Everr Cloud is unchanged.
+- 895e2ac: The app now rejects server function calls that come from another site or origin with `403 Forbidden`, which closes off cross-site request forgery against signed-in users. Using the app in the browser is unaffected.
+- 47685cc: The traces and errors lists load the next page again when you scroll to the end. Before, they stopped at the first 50 rows until you changed the time range or refreshed. On a screen taller than the loaded rows, the traces, errors and logs lists now keep loading pages until the list fills it.
+
+  When loading more logs fails, the logs you already loaded stay on screen with a Retry banner above them, as on the traces and errors pages. Before, the error replaced the whole list. The Retry banner on the logs, traces, errors and metrics pages no longer shows the raw error text.
+
+- Updated dependencies [08e519d]
+- Updated dependencies [0b25413]
+- Updated dependencies [35157e4]
+- Updated dependencies [7c5e40a]
+- Updated dependencies [736d1c0]
+- Updated dependencies [01ea4f7]
+  - @everr/otel-web@0.14.0
+  - @everr/otel-profiler@0.14.0
+  - @everr/tanstack-start-otel@0.14.0
+  - @everr/otel-errors@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
