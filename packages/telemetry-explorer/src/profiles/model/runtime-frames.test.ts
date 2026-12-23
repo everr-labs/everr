@@ -4,6 +4,7 @@ import { runtimeFrameNote } from "./runtime-frames";
 describe("runtimeFrameNote", () => {
   it("explains the profiler's runtime frames", () => {
     expect(runtimeFrameNote("Non JS threads activity")).toContain("CPU time can exceed wall time");
+    expect(runtimeFrameNote("(program)")).toContain("outside JavaScript");
   });
 
   it("has nothing to say about an ordinary function, whatever its name", () => {

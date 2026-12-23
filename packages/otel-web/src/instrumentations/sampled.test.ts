@@ -21,6 +21,7 @@ function fakeCtx(sessionId: string): InstrumentationContext {
     onHide: () => () => {},
     onRecord: () => () => {},
     emitNow: () => undefined,
+    emitProfile: () => Promise.resolve(),
     dev: false,
   };
 }
