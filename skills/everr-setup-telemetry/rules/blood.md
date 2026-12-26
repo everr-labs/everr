@@ -146,7 +146,7 @@ fn record_metrics() needs { everr.Metrics } {
 
 ## Limits
 
-- Logs and spans wait up to 5 minutes for a collector that is down, up to `Config.buffer` (65,536) logs and as many spans. When full, new records are dropped.
+- While a collector is down, each batch is retried for up to 5 minutes and the rest waits, up to `Config.buffer` (65,536) logs and as many spans. When full, new records are dropped.
 - Export requests time out after 10 s and retry. A collector that takes over 10 s to answer can store a batch twice.
 - Exit waits up to `Config.shutdown_ms` (2 s) for the last export. Logs, traces, and metrics share that time, so raise it for a collector that takes longer than half a second to answer. A killed or trapped process loses about the last second of logs and spans and up to a minute of metric updates.
 - Blood's TLS is unaudited. To keep it off the network, export over local HTTP to an OpenTelemetry Collector on the same host and forward from there to Everr.

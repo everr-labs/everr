@@ -230,7 +230,7 @@ URL paths are sent on server spans, and parameterized SQL text is sent up to 8,1
 
 ## Limits
 
-- **Buffering and outages.** Logs and spans wait up to 5 minutes for a collector that is down, up to `Config.buffer` (65,536) logs and as many spans. When the buffer is full, new records are dropped.
+- **Buffering and outages.** While a collector is down, each batch is retried for up to 5 minutes and the rest waits, up to `Config.buffer` (65,536) logs and as many spans. When the buffer is full, new records are dropped.
 - **Slow collectors.** Each export request times out after 10 seconds and retries. A collector that takes over 10 seconds to answer can store a batch twice.
 - **Clean shutdown.** When `everr.Live` ends, exit waits up to `Config.shutdown_ms` (2 seconds) for the last export. Logs, traces, and metrics share that time, so raise it if your collector takes longer than half a second to answer. A killed or trapped process loses about the last second of logs and spans and up to a minute of metric updates.
 - **Unaudited TLS.** Blood's TLS and cryptography are pre-alpha and unaudited. To keep Blood's TLS off the network, export over local HTTP to an OpenTelemetry Collector on the same host and forward from there to Everr (see [Forwarding from your own collector](/docs/integrations/production-telemetry#forwarding-from-your-own-collector)).
