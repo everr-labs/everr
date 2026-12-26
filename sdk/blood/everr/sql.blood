@@ -1,0 +1,168 @@
+/// `Sql`: a span for each call to a database, named and described by OpenTelemetry's database
+/// conventions. Never records the value of a bound parameter.
+namespace everr
+
+/// The most bytes of a statement a span keeps. A bulk insert repeats its placeholders for every row.
+priv const MAX_QUERY_TEXT: u64 = 8_192
+
+/// Records a client span for each statement, batch, script, transaction step and savepoint that the
+/// `sql.Db` it wraps runs. Provide it right after the database, before `sql.ReadOnly` and
+/// `sql.QueryBudget`: they treat the savepoints of `sql.InTx` differently from other calls, and a
+/// layer outside `sql` can't pass that difference on.
+pub layer Sql: sql.Db needs { sql.Db, std.Log } {
+    fn run(tx: sql.TxScope, kind: sql.BatchKind, s: str, params: [sql.Val], stmt_id: u64) -> sql.BatchOut fails { sql.Error } {
+        with_sql_span({ dialect => SqlCall.of_statement(s, params.len() > 0, dialect) }) { try sql.Db.run(tx, kind, s, params, stmt_id) }?
+    }
+    fn run_batch(tx: sql.TxScope, ops: [sql.BatchOp]) -> Vec<sql.BatchOut> fails { sql.Error } {
+        with_sql_span({ dialect => SqlCall.of_batch(ops, dialect) }) { try sql.Db.run_batch(tx, ops) }?
+    }
+    fn exec_script(s: str) fails { sql.Error } {
+        with_sql_span({ dialect => SqlCall.of_statement(s, false, dialect) }) { try sql.Db.exec_script(s) }?
+    }
+    fn begin(mode: sql.TxMode) -> u64 fails { sql.Error } {
+        with_sql_span({ _ => SqlCall { summary: "BEGIN" } }) { try sql.Db.begin(mode) }?
+    }
+    fn commit(tx_id: u64) fails { sql.Error } {
+        with_sql_span({ _ => SqlCall { summary: "COMMIT" } }) { try sql.Db.commit(tx_id) }?
+    }
+    fn rollback(tx_id: u64) fails { sql.Error } {
+        with_sql_span({ _ => SqlCall { summary: "ROLLBACK" } }) { try sql.Db.rollback(tx_id) }?
+    }
+    fn run_savepoint(tx_id: u64, op: sql.SavepointOp, seq: u64) fails { sql.Error } {
+        with_sql_span({ _ => SqlCall { summary: savepoint_summary(op) } }) { try sql.Db.run_savepoint(tx_id, op, seq) }?
+    }
+    ..
+}
+
+priv fn savepoint_summary(op: sql.SavepointOp) -> str {
+    match op { .Save => "SAVEPOINT", .Release => "RELEASE SAVEPOINT", .Rollback => "ROLLBACK TO SAVEPOINT" }
+}
+
+/// What a span says about one call to the database.
+priv struct SqlCall {
+    /// Empty when it can't be told.
+    summary: str,
+    /// Empty when it may hold a literal.
+    text: str = "",
+    operations: u64 = 1,
+}
+
+priv fn SqlCall.of_statement(s: str, has_params: bool, dialect: sql.Dialect) -> SqlCall {
+    SqlCall { summary: summarize(s, dialect), text: if has_params { s.clone() } else { "" } }
+}
+
+priv fn SqlCall.of_batch(ops: [sql.BatchOp], dialect: sql.Dialect) -> SqlCall {
+    if ops.len() == 1 { return SqlCall.of_statement(ops[0].sql, !ops[0].params.is_empty(), dialect) }
+    let call = SqlCall { summary: "BATCH", operations: ops.len() }
+    if ops.len() == 0 { return call }
+    let same_text = ops.all({ op => op.sql == ops[0].sql })
+    let first = summarize(ops[0].sql, dialect)
+    if !first.is_empty() && (same_text || ops.all({ op => summarize(op.sql, dialect) == first })) { call.summary.push(" $first") }
+    if ops.all({ op => !op.params.is_empty() }) {
+        call.text = if same_text { ops[0].sql.clone() } else { std.text.join([op.sql.clone() for op in ops], "; ") }
+    }
+    call
+}
+
+priv fn with_sql_span<R>(describe: sql.Dialect -> SqlCall, body: || -> Result<R, sql.Error> from { body }) -> Result<R, sql.Error>
+needs { sql.Db, std.Log } {
+    if !std.Log.enabled(.Info, "") { return body() }
+    let dialect = sql.Db.dialect()
+    let system = match dialect { .Sqlite => "sqlite", .Postgres => "postgresql", .Mysql => "mysql", .Duckdb => "duckdb" }
+    let call = describe(dialect)
+    let fields: Vec<std.log.Field> = [.Str(SPAN_KIND, "client"), .Str("db.system.name", system)]
+    if !call.summary.is_empty() { fields.push(.Str("db.query.summary", call.summary)) }
+    if !call.text.is_empty() { fields.push(.Str("db.query.text", call.text[..call.text.floor_char_boundary(MAX_QUERY_TEXT)])) }
+    if call.operations != 1 { fields.push(.Uint("db.operation.batch.size", call.operations)) }
+    let name: view str = if call.summary.is_empty() { system } else { call.summary }
+    let span = std.Log.span(name, fields)
+    let result = body()
+    match result {
+        .Ok(_) => span.end(),
+        .Err(e) => span.end_with(.Error, [.Str("error.type", variant_name(e))]),
+    }
+    result
+}
+
+/// `SELECT orders` for `select * from orders where id = 7`: the operation of the first statement, and
+/// its first table. Only the operation when the table is unclear, and empty when that is too.
+priv fn summarize(s: str, dialect: sql.Dialect) -> str {
+    let out = ""
+    write_summary(mut out, s, dialect) ?? ()
+    out
+}
+
+/// The operations `summarize` knows, each with the word its table follows.
+priv const OPERATIONS: [(str, str); 7] = [
+    ("SELECT", "FROM"), ("DELETE", "FROM"), ("INSERT", "INTO"), ("UPDATE", "UPDATE"),
+    ("CREATE", "TABLE"), ("ALTER", "TABLE"), ("DROP", "TABLE"),
+]
+
+priv fn write_summary(mut out: str, s: str, dialect: sql.Dialect) fails { sql.Error } {
+    let at: u64 = 0
+    let token = next_token(s, mut at, dialect)?
+    // `WITH recent AS (..) SELECT ..` is named after what comes after its definitions.
+    let defined: Vec<view str> = []
+    if same_word(token, "WITH") {
+        while !token.is_empty() && !OPERATIONS.any({ known => same_word(token, known.0) }) {
+            token = next_token(s, mut at, dialect)?
+            defined.push(token)
+        }
+    }
+    let known = OPERATIONS.find_index({ known => same_word(token, known.0) }) ?? return
+    let (operation, before_table) = OPERATIONS[known]
+    out.push(operation)
+    // `a IS DISTINCT FROM b` compares, and names no table.
+    let compares = false
+    while compares || !same_word(token, before_table) {
+        compares = same_word(token, "DISTINCT")
+        token = next_token(s, mut at, dialect)?
+        if token.is_empty() || token == ";" { return }
+    }
+    token = next_token(s, mut at, dialect)?
+    while ["ONLY", "IF", "NOT", "EXISTS"].any({ filler => same_word(token, filler) }) { token = next_token(s, mut at, dialect)? }
+    let table = identifier(token)?.to_owned()
+    let after = next_token(s, mut at, dialect)?
+    while after == "." {
+        table.push(".${identifier(next_token(s, mut at, dialect)?)?}")
+        after = next_token(s, mut at, dialect)?
+    }
+    // `UPDATE OR IGNORE t` hasn't reached its table yet, and `FROM f(1)` calls a function.
+    let unclear = same_word(table, "OR") || (before_table == "FROM" && after.starts_with("("))
+    if !unclear && !defined.any({ name => same_word(table, name) }) { out.push(" $table") }
+}
+
+priv fn same_word(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
+
+/// The name in `token`, without quotes. Fails for anything but a plain name, such as a string.
+priv fn identifier(token: str) -> view str from { token } fails { sql.Error } {
+    let quoted = token.len() > 2 && (token.byte(0) == '"' || token.byte(0) == '`' || token.byte(0) == '[')
+    let name: view str = if quoted { token[1..token.len() - 1] } else { token[..] }
+    sql.validate_ident(name)?
+    name
+}
+
+/// The token at or after `at`, which moves past it: a word, a quoted name or string, a symbol, or a
+/// whole `(..)` group. Skips comments. Empty at the end.
+priv fn next_token(s: str, mut at: u64, dialect: sql.Dialect) -> view str from { s } fails { sql.Error } {
+    let group: Option<u64> = .None
+    let depth: u64 = 0
+    while at < s.len() {
+        let start = at
+        at = sql.internal.skip_sql_span(s, start, dialect)?
+        let first = s.byte(start)
+        if at > start {
+            if first == '-' || first == '/' || first == '#' { continue }
+        } else {
+            at += 1
+            if first <= ' ' { continue }
+            while is_word(first) && at < s.len() && is_word(s.byte(at)) { at += 1 }
+        }
+        if first == '(' { depth += 1; if group is .None { group = .Some(start) } }
+        if first == ')' && depth > 0 { depth -= 1 }
+        if depth == 0 { return s[group ?? start..at] }
+    }
+    ""
+}
+
+priv fn is_word(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' || b >= 0x80 }

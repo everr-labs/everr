@@ -1,0 +1,228 @@
+/// What the program recorded and the export thread hasn't taken yet.
+///
+/// Jobs that record at the same time would wait for each other behind one lock, so the state is
+/// split into shards. A job always uses the same one, and a span ends in the job that began it, so
+/// a shard has everything it needs about its jobs.
+namespace everr
+
+priv const SHARDS: u64 = 256
+
+/// Shared by the program's threads and the export thread.
+struct Recorder {
+    config: Config,
+    shards: Vec<std.sync.CachePadded<std.sync.Mutex<Shard>>>,
+    /// Logs in the shards, and those the export thread took and is not done with.
+    logs_waiting: std.sync.CachePadded<std.sync.Atomic<u64>>,
+    /// The same for spans. Apart, so that logs the collector doesn't take leave spans their room.
+    spans_waiting: std.sync.CachePadded<std.sync.Atomic<u64>>,
+    /// Logs and spans that found the buffer full.
+    dropped: std.sync.Atomic<u64>,
+    /// Whether there is any metric. From then on, metrics are sent at the end too.
+    has_metrics: std.sync.Atomic<bool>,
+    id_seed: u64,
+    /// Set when the program wants to end.
+    asked: std.sync.WaitFlag,
+    /// The `Clock.now()` at which a request that began before the program wanted to end fails.
+    interrupt_ns: std.sync.Atomic<u64>,
+    /// The `Clock.now()` after which nothing more is sent.
+    deadline_ns: std.sync.Atomic<u64>,
+}
+
+priv struct Shard {
+    /// The open spans of each job, innermost last.
+    open: Map<u64, Vec<log.OwnedRecord>>,
+    logs: Vec<log.OwnedRecord>,
+    spans: Vec<log.OwnedRecord>,
+    /// What changed since the export thread last took it, not totals.
+    metrics: Map<MetricId, Metric>,
+    /// Where this shard is in the sequence its span and trace IDs come from.
+    next_id: u64,
+}
+
+fn Recorder.new(config: Config) -> Recorder needs { std.sys.Clock, std.sys.Random } {
+    let resource: Vec<log.OwnedField> = [
+        log.OwnedField.str("service.name", "unknown_service"),
+        log.OwnedField.str("telemetry.sdk.name", "everr"),
+        log.OwnedField.str("telemetry.sdk.language", "blood"),
+        log.OwnedField.str("telemetry.sdk.version", "0.1.0"),
+    ]
+    let settings = config.clone()
+    resource.append_move(move settings.resource)
+    settings.resource = move resource
+    let shards: Vec<std.sync.CachePadded<std.sync.Mutex<Shard>>> = []
+    for i in 0..SHARDS {
+        // Far enough apart that no two shards ever share an ID.
+        shards.push(std.sync.CachePadded.new(std.sync.Mutex.new(Shard { open: Map.new(), logs: [], spans: [], metrics: Map.new(), next_id: i << 56 })))
+    }
+    let clock_seed = std.rand.splitmix_mix(unix_nanos() ^ std.rand.splitmix_mix(std.sys.Clock.now()))
+    Recorder {
+        config: settings, shards,
+        logs_waiting: std.sync.CachePadded.new(std.sync.Atomic.new(0u64)),
+        spans_waiting: std.sync.CachePadded.new(std.sync.Atomic.new(0u64)),
+        dropped: std.sync.Atomic.new(0u64),
+        has_metrics: std.sync.Atomic.new(false),
+        id_seed: match try std.sys.Random.bytes(8) { .Ok(bytes) => std.bytes.load_u64_le(bytes, 0), .Err(_) => clock_seed },
+        asked: std.sync.WaitFlag.new(),
+        interrupt_ns: std.sync.Atomic.new(std.u64.MAX),
+        deadline_ns: std.sync.Atomic.new(std.u64.MAX),
+    }
+}
+
+fn Recorder.close(move r: Recorder) {
+    let Recorder { shards, .. } = move r
+    for shard in move shards { let _ = std.sync.Mutex.into_inner(std.sync.CachePadded.into_inner(move shard)) }
+}
+
+/// Gives the export thread `shutdown_ms` to send what is left, and a request that is under way its
+/// signal's share of that.
+fn Recorder.finish(r: Recorder) needs { std.sys.Clock } {
+    let sharing: u64 = 0
+    for has in [r.logs_waiting.value.load(.Relaxed) > 0, r.spans_waiting.value.load(.Relaxed) > 0, r.has_metrics.load(.Relaxed)] { if has { sharing += 1 } }
+    r.interrupt_ns.store(after_ms(r.config.shutdown_ms / std.num.max(sharing, 1)), .Release)
+    r.deadline_ns.store(after_ms(r.config.shutdown_ms), .Release)
+    r.asked.notify_all()
+}
+
+priv fn Recorder.shard(r: Recorder, job: u64) -> view std.sync.Mutex<Shard> from { r } { r.shards[std.rand.splitmix_mix(job) % SHARDS].value }
+
+/// Whether spans of `level` are exported, and so whether the program should ask for one. Logs below
+/// `min_level` also pass, since the program asks the same for both, and `emit` drops them.
+fn Recorder.wants(r: Recorder, level: std.log.Level) -> bool { log.level_at_least(level, .Info) || log.level_at_least(level, r.config.min_level) }
+
+/// Whether the buffer has room for one more of what `waiting` counts. If not, counts it as dropped.
+priv fn Recorder.has_room(r: Recorder, waiting: std.sync.Atomic<u64>) -> bool {
+    if waiting.fetch_add(1, .Relaxed) < r.config.buffer { return true }
+    let _ = waiting.fetch_sub(1, .Relaxed)
+    let _ = r.dropped.fetch_add(1, .Relaxed)
+    false
+}
+
+/// Returns the span the log belongs to, whether it is recorded or not.
+fn Recorder.emit(r: Recorder, wall_ns: i64, level: std.log.Level, target: str, ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) -> Option<std.log.SpanContext> {
+    let job = std.tasks.job_id()
+    if !log.level_at_least(level, r.config.min_level) || !r.has_room(r.logs_waiting.value) {
+        return if ctx is .Some { ctx } else { r.shard(job).with({ mut s => s.current(job) }) }
+    }
+    let record = new_record(.Event, wall_ns, level, target, msg, fields)
+    r.shard(job).with { mut s =>
+        let span = if ctx is .Some { ctx } else { s.current(job) }
+        record.ctx = span
+        s.logs.push(move record)
+        span
+    }
+}
+
+/// The record already describes the finished span, so ending the span completes it and moves it.
+fn Recorder.begin_span(r: Recorder, wall_ns: i64, level: std.log.Level, target: str, parent: Option<std.log.SpanContext>, name: str, fields: [std.log.Field]) -> (std.log.SpanContext, Option<std.log.SpanId>) {
+    let record = new_record(.SpanEnd, wall_ns, level, target, name, fields)
+    let job = std.tasks.job_id()
+    r.shard(job).with { mut s =>
+        let outer = if parent is .Some { parent } else { s.current(job) }
+        let ctx = s.new_context(outer, r.id_seed)
+        let parent_id: Option<std.log.SpanId> = match outer { .Some(p) => .Some(p.span_id), .None => .None }
+        record.ctx = .Some(ctx)
+        record.parent_id = parent_id
+        s.open.push_entry(job, move record)
+        (ctx, parent_id)
+    }
+}
+
+fn Recorder.end_span(r: Recorder, ctx: std.log.SpanContext, duration_ns: u64, status: std.log.SpanStatus, fields: [std.log.Field]) {
+    let more = log.own_fields(fields)
+    let job = std.tasks.job_id()
+    r.shard(job).with { mut s =>
+        let .Some(record) = s.take_open(job, ctx) else { return }
+        if !ctx.is_sampled() || !r.has_room(r.spans_waiting.value) { return }
+        record.fields.append_move(move more)
+        record.ts_ns += duration_ns.to_i64()
+        record.duration_ns = duration_ns
+        record.status = status
+        s.spans.push(move record)
+    }
+}
+
+fn Recorder.measure(r: Recorder, now: u64, kind: Kind, name: str, unit: str, value: f64, attributes: [std.log.Field]) {
+    // Most values have one attribute or none, which needs no sorting.
+    let sorted: Vec<std.log.Field> = if attributes.len() > 1 { attribute_set(attributes) } else { [] }
+    let set: [std.log.Field] = if attributes.len() > 1 { sorted } else { attributes }
+    let key = series_key(set)
+    if !r.has_metrics.load(.Relaxed) { r.has_metrics.store(true, .Relaxed) }
+    r.shard(std.tasks.job_id()).with { mut s =>
+        let at = metric_at(mut s.metrics, kind, name, unit)
+        s.metrics.with_value_mut(at) { mut metric =>
+            let at = metric.series_at(key, { => log.own_fields(set) })
+            metric.record(at, value, now)
+        }
+    }
+}
+
+/// Moves the finished logs out. They still count as waiting until the export thread is done with them.
+fn Recorder.take_logs(r: Recorder) -> Vec<log.OwnedRecord> { r.take_records({ mut s => std.mem.take(mut s.logs) }) }
+
+fn Recorder.take_spans(r: Recorder) -> Vec<log.OwnedRecord> { r.take_records({ mut s => std.mem.take(mut s.spans) }) }
+
+priv fn Recorder.take_records(r: Recorder, take: (mut Shard) -> Vec<log.OwnedRecord>) -> Vec<log.OwnedRecord> {
+    let all: Vec<log.OwnedRecord> = []
+    for i in 0..SHARDS {
+        let some = r.shards[i].value.with({ mut s => take(mut s) })
+        all.append_move(move some)
+    }
+    all
+}
+
+/// Adds what changed since the last call to `totals`.
+fn Recorder.take_metrics(r: Recorder, mut totals: Map<MetricId, Metric>) {
+    for i in 0..SHARDS {
+        let changed = r.shards[i].value.with({ mut s => std.mem.replace(mut s.metrics, Map.new()) })
+        changed.for_each { id, metric =>
+            let at = metric_at(mut totals, id.kind, id.name, id.unit)
+            totals.with_value_mut(at, { mut total => total.merge(metric) })
+        }
+    }
+}
+
+priv fn Shard.current(s: Shard, job: u64) -> Option<std.log.SpanContext> {
+    let .Some(open) = s.open.get_view(job) else { return .None }
+    open[open.len() - 1].ctx
+}
+
+/// Removes the open span `ctx`, and the job itself once it has no other.
+priv fn Shard.take_open(mut s: Shard, job: u64, ctx: std.log.SpanContext) -> Option<log.OwnedRecord> {
+    let at = s.open.index_of_opt(job)?
+    let ended: Option<log.OwnedRecord> = .None
+    let left: u64 = 0
+    s.open.with_value_mut(at) { mut open =>
+        // Spans usually end in the reverse of the order they began in.
+        let i = open.len()
+        while i > 0 && open[i - 1].ctx != .Some(ctx) { i -= 1 }
+        if i > 0 { ended = open.try_remove(i - 1) }
+        left = open.len()
+    }
+    if left == 0 { let _ = s.open.remove(job) }
+    ended
+}
+
+/// A new span ID, in the parent's trace or in a new one that is sampled.
+priv fn Shard.new_context(mut s: Shard, parent: Option<std.log.SpanContext>, seed: u64) -> std.log.SpanContext {
+    let span_id = loop { if std.log.SpanId.from_u64(s.random(seed)) is .Some(id) { break id } }
+    if parent is .Some(p) { return std.log.SpanContext { span_id, ..p } }
+    let trace_id = loop { if std.log.TraceId.from_u64s(s.random(seed), s.random(seed)) is .Some(id) { break id } }
+    std.log.SpanContext { trace_id, span_id, flags: 1 }
+}
+
+/// A different word on every call, without a counter that all shards would share.
+priv fn Shard.random(mut s: Shard, seed: u64) -> u64 {
+    s.next_id += 1
+    std.rand.splitmix_word(seed, s.next_id)
+}
+
+priv fn new_record(kind: log.Record.Kind, ts_ns: i64, level: std.log.Level, target: str, msg: str, fields: [std.log.Field]) -> log.OwnedRecord {
+    log.OwnedRecord {
+        kind, level, target: target.clone(), ts_ns, ctx: .None, parent_id: .None, msg: msg.clone(),
+        fields: log.own_fields(fields), duration_ns: 0, status: .Unset,
+    }
+}
+
+priv fn unix_nanos() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() }
+
+priv fn after_ms(ms: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_add(std.sys.Clock.now(), std.u64.saturating_mul(ms, 1_000_000)) }

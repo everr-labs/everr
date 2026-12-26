@@ -1,0 +1,207 @@
+/// A loopback OTLP collector for tests, and readers for what it receives.
+namespace everr
+
+priv struct Received { path: str, authorization: str, at_ns: u64, body: Vec<u8> }
+
+priv struct Reply { status: u16 = 200, headers: str = "", body: Vec<u8> = [], delay_ms: i64 = 0 }
+
+priv struct Inbox {
+    received: Vec<Received> = [],
+    /// Answers for the first requests. Later ones get 200.
+    replies: Vec<Reply> = [],
+    /// A path that always gets 503.
+    refused: str = "",
+    closed: bool = false,
+}
+
+priv struct Collector { port: u16, inbox: std.sync.Shared<std.sync.Mutex<Inbox>> }
+
+priv fn Collector.new(port: u16, move replies: Vec<Reply>, refused: str) -> Collector {
+    replies.reverse()
+    Collector { port, inbox: std.sync.Shared.new_mutex(Inbox { replies, refused: refused.clone() }) }
+}
+
+/// Sends everything soon, so that a test can wait for it.
+fn config_for(c: Collector) -> Config {
+    Config { endpoint: .Some("http://127.0.0.1:${c.port}"), flush_ms: 5, resource: [log.OwnedField.str("service.name", "test")] }
+}
+
+/// Sends everything once, at the end.
+fn quiet(c: Collector) -> Config { Config { flush_ms: 60_000, ..config_for(c) } }
+
+/// Exports what `body` records on the test's own thread, and returns what that prints to stderr.
+/// The thread of `Live` prints to the real one, which a test can't read.
+fn stderr_of(config: Config, body: (Recorder) -> ()) -> str
+needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks } {
+    provide { std.sys.Stdio.Capture } {
+        let recorder = std.sync.Shared.new(Recorder.new(config))
+        recorder.with({ r => { body(r); r.finish() } })
+        export_all(recorder)
+        release(move recorder)
+        std.sys.Stdio.Capture.stderr_text() ?? "not text"
+    }
+}
+
+/// Waits for `count` requests, for at most 5 seconds.
+fn wait_for(c: Collector, count: u64) needs { std.sys.Clock } {
+    for _ in 0..1_000 {
+        if c.inbox.with_mutex({ inbox => inbox.received.len() }) >= count { return }
+        pause(5)
+    }
+}
+
+/// Waits for `count` logs, for at most 10 seconds.
+fn wait_for_logs(c: Collector, count: u64) needs { std.sys.Clock } {
+    for _ in 0..1_000 {
+        if c.inbox.with_mutex({ inbox => (log_texts(inbox.received) ?? []).len() }) >= count { return }
+        pause(10)
+    }
+}
+
+/// For what has no event to wait on: a collector that is away, or a request that must not come.
+fn pause(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
+
+priv layer Answers(inbox: std.sync.Shared<std.sync.Mutex<Inbox>>): http.App needs { std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { let _ = b.len() }
+    fn handle(mut req: http.Request) -> http.Response {
+        let received = Received {
+            path: std.text.from_utf8_slice(req.path()) ?? "",
+            authorization: req.header("Authorization") ?? "",
+            at_ns: std.sys.Clock.now(),
+            body: std.compress.gzip.decompress(req.body_bytes(), 1 << 24) ?? [],
+        }
+        let reply = inbox.with_mutex { mut inbox =>
+            let refused = received.path == inbox.refused
+            inbox.received.push(received)
+            if refused { Reply { status: 503 } } else { inbox.replies.pop() ?? Reply {} }
+        }
+        if reply.delay_ms > 0 { pause(reply.delay_ms) }
+        let response = http.Response.bytes(reply.status, move reply.body)
+        response.headers = move reply.headers
+        response
+    }
+}
+
+fn serve(listener: std.os.Fd, c: Collector) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    provide { Answers(c.inbox) } {
+        http.serve_on(listener, http.ServeOptions { tick_ms: .Some(5), drain_ms: 0 }, { _ => if c.inbox.with_mutex({ inbox => inbox.closed }) { .Stop } else { .Continue } })?
+    }
+}
+
+/// Runs `body` with a collector, and returns the requests it got.
+@inline
+fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E, port: u16 = 0, refused: str = "") -> Vec<Received>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict, E } {
+    let listener = http.listen(port)?
+    defer std.sys.Net.close_quiet(move listener)
+    let c = Collector.new(std.sys.Net.local_port(listener)?, move replies, refused)
+    defer Collector.release(move c)
+    scope {
+        let server = fork { serve(listener, c) ?? () }
+        defer stop_serving(c, move server)
+        body(c)?
+    }
+    c.inbox.with_mutex { mut inbox => std.mem.replace(mut inbox.received, []) }
+}
+
+fn stop_serving(c: Collector, move server: std.tasks.Task<(), std.tasks.NoError>) needs { std.tasks.Tasks } {
+    c.inbox.with_mutex { mut inbox => inbox.closed = true }
+    std.tasks.Task.join_ok(move server)
+}
+
+fn Collector.release(move c: Collector) { std.sync.Shared.release_mutex(move c.inbox) }
+
+/// The bodies sent for `signal`.
+fn bodies(received: [Received], signal: str) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for r in received { if r.path == "/v1/$signal" { out.push(r.body.clone()) } }
+    out
+}
+
+/// Every span of every trace request, decoded by `otel`.
+fn spans(received: [Received]) -> Vec<otel.SpanData> fails { otel.Error } {
+    let out: Vec<otel.SpanData> = []
+    for body in bodies(received, "traces") {
+        for rs in otel.decode_export_trace_request(body)?.resource_spans {
+            for ss in rs.scope_spans { for s in ss.spans { out.push(s.clone()) } }
+        }
+    }
+    out
+}
+
+/// The text of every log, in the order it arrived.
+fn log_texts(received: [Received]) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for body in bodies(received, "logs") { out.append_move(find_text(body, [1, 2, 2, 5, 1])?) }
+    out
+}
+
+/// The points of the metric `name` in the last request, whose data is in `kind`.
+fn points(received: [Received], name: str, kind: u32) -> Vec<Vec<u8>> fails { proto.Error, std.Malformed } {
+    let requests = bodies(received, "metrics")
+    for metric in find(requests[requests.len() - 1], [1, 2, 2])? {
+        if find_text(metric, [1])? == [name.clone()] { return find(metric, [kind, 1])? }
+    }
+    []
+}
+
+/// `key=value` for each attribute of `span`, in the order they were recorded.
+fn described(span: otel.SpanData) -> Vec<str> {
+    [match a.value { .Str(text) => "${a.key}=$text", .Int(n) => "${a.key}=$n", _ => a.key.clone() } for a in span.attributes]
+}
+
+/// Whether `text` is anywhere in what was sent.
+fn sent_text(received: [Received], text: str) -> bool {
+    received.any({ r => std.bytes.find(r.body, 0, r.body.len(), text) < r.body.len() })
+}
+
+/// The payloads found by following field numbers down from `message`.
+fn find(message: [u8], path: [u32]) -> Vec<Vec<u8>> fails { proto.Error } {
+    let out: Vec<Vec<u8>> = []
+    let r = proto.Reader.new(message, .standard())?
+    while r.next(message)? is .Some(f) {
+        if f.number() != path[0] { continue }
+        if path.len() == 1 { out.push(f.payload(message).to_vec()) } else { out.append_move(find(f.payload(message), path[1..])?) }
+    }
+    out
+}
+
+fn find_text(message: [u8], path: [u32]) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for bytes in find(message, path)? { out.push(std.text.from_utf8_slice(bytes)?) }
+    out
+}
+
+/// A `varint`, `fixed32` or `fixed64` field, or `0` if it's missing.
+fn number(message: [u8], field: u32) -> u64 fails { proto.Error } {
+    let r = proto.Reader.new(message, .standard())?
+    let value: u64 = 0
+    while r.next(message)? is .Some(f) {
+        if f.number() != field { continue }
+        value = match f.wire() { .Varint => r.uint64(message, f)?, .Fixed32 => r.fixed32(message, f)?.to_u64(), _ => r.fixed64(message, f)? }
+    }
+    value
+}
+
+/// `key=value` for each string or integer attribute in `field`.
+fn attributes(message: [u8], field: u32) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for pair in find(message, [field])? {
+        let key = std.text.join(find_text(pair, [1])?, "")
+        let value = find(pair, [2])?
+        let text = find_text(value[0], [1])?
+        out.push(if text.is_empty() { "$key=${number(value[0], 3)?}" } else { "$key=${text[0]}" })
+    }
+    out
+}
+
+fn double(message: [u8], field: u32) -> f64 fails { proto.Error } { std.f64.from_bits(number(message, field)?) }
+
+/// The 8-byte values of a packed field.
+fn packed(message: [u8], field: u32) -> Vec<u64> fails { proto.Error } {
+    let out: Vec<u64> = []
+    for bytes in find(message, [field])? {
+        for i in 0..bytes.len() / 8 { out.push(std.bytes.load_u64_le(bytes, i * 8)) }
+    }
+    out
+}

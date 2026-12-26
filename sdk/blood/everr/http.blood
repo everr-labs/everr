@@ -1,0 +1,163 @@
+/// `HttpServer` and `HttpClient`: a span and a duration for each HTTP request, named and described by
+/// OpenTelemetry's HTTP conventions. Neither records a query string, a body or a credential, and the
+/// durations have no path or URL either, since every value would be a new series.
+namespace everr
+
+/// Records a server span for each request the `http.App` it wraps handles, and continues the trace
+/// of a caller that sent `traceparent`. Logs and spans of the handler go inside it. Also records
+/// `http.server.request.duration`.
+pub layer HttpServer: http.App needs { http.App, std.Log, Metrics, std.sys.Clock } {
+    fn handle(mut req: http.Request) -> http.Response {
+        if !std.Log.enabled(.Info, "") { return http.App.handle(mut req) }
+        let request = ServerRequest.of(req)
+        let span = server_span(req, request)
+        let started = std.sys.Clock.now()
+        let response = http.App.handle(mut req)
+        let outcome = HttpOutcome.of_status(response.status, 500)
+        let fields = request.fields()
+        fields.append_copy(outcome.fields())
+        observe("http.server.request.duration", seconds_since(started), "s", fields)
+        end_http_span(move span, outcome)
+        response
+    }
+    ..
+}
+
+/// Records a client span for each request, and sends its `traceparent` with it. The span ends when
+/// the response headers arrive, or the whole body with `http.ClientFetch`, which reads it first.
+/// Also records `http.client.request.duration`. Provide it before `http.Client.Retry` and
+/// `http.Client.Redirects` to get both for each attempt.
+///
+/// `execute_all` gets one span for the whole batch and no duration, since it doesn't tell when each
+/// request ran.
+pub layer HttpClient: http.Client needs { http.Client, std.Log, Metrics, std.sys.Clock } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        if !std.Log.enabled(.Info, "") { return http.Client.open(req)? }
+        let span = client_span(req)
+        let sent = with_traceparent(req, span.context())
+        defer http.internal.zeroize_client_request(mut sent)
+        let started = std.sys.Clock.now()
+        let response = try { http.Client.open(sent)? } catch { e => { end_client_span(move span, req, started, HttpOutcome.of_error(e)); fail e } }
+        end_client_span(move span, req, started, HttpOutcome.of_status(response.status, 400))
+        response
+    }
+    fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
+        if !std.Log.enabled(.Info, "") { return http.Client.execute_all(reqs, max_in_flight) }
+        let span = std.Log.span("HTTP batch", [.Str(SPAN_KIND, "client"), .Uint("everr.http.batch.size", reqs.len())])
+        let sent = [with_traceparent(req, span.context()) for req in reqs]
+        defer { for req in mut sent { http.internal.zeroize_client_request(mut req) } }
+        let results = http.Client.execute_all(sent, max_in_flight)
+        let errors: Vec<str> = []
+        for result in results {
+            let outcome = match result { .Ok(response) => HttpOutcome.of_status(response.status, 400), .Err(e) => HttpOutcome.of_error(e) }
+            if outcome.error is .Some(error) { errors.push(error.clone()) }
+        }
+        let fields: Vec<std.log.Field> = [.Uint("everr.http.batch.failed", errors.len())]
+        if errors.len() > 0 { fields.push(.Str("error.type", errors[0])) }
+        span.end_with(if errors.is_empty() { .Unset } else { .Error }, fields)
+        results
+    }
+    ..
+}
+
+/// How a request ended: the status, if there was a response, and the `error.type`, if it failed.
+priv struct HttpOutcome { status: Option<u16> = .None, error: Option<str> = .None }
+
+priv fn HttpOutcome.of_status(status: u16, first_error: u16) -> HttpOutcome {
+    HttpOutcome { status: .Some(status), error: if status >= first_error { .Some("$status") } else { .None } }
+}
+
+priv fn HttpOutcome.of_error(err: http.ClientError) -> HttpOutcome {
+    match err {
+        // The caller gave up on purpose, which isn't an error of the request.
+        .Request { kind: .Cancelled, .. } => HttpOutcome {},
+        .Request { kind, .. } => HttpOutcome { error: .Some(variant_name(kind)) },
+        .Response { status, kind: .Status, .. } => HttpOutcome.of_status(status, 400),
+        .Response { status, kind, .. } => HttpOutcome { status: .Some(status), error: .Some(variant_name(kind)) },
+    }
+}
+
+priv fn HttpOutcome.fields(outcome: HttpOutcome) -> Vec<std.log.Field> from { outcome } {
+    let fields: Vec<std.log.Field> = []
+    if outcome.status is .Some(status) { fields.push(.Uint("http.response.status_code", status.to_u64())) }
+    if outcome.error is .Some(error) { fields.push(.Str("error.type", error)) }
+    fields
+}
+
+priv fn end_http_span(move span: std.log.Span, outcome: HttpOutcome) needs { std.Log } {
+    span.end_with(if outcome.error is .Some { .Error } else { .Unset }, outcome.fields())
+}
+
+priv fn seconds_since(started: u64) -> f64 needs { std.sys.Clock } { std.u64.saturating_sub(std.sys.Clock.now(), started).to_f64() / 1_000_000_000.0 }
+
+/// What the span and the duration of a request share. Owned, since the handler consumes the request.
+priv struct ServerRequest { method: str, scheme: str, version: str, route: str }
+
+priv fn ServerRequest.of(req: http.Request) -> ServerRequest {
+    ServerRequest {
+        method: http.method_name(req.method()),
+        // `http.App` can't tell whether its own listener uses TLS.
+        scheme: if (req.header("X-Forwarded-Proto") ?? "").starts_with("https") { "https" } else { "http" },
+        version: "1.${req.head.minor}",
+        route: "${req.route_pattern() ?? ""}",
+    }
+}
+
+priv fn ServerRequest.fields(r: ServerRequest) -> Vec<std.log.Field> from { r } {
+    let fields: Vec<std.log.Field> = [.Str("http.request.method", r.method), .Str("url.scheme", r.scheme), .Str("network.protocol.version", r.version)]
+    if !r.route.is_empty() { fields.push(.Str("http.route", r.route)) }
+    fields
+}
+
+/// Each proxy adds its own entry to a forwarded header, after the one the client asked for.
+priv fn first_of(list: str) -> str { list[..list.find(",") ?? list.len()].trim() }
+
+priv fn server_span(req: http.Request, r: ServerRequest) -> std.log.Span needs { std.Log } {
+    let path = std.text.from_utf8_slice(req.path()) ?? ""
+    let address = parse_address("${r.scheme}://${first_of(req.header("X-Forwarded-Host") ?? req.header("Host") ?? "")}")
+    let user_agent = req.header("User-Agent") ?? ""
+    let fields: Vec<std.log.Field> = [.Str(SPAN_KIND, "server"), .Str("url.path", path)]
+    fields.append_copy(r.fields())
+    if !address.host.is_empty() { fields.append_copy(address_fields(address)) }
+    if !user_agent.is_empty() { fields.push(.Str("user_agent.original", user_agent)) }
+    let name = if r.route.is_empty() { r.method.clone() } else { "${r.method} ${r.route}" }
+    std.Log.span_at(.Info, "", std.log.parse_traceparent(req.header("traceparent") ?? ""), name, fields)
+}
+
+priv fn client_span(req: http.ClientRequest) -> std.log.Span needs { std.Log } {
+    let method = http.method_name(req.method)
+    let address = parse_address(req.url)
+    let end = std.num.min(req.url.find("?") ?? req.url.len(), req.url.find("#") ?? req.url.len())
+    let fields: Vec<std.log.Field> = [.Str(SPAN_KIND, "client"), .Str("http.request.method", method)]
+    if !address.host.is_empty() {
+        fields.push(.Str("url.full", req.url[..end]))
+        fields.append_copy(address_fields(address))
+    }
+    std.Log.span(method, fields)
+}
+
+priv fn end_client_span(move span: std.log.Span, req: http.ClientRequest, started: u64, outcome: HttpOutcome) needs { std.Log, Metrics, std.sys.Clock } {
+    let method = http.method_name(req.method)
+    let address = parse_address(req.url)
+    let fields: Vec<std.log.Field> = [.Str("http.request.method", method)]
+    if !address.host.is_empty() { fields.append_copy(address_fields(address)) }
+    fields.append_copy(outcome.fields())
+    observe("http.client.request.duration", seconds_since(started), "s", fields)
+    end_http_span(move span, outcome)
+}
+
+/// The host is empty when `url` can't be parsed or has user info. The client refuses such a URL, and
+/// none of it is safe to record.
+priv fn parse_address(url: str) -> http.Url { http.parse_url(url) ?? http.Url { scheme: .Http, host: "", port: 0, target: "" } }
+
+priv fn address_fields(address: http.Url) -> Vec<std.log.Field> from { address } {
+    // The brackets of an IPv6 address belong to the URL.
+    let host: view str = if address.host.starts_with("[") { address.host[1..address.host.len() - 1] } else { address.host }
+    [.Str("server.address", host), .Uint("server.port", address.port.to_u64())]
+}
+
+priv fn with_traceparent(req: http.ClientRequest, span: Option<std.log.SpanContext>) -> http.ClientRequest {
+    let copy = req.clone()
+    if span is .Some(ctx) { copy.headers.set("traceparent", ctx.to_traceparent()) ?? () }
+    copy
+}

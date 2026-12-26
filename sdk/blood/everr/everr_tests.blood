@@ -1,0 +1,200 @@
+/// What reaches a collector over HTTP, decoded without this package's encoder.
+namespace everr
+
+@derive(Copy, Show)
+enum PayError { Declined { code: u64 }, Down }
+
+struct Plain { text: str }
+impl Show for Plain { fn show(p: Self, mut s: str) { s.push(p.text) } }
+
+test "nested spans and their logs share a trace, and carry the resource" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(config_for(c)) } {
+                std.Log.with_span("outer") {
+                    std.Log.with_span("inner") { std.Log.warn("hello", [.Str("k", "first"), .Uint("n", 7), .Str("k", "last")]) }
+                }
+            }
+        }?
+        let spans = spans(sent)?
+        let inner = spans[spans.find_index({ s => s.name == "inner" }) ?? 9]
+        let outer = spans[spans.find_index({ s => s.name == "outer" }) ?? 9]
+        assert spans.len() == 2
+        assert outer.context.trace_id == inner.context.trace_id && inner.parent_span_id == outer.context.span_id
+        assert outer.parent_span_id == otel.SpanId.invalid()
+        assert outer.start_time_unix_nano <= inner.start_time_unix_nano && outer.start_time_unix_nano > 0
+        assert outer.kind is .Internal
+
+        let request = bodies(sent, "logs")[0]
+        let record = find(request, [1, 2, 2])?[0]
+        assert find_text(record, [5, 1])? == ["hello"]
+        assert number(record, 2)? == 13
+        assert attributes(record, 6)? == ["n=7", "k=last"]
+        assert find(record, [9])?[0] == inner.context.trace_id.to_bytes().to_vec()
+        assert find(record, [10])?[0] == inner.context.span_id.to_bytes().to_vec()
+        let resource = attributes(find(request, [1, 1])?[0], 1)?
+        assert resource.contains("service.name=test") && resource.contains("telemetry.sdk.language=blood")
+        assert !resource.contains("service.name=unknown_service")
+    }
+}
+
+test "a span that outlives an export keeps the fields it began with" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(config_for(c)) } {
+                let span = std.Log.span("slow", [.Str("begin", "a"), .Str("both", "a"), .Str("otel.kind", "server")])
+                std.Log.info("tick")
+                wait_for(c, 1)
+                span.end_with(.Error, [.Str("both", "b"), .Str("otel.status_description", "too slow")])
+                std.Log.span("fine").end_with(.Ok, [.Str("otel.status_description", "only for errors")])
+            }
+        }?
+        let spans = spans(sent)?
+        assert sent[0].path == "/v1/logs" && spans.len() == 2
+        assert spans[1].status.code is .Ok && spans[1].status.message == "" && spans[1].attributes.is_empty()
+        assert spans[0].attributes == [otel.Attribute.str("begin", "a"), otel.Attribute.str("both", "b")]
+        assert spans[0].kind is .Server
+        assert spans[0].status.code is .Error && spans[0].status.message == "too slow"
+        assert spans[0].end_time_unix_nano > spans[0].start_time_unix_nano
+    }
+}
+
+test "a std.Log before Live gets the logs it wants, each with its span, and no spans" {
+    let printed = log.Ring.Buffer.with_min_level(10, .Debug)
+    defer printed.close()
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { log.Ring(printed), Live(Config { min_level: .Warn, buffer: 1, ..quiet(c) }) } {
+                std.Log.with_span("work") { for level in [std.log.Level.Trace, .Debug, .Info, .Warn, .Error] { std.Log.log(level, "", level.as_str()) } }
+                // Only the ring wants this level.
+                assert std.Log.enabled(.Debug, "")
+                let unwanted = std.Log.span_at(.Debug, "", .None, "unwanted")
+                assert !unwanted.is_active()
+                unwanted.end()
+            }
+        }?
+        let records = printed.drain()
+        assert [r.msg.clone() for r in records] == ["debug", "info", "warn", "error"]
+        assert log_texts(sent)? == ["warn"]
+        let spans = spans(sent)?
+        assert spans.len() == 1
+        for r in records { assert r.kind is .Event && r.ctx is .Some(ctx) && ctx.span_id.to_hex() == spans[0].context.span_id.to_hex() }
+
+        // The same with export off, where there are no spans.
+        provide { log.Ring(printed), Live(Config {}) } { std.Log.with_span("work") { std.Log.info("alone"); std.Log.trace("unwanted") } }
+        let alone = printed.drain()
+        assert alone.len() == 1 && alone[0].msg == "alone" && alone[0].ctx is .None
+    }
+}
+
+test "a program that only exports info and above can skip the work for debug logs" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            for (min_level, debug) in [(std.log.Level.Warn, false), (.Info, false), (.Debug, true)] {
+                provide { Live(Config { min_level, ..quiet(c) }) } {
+                    assert std.Log.enabled(.Info, "") && std.Log.enabled(.Debug, "") == debug && !std.Log.enabled(.Trace, "")
+                    std.Log.span_at(.Debug, "", .None, "$min_level").end()
+                }
+            }
+        }?
+        assert [s.name.clone() for s in spans(sent)?] == ["Level.Debug"]
+    }
+}
+
+test "tasks that run at the same time keep their spans apart" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } {
+                std.tasks.parallel_for(8, { task => for _ in 0..200 {
+                    std.Log.with_span("outer", [.Uint("task", task)]) { std.Log.with_span("inner", [.Uint("task", task)]) {} }
+                } })
+            }
+        }?
+        let spans = spans(sent)?
+        let outer: Map<str, str> = Map.new()
+        for s in spans { if s.name == "outer" { outer.insert(s.context.span_id.to_hex(), described(s)[0].clone()) } }
+        assert spans.len() == 3_200 && outer.len() == 1_600
+        for s in spans { if s.name == "inner" { assert outer.lookup(s.parent_span_id.to_hex()) == .Some(described(s)[0].clone()) } }
+    }
+}
+
+test "1,500 spans open at once all arrive" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } {
+                let open = Vec.new_linear<std.log.Span>()
+                for i in 0..1_500 { open.push_linear(std.Log.span("$i")) }
+                Vec.drain_with(move open) { move span => span.end() }
+            }
+        }?
+        let names: Map<str, bool> = Map.new()
+        for s in spans(sent)? { names.insert(s.name.clone(), true) }
+        assert names.len() == 1_500
+    }
+}
+
+test "logs are grouped into a scope for each target" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } {
+                std.Log.log(.Info, "db", "1")
+                std.Log.log(.Info, "db", "2")
+                std.Log.log(.Info, "web", "3")
+                std.Log.debug("below the minimum level")
+            }
+        }?
+        let scopes = find(bodies(sent, "logs")[0], [1, 2])?
+        assert scopes.len() == 2
+        assert find_text(scopes[0], [1, 1])? == ["db"] && find_text(scopes[0], [2, 5, 1])? == ["1", "2"]
+        assert find_text(scopes[1], [1, 1])? == ["web"] && find_text(scopes[1], [2, 5, 1])? == ["3"]
+    }
+}
+
+test "error records the message, and the type when Show starts with one" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } {
+                error("charge", PayError.Declined { code: 5 }, [.Uint("order", 13)])
+                error("charge", PayError.Down)
+                error("charge", PayError.Down, [.Str("exception.type", "Mine"), .Str("exception.message", "mine")])
+                for text in ["connection refused", "Connection refused", ""] { error("charge", Plain { text: text.clone() }) }
+            }
+        }?
+        let records = find(bodies(sent, "logs")[0], [1, 2, 2])?
+        assert number(records[0], 2)? == 17 && find_text(records[0], [5, 1])? == ["charge"]
+        assert attributes(records[0], 6)? == ["order=13", "exception.message=PayError.Declined { code: 5 }", "exception.type=PayError.Declined"]
+        assert attributes(records[1], 6)? == ["exception.message=PayError.Down", "exception.type=PayError.Down"]
+        assert attributes(records[2], 6)? == ["exception.type=Mine", "exception.message=mine"]
+        assert attributes(records[3], 6)? == ["exception.message=connection refused"]
+        assert attributes(records[4], 6)? == ["exception.message=Connection refused"]
+        assert attributes(records[5], 6)? == ["exception.message="]
+    }
+}
+
+fn doomed(config: Config) needs { std.Log, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } fails { PayError } {
+    provide { Live(config) } { std.Log.with_span("doomed") { fail PayError.Down }? }
+}
+
+test "a failing block is still exported, and its failure reaches the caller" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c => assert (try doomed(quiet(c))) is .Err(PayError.Down) }?
+        let spans = spans(sent)?
+        assert spans.len() == 1 && spans[0].status.code is .Error
+    }
+}
+
+test "without an endpoint, or disabled, the program runs and nothing is recorded" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            for config in [Config {}, Config { disabled: true, ..quiet(c) }] {
+                provide { Live(config) } {
+                    assert !std.Log.enabled(.Error, "")
+                    std.Log.error("ignored")
+                    count("ignored")
+                    assert std.Log.with_span("work") { std.Log.span("inner").end(); 42u64 } == 42
+                }
+            }
+        }?
+        assert sent.is_empty()
+    }
+}

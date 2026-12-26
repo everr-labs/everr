@@ -1,0 +1,131 @@
+/// What a program provides: `Live`, the one layer that records and exports, and `error` for
+/// reporting failures.
+namespace everr
+
+/// Records `std.Log` logs and spans and `Metrics` values, and sends them to the collector `config`
+/// names from a thread of its own. What is left is sent when the `provide` ends, whether its block
+/// returned or failed.
+///
+/// Never fails and never stops the program: with a setting it can't use, or without a thread, it
+/// says so on stderr and records nothing. Provide `log.Stderr` before it to print logs as well: each
+/// log goes on to the `std.Log` this wraps, with its span. Spans don't. Without such a layer, list
+/// `std.Log` in the `needs` of `main`.
+///
+/// Open a `std.sys.SignalWatcher` before providing this. On Linux, a signal can go to any thread that
+/// started before the watcher opened, and ends the program there.
+///
+/// A forked task doesn't inherit the active span: pass the parent's `Span.context()` to
+/// `std.Log.span_at`. Two span fields set OTLP span properties instead of attributes: `otel.kind`
+/// (`server`, `client`, `producer`, `consumer` or `internal`) and `otel.status_description`.
+pub layer Live(config: Config): std.Log, Metrics
+needs { std.Log, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
+    let running: Running = start(config)
+    defer stop(move running)
+
+    fn enabled(level: std.log.Level, target: str) -> bool {
+        if running.recorder is .Some(r) && r.with({ r => r.wants(level) }) { return true }
+        std.Log.enabled(level, target)
+    }
+    fn emit(level: std.log.Level, target: str, ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let span = ctx
+        if running.recorder is .Some(r) {
+            let now = std.sys.Clock.wall().ns
+            span = r.with({ r => r.emit(now, level, target, ctx, msg, fields) })
+        }
+        std.Log.emit(level, target, span, msg, fields)
+    }
+    fn begin_span(level: std.log.Level, target: str, parent: Option<std.log.SpanContext>, name: str, fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        let .Some(r) = running.recorder else { return .None }
+        if !r.with({ r => r.wants(level) }) { return .None }
+        let (wall_ns, start_ns) = (std.sys.Clock.wall().ns, std.sys.Clock.now())
+        let (ctx, parent_id) = r.with({ r => r.begin_span(wall_ns, level, target, parent, name, fields) })
+        .Some(std.log.SpanOpen.new(ctx, parent_id, start_ns))
+    }
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        let (ctx, _, start_ns) = std.log.SpanOpen.into_parts(move open)
+        let .Some(r) = running.recorder else { return }
+        let duration_ns = std.u64.saturating_sub(std.sys.Clock.now(), start_ns)
+        r.with({ r => r.end_span(ctx, duration_ns, status, fields) })
+    }
+    fn measure(kind: Kind, name: str, unit: str, value: f64, attributes: [std.log.Field]) {
+        let .Some(r) = running.recorder else { return }
+        let now = std.sys.Clock.now()
+        r.with({ r => r.measure(now, kind, name, unit, value, attributes) })
+    }
+}
+
+/// `.None` when export is off.
+priv struct Running {
+    recorder: Option<std.sync.Shared<Recorder>>,
+    thread: std.sync.Mutex<Option<std.sys.Thread<()>>>,
+}
+
+priv fn start(config: Config) -> Running
+needs { std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
+    let off = Running { recorder: .None, thread: std.sync.Mutex.new(.None) }
+    if config.disabled || config.endpoint is .None { return off }
+    if problem(config) is .Some(problem) { warn("export is off: $problem"); return off }
+    let recorder = std.sync.Shared.new(Recorder.new(config))
+    match std.sys.Thread.spawn(recorder.share(), std.sys.Thread.Options { name: .Some("everr-export") }, { move r => export_thread(move r) }) {
+        .Ok(thread) => {
+            close_running(move off)
+            Running { recorder: .Some(move recorder), thread: std.sync.Mutex.new(.Some(move thread)) }
+        },
+        .Err(refused) => {
+            let std.sys.Thread.SpawnError { arg, error } = move refused
+            release(move arg)
+            release(move recorder)
+            warn("export is off: no thread to send from: $error")
+            off
+        },
+    }
+}
+
+priv fn stop(move running: Running) needs { std.sys.Clock } {
+    if running.recorder is .Some(r) { r.with({ r => r.finish() }) }
+    close_running(move running)
+}
+
+priv fn close_running(move running: Running) {
+    let Running { recorder, thread } = move running
+    match std.sync.Mutex.into_inner(move thread) { .Some(thread) => std.sys.Thread.join(move thread), .None => () }
+    match move recorder { .Some(recorder) => release(move recorder), .None => () }
+}
+
+priv fn release(move recorder: std.sync.Shared<Recorder>) { std.sync.Shared.release_with(move recorder, { move r => Recorder.close(move r) }) }
+
+/// Prints one line, even when nobody reads stderr anymore.
+priv fn warn(message: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str("everr: $message\n")) ?? () }
+
+priv const NO_FIELDS: [std.log.Field; 0] = []
+
+/// Reports `err` as an Error log named `operation`, which Everr lists under Errors. An
+/// `exception.message` or `exception.type` in `fields` replaces the one taken from `err`.
+pub fn error<E: std.Show>(operation: str, err: E, fields: [std.log.Field] = NO_FIELDS) needs { std.Log } {
+    let message = "$err"
+    let all: Vec<std.log.Field> = fields.to_vec()
+    if !has_key(fields, "exception.message") { all.push(.Str("exception.message", message)) }
+    if !has_key(fields, "exception.type") && type_name(message) is .Some(name) { all.push(.Str("exception.type", name)) }
+    std.Log.error(operation, all)
+}
+
+priv fn has_key(fields: [std.log.Field], key: str) -> bool { fields.any({ f => f.key() == key }) }
+
+/// `PayError.Declined` from `PayError.Declined { code: 5 }`, the way a derived `Show` prints it.
+/// `.None` for other text, such as `connection refused`.
+priv fn type_name(shown: str) -> Option<view str> {
+    let end: u64 = 0
+    while end < shown.len() && (std.text.is_ascii_alnum(shown.byte(end)) || shown.byte(end) == '_' || shown.byte(end) == '.') { end += 1 }
+    let rest = shown[end..]
+    let is_type = end > 0 && std.text.is_ascii_upper(shown.byte(0)) && (rest.is_empty() || rest.starts_with("(") || rest.starts_with(" {"))
+    if is_type { .Some(shown[..end]) } else { .None }
+}
+
+/// `Timeout` from `RequestError.Timeout { phase: .. }`: an `error.type` without the error's details,
+/// which can hold a URL or a credential.
+priv fn variant_name<E: std.Show>(err: E) -> str {
+    let shown = "$err"
+    let name = type_name(shown) ?? "_OTHER"
+    let start = match try name.rfind(".") { .Ok(dot) => dot + 1, .Err(_) => 0 }
+    name[start..].clone()
+}

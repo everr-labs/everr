@@ -1,0 +1,253 @@
+---
+title: Blood
+description: Send traces, logs, metrics, and errors from a Blood program to Everr. Trace HTTP requests, outgoing calls, and SQL queries with one line each.
+signals: [traces, logs, metrics, errors]
+icon: Droplet
+---
+
+Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr. One extra layer each traces HTTP requests, outgoing HTTP calls, and SQL queries without changing application code.
+
+Blood is pre-alpha. The `everr` package targets Blood `0.0.23` and has no release tag yet, so install it by commit.
+
+## Let your agent wire it up
+
+```text
+/everr-setup-telemetry Instrument this Blood program and send traces, logs, metrics, and errors to Everr
+```
+
+The Agent pins Blood `0.0.23`, installs `everr`, wires `main`, and verifies the telemetry in your local collector.
+
+## Wire it up by hand
+
+### Step 1. Install the package
+
+Pin Blood `0.0.23` and add `everr` from GitHub.
+
+```sh
+blood toolchain use 0.0.23
+blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
+```
+
+`blood pkg add` changes nothing on its first run. It prints `Dep` and `Grant` lines because Blood requires each program to approve what its dependencies access. Paste `Dep` into `deps` and `Grant` into `grants` in `package.blood` (in a workspace, put `grants` in `workspace.blood`), then lock the dependencies:
+
+```sh
+blood pkg lock
+```
+
+### Step 2. Set up `main`
+
+Provide `everr.Live(everr.Config.from_env("checkout-api"))` after `std.sys.Host` and `std.tasks.PoolTasks`.
+
+```rust title="main.blood"
+fn app() needs { std.Log } {
+    std.Log.info("ready")
+}
+
+pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+    provide { std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("checkout-api")) } {
+        app()
+    }
+}
+```
+
+- `main` declares `needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads }`. Blood evaluates `everr.Config.from_env` before the `provide` begins (needing `Env` and `Stdio`), and `everr.Live` needs `Threads` for its export thread. It also wraps a `std.Log`, which Blood fills in when `main` lists it.
+- `app` and the functions it calls declare `needs { std.Log }`. They do not depend on `everr`.
+- Nothing in `everr` fails. When the `provide` block returns or fails, `everr.Live` flushes remaining telemetry before exiting.
+- To print logs locally too, put `log.Stderr(log.Stderr.Config {})` before `everr.Live(...)` in the same `provide` block. Each printed log carries its span ID. After `everr.Live`, it would limit the program to 1,024 open spans.
+- `Config.min_level` (default `.Info`) is the least severe log to send. Spans at `.Info` and above are always recorded, whatever it is.
+
+### Step 3. Configure the endpoint
+
+Export stays off when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset or `OTEL_SDK_DISABLED=true`.
+
+For local development, start the local collector (`everr local start`) and use the `otlp:` URL from `everr local status`:
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT="<otlp-url-from-status>"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=development"
+```
+
+For production, use an API key with the **Send telemetry** capability (see [Production telemetry](/docs/integrations/production-telemetry)) and store it in your secret manager:
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.everr.dev"
+export EVERR_INGEST_KEY="<your-api-key>"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.version=<version>"
+```
+
+- Use `https` outside the local machine or a private network, because `EVERR_INGEST_KEY` travels in the `Authorization: Bearer <key>` header.
+- Pass the base URL without `/v1/traces`, `/v1/logs`, or `/v1/metrics`. The exporter appends each signal path.
+- `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_METRIC_EXPORT_INTERVAL`, and `OTEL_SDK_DISABLED` follow the OpenTelemetry specification. If `OTEL_EXPORTER_OTLP_HEADERS` already sets `Authorization`, `EVERR_INGEST_KEY` does not override it.
+- To set the endpoint in code, assign `config.endpoint` on the result of `everr.Config.from_env`. The other variables still apply.
+- A malformed `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, or `EVERR_INGEST_KEY` prints `everr: export is off: <reason>` to stderr without its value and turns export off. A malformed `OTEL_RESOURCE_ATTRIBUTES` or `OTEL_METRIC_EXPORT_INTERVAL` prints `everr: ignored <variable>, which <reason>` and leaves export on.
+- When several copies of a service run at once, give each copy a unique `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES` so their metrics stay separate.
+
+## Trace requests, HTTP calls, and SQL automatically
+
+Add one layer after each library your program uses, inside the same `provide` block after `everr.Live`.
+
+| Layer              | Instruments              | Span name                         | Duration metric                |
+| ------------------ | ------------------------ | --------------------------------- | ------------------------------ |
+| `everr.HttpServer` | requests to `http.App`   | `GET /notes/{id}`                 | `http.server.request.duration` |
+| `everr.HttpClient` | calls with `http.Client` | `GET`                             | `http.client.request.duration` |
+| `everr.Sql`        | statements on `sql.Db`   | `SELECT notes`, `BEGIN`, `COMMIT` | none                           |
+
+```rust title="main.blood"
+// With `Notes` derived via `@derive(http.Api)` and `NotesDb` implementing `Notes`:
+pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads, std.sys.Signals } fails { sql.Error, std.sys.IoError, http.RouteConflict } {
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer signals.close() ?? ()
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("notes-api")),
+        http.DnsLookup, http.Client.Live, everr.HttpClient,
+        sql.sqlite.Open("app.db", .{}), everr.Sql,
+        NotesDb, Notes.Http.App, everr.HttpServer,
+    } {
+        let listener = http.listen(8080)?
+        defer { std.sys.Net.close(move listener) ?? () }
+        http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+    }
+}
+```
+
+End the server with `http.serve_on_signals`, so that `SIGTERM` lets open requests finish, `main` return, and `everr.Live` send what is left. `http.serve` never returns.
+
+Open the signals before the `provide` block, as above. On Linux, signals opened after `everr.Live` don't reach the server: `SIGTERM` ends the program at once, in the middle of requests.
+
+A layer compiles only where the library it wraps is provided. Leave out the layers your program does not use.
+
+- **Distributed traces.** `everr.HttpServer` continues the caller's trace from a valid `traceparent` header, and `everr.HttpClient` sends `traceparent` on outgoing requests. Logs and spans inside a handler land inside the request span. When export is off, the layers pass calls through and send no `traceparent`.
+- **Unsampled traces.** If a caller sends `traceparent` with the sampled flag off, `everr` does not export spans in that trace. Its logs are still exported, and outgoing requests forward `traceparent` with the flag off.
+- **Retries and redirects.** Put `everr.HttpClient` before `http.Client.Redirects` and `http.Client.Retry` so each attempt gets its own span and duration:
+
+```rust title="main.blood (inside main)"
+// Inside `pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads }`:
+provide {
+    std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("checkout-api")),
+    http.DnsLookup, http.Client.Live, everr.HttpClient,
+    http.Client.Redirects(http.RedirectConfig {}),
+    http.Client.Retry(http.RetryConfig.backoff(.{})),
+} {
+    let _ = try http.Client.execute(http.ClientRequest.get("https://example.com/"))
+}
+```
+
+- **SQL middleware.** Put `everr.Sql` before `sql.ReadOnly` and `sql.QueryBudget`. After them, savepoints fail or count against the budget.
+- **Batches.** `http.Client.execute_all` creates one span for the whole batch and no duration metric, because Blood reports no timing for individual requests. Each request still sends `traceparent`.
+- **Streamed responses.** A client span and duration end when response headers arrive. `http.ClientFetch` reads the body first, so its span and duration include the body.
+- **Failures.** Span status is `Error` for a 5xx from your server, for a 4xx, 5xx, or non-cancelled error on an outgoing call, and for a failed SQL statement.
+
+These layers do not cover servers written on `http.Exchange` or `serve_handler`, or the `redis`, `grpc`, and `kv` packages. Trace those with `std.Log.with_span`.
+
+## Your own spans and logs
+
+Write application spans and structured logs with `std.Log`. A log inside a span carries its trace and span IDs.
+
+```rust title="payments.blood"
+@derive(Copy, Show)
+enum PayError { Declined { code: u64 } }
+
+fn charge(order: u64) needs { std.Log } fails { PayError } {
+    std.Log.with_span("charge order") {
+        if order == 13 { fail PayError.Declined { code: 51 } }
+        std.Log.info("payment accepted", [.Uint("app.order.id", order)])
+    }?
+}
+```
+
+- `std.Log.with_span` marks the span status as `Error` when its block fails. Write `?` after its closing brace when the block can fail.
+- Two span fields set OpenTelemetry span properties instead of attributes: `otel.kind` (`server`, `client`, `producer`, `consumer`, or `internal`) and `otel.status_description`, which is sent when the span's status is `Error`.
+- A forked task does not inherit the active span. Pass the parent's `Span.context()` to `std.Log.span_at` to continue a trace in a forked task or from a queue message:
+
+```rust title="jobs.blood"
+fn handle_job(header: str) needs { std.Log, std.tasks.Tasks } {
+    let span = std.Log.span_at(.Info, "", std.log.parse_traceparent(header), "process order", [.Str("otel.kind", "consumer")])
+    defer span.end()
+    let parent = span.context()
+    scope {
+        let task = fork {
+            let child = std.Log.span_at(.Info, "", parent, "send_receipt")
+            defer child.end()
+            std.Log.info("receipt queued")
+        }
+        std.tasks.Task.join_ok(move task)
+    }
+}
+```
+
+## Errors
+
+Call `everr.error` once where a failure is handled, inside the span of the operation that needed it.
+
+```rust title="orders.blood"
+// With `charge` defined above:
+fn handle_order(order: u64) needs { std.Log } {
+    try { charge(order)? } catch { e => everr.error("order.charge.failed", e, [.Uint("app.order.id", order)]) }
+}
+```
+
+- `everr.error` sends an `ERROR` log with `exception.message` set to the formatted error and `exception.type` set to its leading type name (such as `PayError.Declined`) when `Show` starts with one. For other errors, such as `http.ClientError`, pass your own `exception.type` field. Everr lists these records under **Errors**.
+- A 5xx response marks the `everr.HttpServer` span as `Error`, but does not create an entry under **Errors** because the layer sees only the HTTP response. Call `everr.error` where you handle the failure.
+- A derived `Show` prints every field of an error type. Implement `Show` by hand for error types that hold secrets or user input.
+- Blood has no hook for runtime traps (failed assertions, overflow, out-of-bounds access). A trap ends the process without reporting an error.
+
+## Metrics
+
+Call `everr.count`, `everr.gauge`, and `everr.observe` by name from any function that declares `needs { everr.Metrics }`.
+
+```rust title="metrics.blood"
+fn record_metrics() needs { everr.Metrics } {
+    everr.count("app.orders", 1, [.Str("app.order.outcome", "paid")])
+    everr.gauge("app.queue.depth", 4.0, "{job}")
+    everr.observe("app.job.duration", 0.12, "s")
+}
+```
+
+- `everr.Metrics` defaults to `everr.Metrics.Null`, which drops measurements. Tests and code outside `everr.Live` do not need to provide a metrics layer.
+- `everr.count` uses unit `1` and defaults to `n = 1`. `everr.gauge` defaults to unit `1`. `everr.observe` requires a UCUM unit and ignores negative values, `NaN`, and infinity.
+- Histogram buckets are OpenTelemetry's: from 5 ms to 10 s when `unit` is `s`, and from 0 to 10,000 otherwise.
+- Each metric keeps up to 2,000 combinations of attribute values. Later ones add up in one series with `otel.metric.overflow=true`.
+- Metrics export every 60 seconds by default (`OTEL_METRIC_EXPORT_INTERVAL`, or `Config.metrics_ms`) and once more when `everr.Live` exits. Set `Config.metrics_ms` to `0` to send metrics as often as logs and spans.
+
+## What is sent
+
+Your logs, spans, errors, and metrics are sent as you write them. Automatic spans and duration metrics carry standard OpenTelemetry attributes:
+
+| Layer              | Span attributes                                                                                                                                                                              | Duration metric attributes                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `everr.HttpServer` | `http.request.method`, `http.route`, `url.path`, `url.scheme`, `http.response.status_code`, `error.type`, `server.address`, `server.port`, `user_agent.original`, `network.protocol.version` | `http.request.method`, `url.scheme`, `network.protocol.version`, `http.route`, `http.response.status_code`, `error.type` |
+| `everr.HttpClient` | `http.request.method`, `url.full`, `server.address`, `server.port`, `http.response.status_code`, `error.type`. For a batch, `everr.http.batch.size` and `everr.http.batch.failed`            | `http.request.method`, `server.address`, `server.port`, `http.response.status_code`, `error.type`                        |
+| `everr.Sql`        | `db.system.name`, `db.query.summary`, `db.query.text`, `db.operation.batch.size`, `error.type`                                                                                               | none                                                                                                                     |
+
+The automatic layers never record:
+
+- Query strings, URL user info, and fragments
+- Request and response bodies, cookies, and `Authorization` headers
+- Values of SQL parameters
+- Text of a SQL statement without parameters, since it may contain literals
+
+URL paths are sent on server spans, and parameterized SQL text is sent up to 8,192 bytes. Keep secrets out of paths, and pass every sensitive SQL value as a parameter because a literal next to a parameter is sent as written.
+
+## Limits
+
+- **Buffering and outages.** While a collector is down, each batch is retried for up to 5 minutes and the rest waits, up to `Config.buffer` (65,536) logs and as many spans. When the buffer is full, new records are dropped.
+- **Slow collectors.** Each export request times out after 10 seconds and retries. A collector that takes over 10 seconds to answer can store a batch twice.
+- **Clean shutdown.** When `everr.Live` ends, exit waits up to `Config.shutdown_ms` (2 seconds) for the last export. Logs, traces, and metrics share that time, so raise it if your collector takes longer than half a second to answer. A killed or trapped process loses about the last second of logs and spans and up to a minute of metric updates.
+- **Unaudited TLS.** Blood's TLS and cryptography are pre-alpha and unaudited. To keep Blood's TLS off the network, export over local HTTP to an OpenTelemetry Collector on the same host and forward from there to Everr (see [Forwarding from your own collector](/docs/integrations/production-telemetry#forwarding-from-your-own-collector)).
+
+## Verify
+
+Run your program against the local collector, trigger a request or path, and let `main` exit cleanly. Replace `checkout-api` with your `service.name` to inspect recent traces:
+
+```sh
+everr local query "SELECT Timestamp, SpanName, StatusCode, Duration / 1e6 AS duration_ms, TraceId FROM traces WHERE ServiceName = 'checkout-api' AND Timestamp >= now() - INTERVAL 15 MINUTE ORDER BY Timestamp DESC LIMIT 20"
+```
+
+To check errors and logs, see [Instrument your app](/docs/quick-start/instrument-your-app#verify-locally).
+
+If nothing arrives, check stderr for `everr:` lines:
+
+- `everr: export is off: <reason>` when a setting cannot be used or the export thread cannot start.
+- `everr: ignored <variable>, which <reason>` when an optional variable is malformed.
+- `everr: export is failing: <reason>` once when export starts to fail while the program runs.
+- `everr: lost <n> records: <reason>` (or `1 record`) at exit when any records were dropped or undelivered.
