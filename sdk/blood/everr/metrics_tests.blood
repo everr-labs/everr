@@ -2,7 +2,7 @@
 namespace everr
 
 test "metrics keep OpenTelemetry names, units and attribute keys" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 count("app.orders", 3, [.Str("app.order.outcome", "paid"), .Uint("app.order.items", 2)])
@@ -11,15 +11,15 @@ test "metrics keep OpenTelemetry names, units and attribute keys" {
                 count("app.orders", 1, [.Uint("app.order.items", 2), .Str("app.order.outcome", "paid")])
                 gauge("app.queue.depth", 2.5, "{job}")
                 for seconds in [0.005f64, 0.2, 0.3, 0.7, 99.0] { observe("app.job.duration", seconds, "s") }
-                observe("app.job.duration", std.f64.from_bits(0x7ff8_0000_0000_0000), "s")
+                for ignored in [std.f64.from_bits(0x7ff8_0000_0000_0000), -1.0] { observe("app.job.duration", ignored, "s") }
                 observe("app.job.size", 0.0, "By")
             }
         }?
         let requests = bodies(sent, "metrics")
         assert requests.len() == 1
         let all = find(requests[0], [1, 2, 2])?
-        assert find_text(requests[0], [1, 2, 2, 1])? == ["app.orders", "app.queue.depth", "app.job.size", "app.job.duration"]
-        assert find_text(requests[0], [1, 2, 2, 3])? == ["1", "{job}", "By", "s"]
+        assert find_text(requests[0], [1, 2, 2, 1])? == ["app.orders", "app.queue.depth", "app.job.duration", "app.job.size"]
+        assert find_text(requests[0], [1, 2, 2, 3])? == ["1", "{job}", "s", "By"]
 
         // Cumulative and monotonic.
         assert number(find(all[0], [7])?[0], 2)? == 2 && number(find(all[0], [7])?[0], 3)? == 1
@@ -31,7 +31,7 @@ test "metrics keep OpenTelemetry names, units and attribute keys" {
 
         assert double(points(sent, "app.queue.depth", 5)?[0], 4)? == 2.5
 
-        assert number(find(all[3], [9])?[0], 2)? == 2
+        assert number(find(all[2], [9])?[0], 2)? == 2
         let duration = points(sent, "app.job.duration", 9)?[0].clone()
         assert number(duration, 4)? == 5 && std.f64.abs(double(duration, 5)? - 100.205) < 0.000_001
         assert packed(duration, 6)? == [1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1]
@@ -40,7 +40,7 @@ test "metrics keep OpenTelemetry names, units and attribute keys" {
 }
 
 test "values from many tasks add up, and the latest gauge wins" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 std.tasks.parallel_for(8, { _ => for i in 0..1_000 { count("jobs"); observe("duration", i.to_f64(), "ms") } })
@@ -55,13 +55,37 @@ test "values from many tasks add up, and the latest gauge wins" {
     }
 }
 
-test "series over the limit add up in one that says so" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+test "attributes that arrive the same are one series" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let most = "${std.u64.MAX}"
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } {
+                count("a", 1, [.Int("s", 200)])
+                count("a", 1, [.Uint("s", 200)])
+                count("a", 1, [.Uint("s", 500), .Uint("s", 200)])
+                // Text, since OTLP has no unsigned integers.
+                count("b", 1, [.Uint("s", std.u64.MAX)])
+                count("b", 1, [.Str("s", most)])
+                count("c", 1, [.Str("s", "200")])
+                count("c", 1, [.Int("s", 200)])
+            }
+        }?
+        let (a, b) = (points(sent, "a", 7)?, points(sent, "b", 7)?)
+        assert a.len() == 1 && double(a[0], 4)? == 3.0 && attributes(a[0], 7)? == ["s=200"]
+        assert b.len() == 1 && double(b[0], 4)? == 2.0
+        assert points(sent, "c", 7)?.len() == 2
+    }
+}
+
+test "series over the limit of their metric add up in one that says so" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 std.tasks.parallel_for(2, { task => for i in 0..2_100 { count("visits", 2, [.Uint("user", task * 10_000 + i)]) } })
+                std.tasks.parallel_for(2, { _ => count("jobs", 1, [.Str("queue", "mail")]) })
             }
         }?
+        let jobs = points(sent, "jobs", 7)?[0].clone()
         let points = points(sent, "visits", 7)?
         let total: f64 = 0.0
         let overflow: Vec<f64> = []
@@ -71,11 +95,12 @@ test "series over the limit add up in one that says so" {
         }
         assert points.len() == 2_001 && total == 8_400.0
         assert overflow == [4_400.0]
+        assert attributes(jobs, 7)? == ["queue=mail"]
     }
 }
 
 test "metrics are sent every metrics_ms, as totals since the start" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(Config { metrics_ms: 10, ..config_for(c) }) } { count("jobs"); wait_for(c, 1); count("jobs") }
         }?
@@ -87,7 +112,7 @@ test "metrics are sent every metrics_ms, as totals since the start" {
 }
 
 test "metrics don't wait for logs that are sent less often, and metrics_ms 0 sends them with every flush" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(Config { metrics_ms: 10, ..quiet(c) }) } { count("jobs"); std.Log.info("later"); wait_for(c, 2) }
         }?

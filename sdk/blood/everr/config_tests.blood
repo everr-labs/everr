@@ -91,9 +91,26 @@ test "a bad endpoint or header is named, and turns export off" {
         assert with_bad("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)?.endpoint is .None
     }
     for headers in ["Authorization hunter2", "X-Key=hunter2%0d%0aX: y"] {
-        assert with_bad("OTEL_EXPORTER_OTLP_HEADERS", headers)?.endpoint is .None
+        assert with_bad("OTEL_EXPORTER_OTLP_HEADERS", headers)?.disabled
     }
-    assert with_bad("EVERR_INGEST_KEY", "hunter2\nX: y")?.endpoint is .None
+    assert with_bad("EVERR_INGEST_KEY", "hunter2\nX: y")?.disabled
+}
+
+test "a program that sets the endpoint itself keeps the other settings, and OTEL_SDK_DISABLED still wins" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("OTEL_RESOURCE_ATTRIBUTES", "team=a")
+        std.sys.Env.Test.set("OTEL_METRIC_EXPORT_INTERVAL", "1500")
+        std.sys.Env.Test.set("EVERR_INGEST_KEY", "ek_secret")
+        for endpoint in ["", "hunter2:4318"] {
+            std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+            let config = Config.from_env("shop")
+            assert config.endpoint is .None && !config.disabled && config.metrics_ms == 1_500
+            assert attribute(config, "service.name") == "shop" && attribute(config, "team") == "a"
+            assert header(config, "Authorization") == "Bearer ek_secret"
+        }
+        std.sys.Env.Test.set("OTEL_SDK_DISABLED", "true")
+        assert Config.from_env("shop").disabled
+    }
 }
 
 test "a program runs with settings it can't export with" {
@@ -103,7 +120,7 @@ test "a program runs with settings it can't export with" {
         let said = problem(config) ?? ""
         assert !said.is_empty() && !said.contains("hunter2") && !"$config".contains("hunter2\r")
     }
-    provide { std.sys.Host, std.sys.Threads.Denied, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Denied, std.tasks.PoolTasks, std.Log.Null } {
         for config in [Config { endpoint: .Some("hunter2") }, Config { endpoint: .Some("http://localhost:4318") }] {
             provide { Live(config) } {
                 assert !std.Log.enabled(.Error, "")

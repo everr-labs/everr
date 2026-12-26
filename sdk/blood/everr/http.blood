@@ -109,9 +109,12 @@ priv fn ServerRequest.fields(r: ServerRequest) -> Vec<std.log.Field> from { r } 
     fields
 }
 
+/// Each proxy adds its own entry to a forwarded header, after the one the client asked for.
+priv fn first_of(list: str) -> str { list[..list.find(",") ?? list.len()].trim() }
+
 priv fn server_span(req: http.Request, r: ServerRequest) -> std.log.Span needs { std.Log } {
     let path = std.text.from_utf8_slice(req.path()) ?? ""
-    let address = parse_address("${r.scheme}://${req.header("X-Forwarded-Host") ?? req.header("Host") ?? ""}")
+    let address = parse_address("${r.scheme}://${first_of(req.header("X-Forwarded-Host") ?? req.header("Host") ?? "")}")
     let user_agent = req.header("User-Agent") ?? ""
     let fields: Vec<std.log.Field> = [.Str(SPAN_KIND, "server"), .Str("url.path", path)]
     fields.append_copy(r.fields())
@@ -148,7 +151,9 @@ priv fn end_client_span(move span: std.log.Span, req: http.ClientRequest, starte
 priv fn parse_address(url: str) -> http.Url { http.parse_url(url) ?? http.Url { scheme: .Http, host: "", port: 0, target: "" } }
 
 priv fn address_fields(address: http.Url) -> Vec<std.log.Field> from { address } {
-    [.Str("server.address", address.host), .Uint("server.port", address.port.to_u64())]
+    // The brackets of an IPv6 address belong to the URL.
+    let host: view str = if address.host.starts_with("[") { address.host[1..address.host.len() - 1] } else { address.host }
+    [.Str("server.address", host), .Uint("server.port", address.port.to_u64())]
 }
 
 priv fn with_traceparent(req: http.ClientRequest, span: Option<std.log.SpanContext>) -> http.ClientRequest {

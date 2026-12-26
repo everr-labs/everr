@@ -79,7 +79,7 @@ priv fn write_span(mut w: proto.Writer, record: log.OwnedRecord) {
     w.fixed64(8, end)
     write_attributes(mut w, 9, record.fields, [SPAN_KIND, SPAN_STATUS_DESCRIPTION])
     let status = w.begin_message(15)
-    w.string(2, last_str(record.fields, SPAN_STATUS_DESCRIPTION) ?? "")
+    if record.status is .Error { w.string(2, last_str(record.fields, SPAN_STATUS_DESCRIPTION) ?? "") }
     w.enum_i32(3, match record.status { .Unset => 0, .Ok => 1, .Error => 2 })
     w.end_message(15, status)
 }
@@ -98,31 +98,23 @@ priv fn last_str(fields: [log.OwnedField], key: str) -> Option<view str> from { 
     .None
 }
 
-/// `ExportMetricsServiceRequest`, with one metric for all the series that share its name.
-priv fn encode_metrics(resource: [log.OwnedField], totals: Map<str, Series>, start: u64, now: u64) -> Vec<u8> {
+/// `ExportMetricsServiceRequest`.
+priv fn encode_metrics(resource: [log.OwnedField], metrics: Map<MetricId, Metric>, start: u64, now: u64) -> Vec<u8> {
     let w = proto.Writer.new()
     let envelope = w.begin_message(1)
     write_resource(mut w, resource)
     let scope = w.begin_message(2)
-    let order = [i for i in 0..totals.len()]
-    order.sort_by({ a, b => totals.keys_view()[a].cmp(totals.keys_view()[b]) })
-    let all = totals.values_view()
-    let from: u64 = 0
-    while from < order.len() {
-        let first = all[order[from]]
-        let to = from + 1
-        while to < order.len() && all[order[to]].kind == first.kind && all[order[to]].name == first.name && all[order[to]].unit == first.unit { to += 1 }
+    metrics.for_each { id, m =>
         let metric = w.begin_message(2)
-        w.string(1, first.name)
-        w.string(3, first.unit)
-        let kind: proto.FieldNumber = match first.kind { .Gauge => 5, .Count => 7, .Histogram => 9 }
+        w.string(1, id.name)
+        w.string(3, id.unit)
+        let kind: proto.FieldNumber = match id.kind { .Gauge => 5, .Count => 7, .Histogram => 9 }
         let data = w.begin_message(kind)
-        for i in order[from..to] { write_point(mut w, all[i], start, now) }
-        if !(first.kind is .Gauge) { w.enum_i32(2, CUMULATIVE) }
-        w.bool(3, first.kind is .Count)
+        for series in m.series.values_view() { write_point(mut w, m, series, start, now) }
+        if !(id.kind is .Gauge) { w.enum_i32(2, CUMULATIVE) }
+        w.bool(3, id.kind is .Count)
         w.end_message(kind, data)
         w.end_message(2, metric)
-        from = to
     }
     w.end_message(2, scope)
     w.end_message(1, envelope)
@@ -130,16 +122,16 @@ priv fn encode_metrics(resource: [log.OwnedField], totals: Map<str, Series>, sta
 }
 
 /// A `HistogramDataPoint` or a `NumberDataPoint`, which share the first fields only.
-priv fn write_point(mut w: proto.Writer, series: Series, start: u64, now: u64) {
+priv fn write_point(mut w: proto.Writer, metric: Metric, series: Series, start: u64, now: u64) {
     let point = w.begin_message(1)
-    write_attributes(mut w, if series.kind is .Histogram { 9 } else { 7 }, series.attributes)
+    write_attributes(mut w, if metric.kind is .Histogram { 9 } else { 7 }, series.attributes)
     w.fixed64(2, start)
     w.fixed64(3, now)
-    if series.kind is .Histogram {
+    if metric.kind is .Histogram {
         w.fixed64(4, series.buckets.fold(0u64, { sum, n => sum + n }))
         w.present_double(5, series.value)
         w.packed_fixed64(6, series.buckets)
-        w.packed_double(7, series.bounds)
+        w.packed_double(7, metric.bounds)
     } else {
         w.present_double(4, series.value)
     }

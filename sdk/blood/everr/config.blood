@@ -8,17 +8,20 @@ pub struct Header {
     pub value: std.Redacted<str>,
 }
 
-/// Exporter settings. `Config.from_env` fills the endpoint, headers and resource from the environment.
+/// Exporter settings. `Config.from_env` fills them from the environment.
 @derive(Show)
 pub struct Config {
     /// Base URL of an OTLP/HTTP collector, without `/v1/<signal>`. `.None` turns export off.
     pub endpoint: Option<str> = .None,
+    /// Keeps export off, whatever the endpoint is.
+    pub disabled: bool = false,
     pub headers: Vec<Header> = [],
     /// Attributes of the program itself, such as `service.name`. The last value for a key wins.
     pub resource: Vec<log.OwnedField> = [],
-    /// The least severe logs to export. Spans don't depend on it.
+    /// The least severe logs to export. Spans are exported from this level or `.Info` up, whichever is
+    /// less severe.
     pub min_level: std.log.Level = .Info,
-    /// How many logs and spans may wait for export. When it's full, new ones are dropped.
+    /// How many logs, and how many spans, may wait for export. When it's full, new ones are dropped.
     pub buffer: u64 = 65_536,
     /// How often logs and spans are sent.
     pub flush_ms: u64 = 1_000,
@@ -28,27 +31,20 @@ pub struct Config {
     pub shutdown_ms: u64 = 2_000,
 }
 
-/// Reads the standard `OTEL_*` variables and `EVERR_INGEST_KEY`. Export stays off without
-/// `OTEL_EXPORTER_OTLP_ENDPOINT`, or with `OTEL_SDK_DISABLED=true`.
+/// Reads the standard `OTEL_*` variables and `EVERR_INGEST_KEY`. Without
+/// `OTEL_EXPORTER_OTLP_ENDPOINT`, export stays off unless the program sets `endpoint` itself. It
+/// always does with `OTEL_SDK_DISABLED=true`.
 ///
-/// Never fails. stderr names a variable that can't be used, without its value. A bad endpoint or
-/// header turns export off, and any other variable is ignored.
+/// Never fails. stderr names a variable that can't be used, without its value. A bad header turns
+/// export off, and any other variable is ignored.
 pub fn Config.from_env(service_name: str) -> Config needs { std.sys.Env, std.sys.Stdio } {
-    if std.text.eq_ignore_ascii_case(env("OTEL_SDK_DISABLED") ?? "", "true") { return Config {} }
-    let .Some(endpoint) = env("OTEL_EXPORTER_OTLP_ENDPOINT") else { return Config {} }
-    let config = Config { endpoint: .Some(endpoint) }
-    if endpoint_problem(config) is .Some(problem) { warn("export is off: OTEL_EXPORTER_OTLP_ENDPOINT $problem"); return Config {} }
-
-    let .Some(headers) = env_pairs("OTEL_EXPORTER_OTLP_HEADERS") else {
-        warn("export is off: OTEL_EXPORTER_OTLP_HEADERS $NOT_PAIRS")
-        return Config {}
+    if std.text.eq_ignore_ascii_case(env("OTEL_SDK_DISABLED") ?? "", "true") { return Config { disabled: true } }
+    let config = Config { endpoint: env("OTEL_EXPORTER_OTLP_ENDPOINT") }
+    if endpoint_problem(config) is .Some(problem) {
+        warn("export is off: OTEL_EXPORTER_OTLP_ENDPOINT $problem")
+        config.endpoint = .None
     }
-    for pair in headers { config.headers.push(Header { name: pair.0.clone(), value: std.Redacted.new(pair.1.clone()) }) }
-    if header_problem(config) is .Some(problem) { warn("export is off: OTEL_EXPORTER_OTLP_HEADERS $problem"); return Config {} }
-    if env("EVERR_INGEST_KEY") is .Some(key) && !config.headers.any({ h => std.text.eq_ignore_ascii_case(h.name, "authorization") }) {
-        config.headers.push(Header { name: "Authorization", value: std.Redacted.new("Bearer $key") })
-        if header_problem(config) is .Some(problem) { warn("export is off: EVERR_INGEST_KEY $problem"); return Config {} }
-    }
+    read_headers(mut config)
 
     config.resource.push(log.OwnedField.str("service.name", service_name))
     match env_pairs("OTEL_RESOURCE_ATTRIBUTES") {
@@ -65,6 +61,25 @@ pub fn Config.from_env(service_name: str) -> Config needs { std.sys.Env, std.sys
         }
     }
     config
+}
+
+/// A collector would refuse requests without the headers it needs, so a bad one turns export off.
+priv fn read_headers(mut config: Config) needs { std.sys.Env, std.sys.Stdio } {
+    let .Some(headers) = env_pairs("OTEL_EXPORTER_OTLP_HEADERS") else {
+        warn("export is off: OTEL_EXPORTER_OTLP_HEADERS $NOT_PAIRS")
+        config.disabled = true
+        return
+    }
+    for pair in headers { config.headers.push(Header { name: pair.0.clone(), value: std.Redacted.new(pair.1.clone()) }) }
+    let source = "OTEL_EXPORTER_OTLP_HEADERS"
+    if header_problem(config) is .None && env("EVERR_INGEST_KEY") is .Some(key) && !config.headers.any({ h => std.text.eq_ignore_ascii_case(h.name, "authorization") }) {
+        config.headers.push(Header { name: "Authorization", value: std.Redacted.new("Bearer $key") })
+        source = "EVERR_INGEST_KEY"
+    }
+    if header_problem(config) is .Some(problem) {
+        warn("export is off: $source $problem")
+        config.disabled = true
+    }
 }
 
 priv fn env(name: str) -> Option<str> needs { std.sys.Env } {

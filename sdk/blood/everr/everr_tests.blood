@@ -8,7 +8,7 @@ struct Plain { text: str }
 impl Show for Plain { fn show(p: Self, mut s: str) { s.push(p.text) } }
 
 test "nested spans and their logs share a trace, and carry the resource" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(config_for(c)) } {
                 std.Log.with_span("outer") {
@@ -39,17 +39,19 @@ test "nested spans and their logs share a trace, and carry the resource" {
 }
 
 test "a span that outlives an export keeps the fields it began with" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(config_for(c)) } {
                 let span = std.Log.span("slow", [.Str("begin", "a"), .Str("both", "a"), .Str("otel.kind", "server")])
                 std.Log.info("tick")
                 wait_for(c, 1)
                 span.end_with(.Error, [.Str("both", "b"), .Str("otel.status_description", "too slow")])
+                std.Log.span("fine").end_with(.Ok, [.Str("otel.status_description", "only for errors")])
             }
         }?
         let spans = spans(sent)?
-        assert sent[0].path == "/v1/logs" && spans.len() == 1
+        assert sent[0].path == "/v1/logs" && spans.len() == 2
+        assert spans[1].status.code is .Ok && spans[1].status.message == "" && spans[1].attributes.is_empty()
         assert spans[0].attributes == [otel.Attribute.str("begin", "a"), otel.Attribute.str("both", "b")]
         assert spans[0].kind is .Server
         assert spans[0].status.code is .Error && spans[0].status.message == "too slow"
@@ -57,22 +59,50 @@ test "a span that outlives an export keeps the fields it began with" {
     }
 }
 
-test "a std.Log layer after Live gets the same logs, under the same span" {
-    let printed = log.Ring.Buffer.new(10)
+test "a std.Log before Live gets the logs it wants, each with its span, and no spans" {
+    let printed = log.Ring.Buffer.with_min_level(10, .Debug)
     defer printed.close()
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
-            provide { Live(config_for(c)), log.Ring(printed) } { std.Log.with_span("work") { std.Log.info("both") } }
+            provide { log.Ring(printed), Live(Config { min_level: .Warn, buffer: 1, ..quiet(c) }) } {
+                std.Log.with_span("work") { for level in [std.log.Level.Trace, .Debug, .Info, .Warn, .Error] { std.Log.log(level, "", level.as_str()) } }
+                // Only the ring wants this level.
+                assert std.Log.enabled(.Debug, "")
+                let unwanted = std.Log.span_at(.Debug, "", .None, "unwanted")
+                assert !unwanted.is_active()
+                unwanted.end()
+            }
         }?
         let records = printed.drain()
-        assert records.len() == 3 && records[1].msg == "both" && log_texts(sent)? == ["both"]
-        let .Some(ctx) = records[1].ctx else { fail NotFound {} }
-        assert ctx.span_id.to_hex() == spans(sent)?[0].context.span_id.to_hex()
+        assert [r.msg.clone() for r in records] == ["debug", "info", "warn", "error"]
+        assert log_texts(sent)? == ["warn"]
+        let spans = spans(sent)?
+        assert spans.len() == 1
+        for r in records { assert r.kind is .Event && r.ctx is .Some(ctx) && ctx.span_id.to_hex() == spans[0].context.span_id.to_hex() }
+
+        // The same with export off, where there are no spans.
+        provide { log.Ring(printed), Live(Config {}) } { std.Log.with_span("work") { std.Log.info("alone"); std.Log.trace("unwanted") } }
+        let alone = printed.drain()
+        assert alone.len() == 1 && alone[0].msg == "alone" && alone[0].ctx is .None
+    }
+}
+
+test "a program that only exports info and above can skip the work for debug logs" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            for (min_level, debug) in [(std.log.Level.Warn, false), (.Info, false), (.Debug, true)] {
+                provide { Live(Config { min_level, ..quiet(c) }) } {
+                    assert std.Log.enabled(.Info, "") && std.Log.enabled(.Debug, "") == debug && !std.Log.enabled(.Trace, "")
+                    std.Log.span_at(.Debug, "", .None, "$min_level").end()
+                }
+            }
+        }?
+        assert [s.name.clone() for s in spans(sent)?] == ["Level.Debug"]
     }
 }
 
 test "tasks that run at the same time keep their spans apart" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 std.tasks.parallel_for(8, { task => for _ in 0..200 {
@@ -89,7 +119,7 @@ test "tasks that run at the same time keep their spans apart" {
 }
 
 test "1,500 spans open at once all arrive" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 let open = Vec.new_linear<std.log.Span>()
@@ -104,7 +134,7 @@ test "1,500 spans open at once all arrive" {
 }
 
 test "logs are grouped into a scope for each target" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 std.Log.log(.Info, "db", "1")
@@ -121,11 +151,12 @@ test "logs are grouped into a scope for each target" {
 }
 
 test "error records the message, and the type when Show starts with one" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)) } {
                 error("charge", PayError.Declined { code: 5 }, [.Uint("order", 13)])
                 error("charge", PayError.Down)
+                error("charge", PayError.Down, [.Str("exception.type", "Mine"), .Str("exception.message", "mine")])
                 for text in ["connection refused", "Connection refused", ""] { error("charge", Plain { text: text.clone() }) }
             }
         }?
@@ -133,30 +164,37 @@ test "error records the message, and the type when Show starts with one" {
         assert number(records[0], 2)? == 17 && find_text(records[0], [5, 1])? == ["charge"]
         assert attributes(records[0], 6)? == ["order=13", "exception.message=PayError.Declined { code: 5 }", "exception.type=PayError.Declined"]
         assert attributes(records[1], 6)? == ["exception.message=PayError.Down", "exception.type=PayError.Down"]
-        assert attributes(records[2], 6)? == ["exception.message=connection refused"]
-        assert attributes(records[3], 6)? == ["exception.message=Connection refused"]
-        assert attributes(records[4], 6)? == ["exception.message="]
+        assert attributes(records[2], 6)? == ["exception.type=Mine", "exception.message=mine"]
+        assert attributes(records[3], 6)? == ["exception.message=connection refused"]
+        assert attributes(records[4], 6)? == ["exception.message=Connection refused"]
+        assert attributes(records[5], 6)? == ["exception.message="]
     }
 }
 
-fn doomed(config: Config) needs { std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } fails { PayError } {
+fn doomed(config: Config) needs { std.Log, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } fails { PayError } {
     provide { Live(config) } { std.Log.with_span("doomed") { fail PayError.Down }? }
 }
 
 test "a failing block is still exported, and its failure reaches the caller" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c => assert (try doomed(quiet(c))) is .Err(PayError.Down) }?
         let spans = spans(sent)?
         assert spans.len() == 1 && spans[0].status.code is .Error
     }
 }
 
-test "without an endpoint the program runs and nothing is recorded" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
-        provide { Live(Config {}) } {
-            assert !std.Log.enabled(.Error, "")
-            std.Log.error("ignored")
-            assert std.Log.with_span("work") { std.Log.span("inner").end(); 42u64 } == 42
-        }
+test "without an endpoint, or disabled, the program runs and nothing is recorded" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            for config in [Config {}, Config { disabled: true, ..quiet(c) }] {
+                provide { Live(config) } {
+                    assert !std.Log.enabled(.Error, "")
+                    std.Log.error("ignored")
+                    count("ignored")
+                    assert std.Log.with_span("work") { std.Log.span("inner").end(); 42u64 } == 42
+                }
+            }
+        }?
+        assert sent.is_empty()
     }
 }

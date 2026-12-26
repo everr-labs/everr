@@ -21,7 +21,7 @@ fn checkout(order: u64) needs { std.Log, everr.Metrics, std.sys.Clock } {
     }
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
     provide { std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("checkout-api")) } {
         for order in 11..=13 { checkout(order) }
     }

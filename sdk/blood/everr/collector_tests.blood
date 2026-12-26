@@ -9,14 +9,16 @@ priv struct Inbox {
     received: Vec<Received> = [],
     /// Answers for the first requests. Later ones get 200.
     replies: Vec<Reply> = [],
+    /// A path that always gets 503.
+    refused: str = "",
     closed: bool = false,
 }
 
 priv struct Collector { port: u16, inbox: std.sync.Shared<std.sync.Mutex<Inbox>> }
 
-priv fn Collector.new(port: u16, move replies: Vec<Reply>) -> Collector {
+priv fn Collector.new(port: u16, move replies: Vec<Reply>, refused: str) -> Collector {
     replies.reverse()
-    Collector { port, inbox: std.sync.Shared.new_mutex(Inbox { replies }) }
+    Collector { port, inbox: std.sync.Shared.new_mutex(Inbox { replies, refused: refused.clone() }) }
 }
 
 /// Sends everything soon, so that a test can wait for it.
@@ -32,11 +34,10 @@ fn quiet(c: Collector) -> Config { Config { flush_ms: 60_000, ..config_for(c) } 
 fn stderr_of(config: Config, body: (Recorder) -> ()) -> str
 needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks } {
     provide { std.sys.Stdio.Capture } {
-        let r = Recorder.new(config)
-        body(r)
-        r.finish()
-        provide { http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } { export_in_scope(r) }
-        Recorder.close(move r)
+        let recorder = std.sync.Shared.new(Recorder.new(config))
+        recorder.with({ r => { body(r); r.finish() } })
+        export_all(recorder)
+        release(move recorder)
         std.sys.Stdio.Capture.stderr_text() ?? "not text"
     }
 }
@@ -70,8 +71,9 @@ priv layer Answers(inbox: std.sync.Shared<std.sync.Mutex<Inbox>>): http.App need
             body: std.compress.gzip.decompress(req.body_bytes(), 1 << 24) ?? [],
         }
         let reply = inbox.with_mutex { mut inbox =>
+            let refused = received.path == inbox.refused
             inbox.received.push(received)
-            inbox.replies.pop() ?? Reply {}
+            if refused { Reply { status: 503 } } else { inbox.replies.pop() ?? Reply {} }
         }
         if reply.delay_ms > 0 { pause(reply.delay_ms) }
         let response = http.Response.bytes(reply.status, move reply.body)
@@ -88,11 +90,11 @@ fn serve(listener: std.os.Fd, c: Collector) needs { std.sys.Net, std.sys.Poll, s
 
 /// Runs `body` with a collector, and returns the requests it got.
 @inline
-fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E, port: u16 = 0) -> Vec<Received>
+fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E, port: u16 = 0, refused: str = "") -> Vec<Received>
 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict, E } {
     let listener = http.listen(port)?
     defer std.sys.Net.close_quiet(move listener)
-    let c = Collector.new(std.sys.Net.local_port(listener)?, move replies)
+    let c = Collector.new(std.sys.Net.local_port(listener)?, move replies, refused)
     defer Collector.release(move c)
     scope {
         let server = fork { serve(listener, c) ?? () }

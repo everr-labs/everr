@@ -5,159 +5,248 @@ priv const BATCH: u64 = 2_048
 priv const REQUEST_MS: u64 = 10_000
 priv const BACKOFF_MS: u64 = 200
 priv const MAX_BACKOFF_MS: u64 = 5_000
-/// How long one batch is retried. Meanwhile new records wait in the buffer.
+/// How long one batch is retried. Meanwhile new records of its signal wait in the buffer.
 priv const RETRY_MS: u64 = 300_000
+/// How long a request can take to notice that the program is ending.
+priv const INTERRUPT_NS: u64 = 50_000_000
+
+@derive(Copy, Eq)
+enum Signal { Logs, Traces, Metrics }
+
+priv const SIGNALS: [Signal; 3] = [.Logs, .Traces, .Metrics]
 
 /// Only the export thread uses this, so it needs no lock.
 struct Exporter {
-    /// Metric values since the program started, each under its `series_key`.
-    totals: Map<str, Series>,
+    outboxes: Vec<Outbox>,
+    /// Metric values since the program started.
+    totals: Map<MetricId, Metric>,
     started_ns: u64,
-    /// Logs and spans the collector will never get.
-    lost: u64 = 0,
-    /// Metric series the latest request for them didn't deliver. The next one has newer totals.
-    stale: u64 = 0,
     /// Why the latest loss happened.
     reason: str = "",
-    /// Why the latest request failed, or `.None` when it worked.
-    failing: Option<str> = .None,
 }
 
+/// What one signal has to send. Each signal has its own, so that one the collector doesn't take
+/// can't hold up the others.
+struct Outbox {
+    signal: Signal,
+    /// Logs or spans taken from the recorder, oldest first. Those before `next` have been in a batch.
+    records: Vec<log.OwnedRecord> = [],
+    next: u64 = 0,
+    batch: Option<Batch> = .None,
+    every_ms: u64,
+    /// When to take from the recorder again.
+    take_ns: u64,
+    /// When there is something to do: send, or take.
+    due_ns: u64,
+    /// When it last sent something.
+    tried_ns: u64 = 0,
+    backoff_ms: u64 = BACKOFF_MS,
+    /// Why the latest request failed, or `.None` when it worked.
+    failing: Option<str> = .None,
+    /// Logs or spans the collector will never get, or the series the latest request didn't deliver.
+    lost: u64 = 0,
+}
+
+/// The request in hand, which the collector hasn't taken or refused yet.
+struct Batch { request: http.ClientRequest, count: u64, give_up_ns: u64 }
+
 priv fn export_thread(move recorder: std.sync.Shared<Recorder>)
+needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
+    export_all(recorder)
+    release(move recorder)
+}
+
+fn export_all(recorder: std.sync.Shared<Recorder>)
 needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
     let https = recorder.with({ r => (r.config.endpoint ?? "").starts_with("https:") })
     // Only this thread uses the client, so what it allows doesn't loosen the program's own.
     let client = http.ClientReactorConfig { allow_http: !https, allow_private_ips: true }
-    provide { http.DnsLookup, http.Client.Reactor(client) } { recorder.with({ r => export_in_scope(r) }) }
-    release(move recorder)
+    provide { http.DnsLookup, Interruptible(recorder), http.Client.Reactor(client) } {
+        recorder.with { r =>
+            let e = Exporter.new(r.config)
+            export_until_asked(r, mut e)
+            export_rest(r, mut e)
+            if undelivered(r, e) is .Some(line) { warn(line) }
+        }
+    }
 }
 
-/// Exports until the program ends, then for `shutdown_ms` at most. Only cancelling its scope stops a
-/// request that is under way, which takes a second task.
-priv fn export_in_scope(r: Recorder) needs { http.Client, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
-    let e = Exporter { totals: Map.new(), started_ns: unix_nanos() }
-    let exporting = std.perf.thread_id()
-    scope {
-        let sending = std.tasks.scope_token()
-        let guard = fork {
-            // A pool that can't start a thread runs this one on the caller's, where waiting would stop the export.
-            if std.perf.thread_id() != exporting {
-                let _ = r.asked.wait_cancel(.None)
-                if !r.done.wait_timeout(std.u64.saturating_mul(r.config.shutdown_ms, 1_000_000)) { sending.cancel() }
-            }
-        }
-        export_until_asked(r, mut e)
-        r.done.notify_all()
-        std.tasks.Task.join_ok(move guard)
+/// Fails the request that is under way at `interrupt_ns`, which would otherwise hold up the exit. The
+/// client waits for everything but DNS here. Its own way to be cancelled takes a task in the
+/// program's pool, which may have no thread to spare.
+priv layer Interruptible(recorder: std.sync.Shared<Recorder>): std.sys.Poll needs { std.sys.Poll, std.sys.Clock } {
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        out.clear()
+        if std.sys.Clock.now() >= recorder.with({ r => r.interrupt_ns.load(.Acquire) }) { fail std.sys.io_of(std.os.ECANCELED, "") }
+        std.sys.Poll.wait(mut p, mut out, .Some(std.num.min(timeout_ns ?? INTERRUPT_NS, INTERRUPT_NS)))?
     }
-    if undelivered(r, e) is .Some(line) { warn(line) }
+    ..
+}
+
+fn Exporter.new(config: Config) -> Exporter needs { std.sys.Clock } {
+    let records_ms = std.num.max(config.flush_ms, 1)
+    let outboxes: Vec<Outbox> = []
+    for signal in SIGNALS {
+        let every_ms = if signal is .Metrics && config.metrics_ms > 0 { config.metrics_ms } else { records_ms }
+        outboxes.push(Outbox { signal, every_ms, take_ns: after_ms(every_ms), due_ns: after_ms(every_ms) })
+    }
+    Exporter { outboxes, totals: Map.new(), started_ns: unix_nanos() }
 }
 
 priv fn export_until_asked(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let records_ms = std.num.max(r.config.flush_ms, 1)
-    let metrics_ms = if r.config.metrics_ms == 0 { records_ms } else { r.config.metrics_ms }
-    let records_due = after_ms(records_ms)
-    let metrics_due = after_ms(metrics_ms)
-    while !r.asked.wait_timeout(std.u64.saturating_sub(std.num.min(records_due, metrics_due), std.sys.Clock.now())) {
-        let now = std.sys.Clock.now()
-        // The next time counts from before the export, so a slow collector doesn't make it later.
-        if now >= records_due { records_due = after_ms(records_ms); export_records(r, mut e) }
-        if now >= metrics_due { metrics_due = after_ms(metrics_ms); export_metrics(r, mut e) }
-    }
-    export_records(r, mut e)
-    export_metrics(r, mut e)
-}
-
-priv fn export_records(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let (logs, spans) = r.take_records()
-    send_records(r, mut e, "logs", logs, encode_logs)
-    send_records(r, mut e, "traces", spans, encode_spans)
-}
-
-priv fn send_records(
-    r: Recorder, mut e: Exporter, signal: str, records: [log.OwnedRecord],
-    encode: ([log.OwnedField], [log.OwnedRecord]) -> Vec<u8>,
-) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let start: u64 = 0
-    while start < records.len() {
-        let batch = records[start..std.num.min(start + BATCH, records.len())]
-        // Encoding a batch that can't be sent anymore would only hold up the exit.
-        let late = std.sys.Clock.now() >= r.deadline_ns.load(.Acquire)
-        let lost = if late { batch.len() } else { deliver(r, mut e, signal, encode(r.config.resource, batch), batch.len(), RETRY_MS) }
-        if lost > 0 { e.lost += lost; e.blame() }
-        let _ = r.waiting.fetch_sub(batch.len(), .Relaxed)
-        start += BATCH
-    }
-}
-
-/// Sends totals since the start. A request that fails is only retried at exit, since otherwise the
-/// next one replaces it.
-priv fn export_metrics(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    r.take_series(mut e.totals)
-    if e.totals.is_empty() { return }
-    let body = encode_metrics(r.config.resource, e.totals, e.started_ns, unix_nanos())
-    let count = e.totals.len()
-    e.stale = deliver(r, mut e, "metrics", move body, count, if r.asked.is_set() { RETRY_MS } else { 0 })
-    if e.stale > 0 { e.blame() }
-}
-
-/// Posts one OTLP request until the collector takes it, refuses it, or `retry_ms` is over. Returns
-/// how many of its `count` items didn't arrive.
-priv fn deliver(r: Recorder, mut e: Exporter, signal: str, move body: Vec<u8>, count: u64, retry_ms: u64) -> u64
-needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let request = new_request(r.config, signal, body)
-    let give_up = after_ms(retry_ms)
-    loop (backoff: u64 = BACKOFF_MS) {
-        let now = std.sys.Clock.now()
-        let deadline = r.deadline_ns.load(.Acquire)
-        if now >= deadline { return count }
-        // `0` would mean no limit.
-        let ms = std.num.min(REQUEST_MS, (deadline - now) / 1_000_000) + 1
-        request.timeout = http.ClientTimeout { connect_ms: ms, headers_ms: ms, total_ms: ms, idle_ms: ms }
-
-        let err = try {
-            let rejected = std.num.min(rejected_count(http.Client.execute(request)?.filter_status_ok()?.body), count)
-            if rejected > 0 { e.fail(r, "the collector rejected $rejected of $count $signal") } else { e.failing = .None }
-            return rejected
-        } catch { err => err }
-        // `export_in_scope` interrupted the request, so the collector did nothing wrong.
-        if err is .Request { kind: .Cancelled, .. } { return count }
-        e.fail(r, "$err")
-
-        let .Some(wait_ms) = retry_delay_ms(err, backoff) else { return count }
-        if std.sys.Clock.now() >= give_up { return count }
-        let next = std.num.min(after_ms(wait_ms), give_up)
-        if next >= r.deadline_ns.load(.Acquire) { return count }
-        let wait_ns = std.u64.saturating_sub(next, std.sys.Clock.now())
-        if r.asked.is_set() {
-            std.sys.Clock.sleep(std.time.Duration { ns: wait_ns.to_i64() })
-        } else if r.asked.wait_timeout(wait_ns) {
-            // The program is ending, which leaves time for short waits only.
-            continue(BACKOFF_MS)
+    loop {
+        let i = e.first_due()
+        if r.asked.wait_timeout(std.u64.saturating_sub(e.outboxes[i].due_ns, std.sys.Clock.now())) { return }
+        if e.outboxes[i].is_empty() {
+            // Counts from before the export, so a slow collector doesn't make the next one later.
+            e.outboxes[i].take_ns = after_ms(e.outboxes[i].every_ms)
+            e.take(r, i)
         }
-        continue(std.num.min(backoff * 2, MAX_BACKOFF_MS))
+        if e.outboxes[i].is_empty() { e.outboxes[i].due_ns = e.outboxes[i].take_ns } else { e.send(r, i, REQUEST_MS) }
     }
 }
 
-/// Remembers why a request failed. Says so on stderr when the one before it didn't, unless the
-/// program is ending, when `undelivered` says it all.
-fn Exporter.fail(mut e: Exporter, r: Recorder, reason: str) needs { std.sys.Stdio } {
-    if e.failing is .None && !r.asked.is_set() { warn("export is failing: $reason") }
-    e.failing = .Some(reason.clone())
+/// Sends what is left until `deadline_ns`. Each request gets an equal share of that time with the
+/// other signals that have something to send, so a signal whose requests hang leaves time for them.
+priv fn export_rest(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    r.interrupt_ns.store(std.u64.MAX, .Release)
+    let deadline = r.deadline_ns.load(.Acquire)
+    for i in 0..e.outboxes.len() {
+        e.take(r, i)
+        // At once, and the one that just had a try goes last.
+        e.outboxes[i].due_ns = e.outboxes[i].tried_ns
+        e.outboxes[i].backoff_ms = BACKOFF_MS
+        // Nothing more is recorded.
+        e.outboxes[i].take_ns = std.u64.MAX
+        if e.outboxes[i].is_empty() { e.outboxes[i].due_ns = std.u64.MAX }
+    }
+    loop {
+        let i = e.first_due()
+        let now = std.sys.Clock.now()
+        if std.num.max(now, e.outboxes[i].due_ns) >= deadline { break }
+        if e.outboxes[i].due_ns > now {
+            std.sys.Clock.sleep(std.time.Duration { ns: (e.outboxes[i].due_ns - now).to_i64() })
+            continue
+        }
+        let sharing = e.outboxes.fold(0u64, { n, o => if o.is_empty() { n } else { n + 1 } })
+        e.send(r, i, (deadline - now) / 1_000_000 / sharing)
+    }
+    for i in 0..e.outboxes.len() {
+        let left = e.outboxes[i].left()
+        if left > 0 { e.lose(i, left) }
+    }
 }
 
-/// Remembers why something was just lost, for the line at the end.
-priv fn Exporter.blame(mut e: Exporter) { e.reason = e.failing.clone() ?? "the program ended before the collector took them" }
+priv fn Exporter.first_due(e: Exporter) -> u64 {
+    let first: u64 = 0
+    for i in 1..e.outboxes.len() { if e.outboxes[i].due_ns < e.outboxes[first].due_ns { first = i } }
+    first
+}
+
+priv fn Outbox.is_empty(o: Outbox) -> bool { o.batch is .None && o.next == o.records.len() }
+
+/// Logs, spans or series that the collector hasn't taken.
+priv fn Outbox.left(o: Outbox) -> u64 { o.records.len() - o.next + match o.batch { .Some(b) => b.count, .None => 0 } }
+
+/// Moves what the recorder has for a signal to its outbox. Metrics are totals since the start, so
+/// newer ones replace a request that is still in hand.
+priv fn Exporter.take(mut e: Exporter, r: Recorder, i: u64) needs { std.sys.Clock } {
+    match e.outboxes[i].signal {
+        .Logs => e.outboxes[i].records.append_move(r.take_logs()),
+        .Traces => e.outboxes[i].records.append_move(r.take_spans()),
+        .Metrics => {
+            r.take_metrics(mut e.totals)
+            if e.totals.is_empty() { return }
+            let count: u64 = 0
+            for metric in e.totals.values_view() { count += metric.series.len() }
+            let body = encode_metrics(r.config.resource, e.totals, e.started_ns, unix_nanos())
+            e.outboxes[i].batch = .Some(Batch { request: new_request(r.config, "metrics", body), count, give_up_ns: after_ms(RETRY_MS) })
+        },
+    }
+}
+
+/// Puts the next records in hand when nothing is.
+priv fn Outbox.load(mut o: Outbox, config: Config) needs { std.sys.Clock } {
+    if o.batch is .Some { return }
+    let end = std.num.min(o.next + BATCH, o.records.len())
+    let records = o.records[o.next..end]
+    let request = if o.signal is .Logs {
+        new_request(config, "logs", encode_logs(config.resource, records))
+    } else {
+        new_request(config, "traces", encode_spans(config.resource, records))
+    }
+    o.batch = .Some(Batch { request, count: end - o.next, give_up_ns: after_ms(RETRY_MS) })
+    o.next = end
+    if o.next == o.records.len() { o.records.clear(); o.next = 0 }
+}
+
+/// Sends the request in hand once, for `limit_ms` at most, and sets when it or the next one is due.
+priv fn Exporter.send(mut e: Exporter, r: Recorder, i: u64, limit_ms: u64) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    e.outboxes[i].load(r.config)
+    e.outboxes[i].tried_ns = std.sys.Clock.now()
+    let .Some(batch) = std.mem.replace(mut e.outboxes[i].batch, .None) else { return }
+    // `0` would mean no limit.
+    let ms = std.num.min(REQUEST_MS, limit_ms) + 1
+    batch.request.timeout = http.ClientTimeout { connect_ms: ms, headers_ms: ms, total_ms: ms, idle_ms: ms }
+    let retry = match try { http.Client.execute(batch.request)?.filter_status_ok()? } {
+        .Ok(response) => {
+            let rejected = std.num.min(rejected_count(response.body), batch.count)
+            if rejected > 0 { e.fail(r, i, "the collector rejected $rejected of ${batch.count} ${e.outboxes[i].signal.name()}") } else { e.outboxes[i].failing = .None }
+            e.settle(r, i, batch.count, rejected)
+            return
+        },
+        .Err(err) => {
+            // A request this thread interrupted says nothing about the collector.
+            if std.sys.Clock.now() < r.interrupt_ns.load(.Acquire) { e.fail(r, i, "$err") }
+            retry_delay_ms(err, e.outboxes[i].backoff_ms)
+        },
+    }
+    // While the program runs, the next metrics replace these.
+    let replaced = e.outboxes[i].signal is .Metrics && !r.asked.is_set()
+    let .Some(wait_ms) = retry else { e.settle(r, i, batch.count, batch.count); return }
+    if replaced || std.sys.Clock.now() >= batch.give_up_ns { e.settle(r, i, batch.count, batch.count); return }
+    e.outboxes[i].due_ns = std.num.min(after_ms(wait_ms), batch.give_up_ns)
+    e.outboxes[i].backoff_ms = std.num.min(e.outboxes[i].backoff_ms * 2, MAX_BACKOFF_MS)
+    e.outboxes[i].batch = .Some(batch)
+}
+
+/// Is done with a request that had `count` items, `lost` of which the collector will never get.
+priv fn Exporter.settle(mut e: Exporter, r: Recorder, i: u64, count: u64, lost: u64) {
+    match e.outboxes[i].signal {
+        .Logs => { let _ = r.logs_waiting.value.fetch_sub(count, .Relaxed) },
+        .Traces => { let _ = r.spans_waiting.value.fetch_sub(count, .Relaxed) },
+        // The next request has these series again.
+        .Metrics => e.outboxes[i].lost = 0,
+    }
+    if lost > 0 { e.lose(i, lost) }
+    e.outboxes[i].backoff_ms = BACKOFF_MS
+    // The next batch waits for its turn after the signals that were due before it.
+    e.outboxes[i].due_ns = if e.outboxes[i].is_empty() { e.outboxes[i].take_ns } else { e.outboxes[i].tried_ns }
+}
+
+priv fn Exporter.lose(mut e: Exporter, i: u64, count: u64) {
+    if e.outboxes[i].signal is .Metrics { e.outboxes[i].lost = count } else { e.outboxes[i].lost += count }
+    e.reason = e.outboxes[i].failing.clone() ?? "the program ended before the collector took them"
+}
+
+/// Remembers why a request failed. Says so on stderr when no signal was failing yet, unless the
+/// program is ending, when `undelivered` says it all.
+fn Exporter.fail(mut e: Exporter, r: Recorder, i: u64, reason: str) needs { std.sys.Stdio } {
+    if !r.asked.is_set() && e.outboxes.all({ o => o.failing is .None }) { warn("export is failing: $reason") }
+    e.outboxes[i].failing = .Some(reason.clone())
+}
 
 /// The line for stderr at the end, or `.None` when the collector got everything.
 priv fn undelivered(r: Recorder, e: Exporter) -> Option<str> {
     let dropped = r.dropped.load(.Relaxed)
-    let failed = e.lost + e.stale
+    let failed = e.outboxes.fold(0u64, { sum, o => sum + o.lost })
     let total = dropped + failed
     if total == 0 { return .None }
     let why = if dropped == 0 { e.reason.clone() } else if failed == 0 { "the buffer was full" } else { "$dropped because the buffer was full, $failed because ${e.reason}" }
     .Some("lost $total ${if total == 1 { "record" } else { "records" }}: $why")
 }
+
+priv fn Signal.name(s: Signal) -> str { match s { .Logs => "logs", .Traces => "traces", .Metrics => "metrics" } }
 
 priv fn new_request(config: Config, signal: str, body: Vec<u8>) -> http.ClientRequest {
     let base = (config.endpoint ?? "").clone()

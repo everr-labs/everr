@@ -8,7 +8,7 @@ fn insert(id: i64) needs { sql.Db } fails { sql.Error } {
 }
 
 test "a statement gets a client span named after its operation and table" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)), sql.sqlite.Memory, Sql } {
                 sql.exec_script("$CREATE_ORDERS; INSERT INTO orders VALUES (1, 'hunter2')")?
@@ -53,7 +53,7 @@ fn batch(ids: [i64]) needs { sql.Db } fails { sql.Error } {
 test "a batch gets one span, and reaches the database as a batch" {
     let calls = std.sync.Shared.new_mutex<Vec<str>>([])
     defer std.sync.Shared.release_mutex(move calls)
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)), sql.sqlite.Memory, Native(calls), Sql } {
                 sql.exec_script(CREATE_ORDERS)?
@@ -91,7 +91,7 @@ fn abandon() needs { sql.Db } fails { sql.Error } { sql.tx() { mut _tx => fail s
 test "a transaction with savepoints works as without the layer, with a span for each step" {
     let calls = std.sync.Shared.new_mutex<Vec<str>>([])
     defer std.sync.Shared.release_mutex(move calls)
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)), sql.sqlite.Memory, Native(calls), Sql } {
                 sql.exec_script(CREATE_ORDERS)?
@@ -135,7 +135,7 @@ test "a summary never holds more than an operation and a plain table name" {
         ("NOTIFY hunter2", "postgresql"),
         ("", "postgresql"),
     ]
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(quiet(c)), sql.Recorder(.Postgres), Sql } {
                 for case in cases { let _ = try sql.exec(case.0, []) }
@@ -147,7 +147,7 @@ test "a summary never holds more than an operation and a plain table name" {
 }
 
 test "a long statement is cut, between two characters" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             let statement = "SELECT ?"
             while statement.len() < 20_000 { statement.push(", \u{20ac}") }
@@ -159,7 +159,7 @@ test "a long statement is cut, between two characters" {
 }
 
 test "without export the layers only pass calls through" {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         provide { Live(Config {}), Notes, HttpServer, http.Client.Stub(stub(200)), HttpClient, sql.Recorder(.Sqlite), Sql } {
             let request = http.ClientRequest.get("https://a.example.com/")
             let _ = http.Client.execute_all([request.clone()], 0)
