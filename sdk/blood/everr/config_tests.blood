@@ -11,17 +11,13 @@ fn header(config: Config, name: str) -> str {
     ""
 }
 
-fn error_of(config: Config) -> str needs { std.sys.Clock, std.sys.Random } {
-    try { Telemetry.close(Telemetry.new(config.clone())?); "none" } catch { std.os.Errno { .. } => "no randomness", e => "$e" }
-}
-
 test "from_env reads the endpoint, resource, headers and metric interval" {
-    provide { std.sys.Env.Test } {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", "https://ingest.example.com")
         std.sys.Env.Test.set("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment.name=dev, team=a%2Cb%3Dc,")
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_HEADERS", "X-One=1,X-Two=two%20words")
         std.sys.Env.Test.set("OTEL_METRIC_EXPORT_INTERVAL", "1500")
-        let config = Config.from_env("shop")?
+        let config = Config.from_env("shop")
         assert config.endpoint == .Some("https://ingest.example.com")
         assert attribute(config, "service.name") == "shop"
         assert attribute(config, "deployment.environment.name") == "dev"
@@ -29,67 +25,90 @@ test "from_env reads the endpoint, resource, headers and metric interval" {
         assert header(config, "X-One") == "1"
         assert header(config, "X-Two") == "two words"
         assert config.metrics_ms == 1_500
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }
 
 test "service.name comes from OTEL_SERVICE_NAME, then OTEL_RESOURCE_ATTRIBUTES, then the argument" {
-    provide { std.sys.Env.Test } {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
-        assert attribute(Config.from_env("argument")?, "service.name") == "argument"
+        assert attribute(Config.from_env("argument"), "service.name") == "argument"
         std.sys.Env.Test.set("OTEL_RESOURCE_ATTRIBUTES", "service.name=resource")
-        assert attribute(Config.from_env("argument")?, "service.name") == "resource"
+        assert attribute(Config.from_env("argument"), "service.name") == "resource"
         std.sys.Env.Test.set("OTEL_SERVICE_NAME", "variable")
-        assert attribute(Config.from_env("argument")?, "service.name") == "variable"
+        assert attribute(Config.from_env("argument"), "service.name") == "variable"
     }
 }
 
 test "export is off without an endpoint, or with OTEL_SDK_DISABLED" {
-    provide { std.sys.Env.Test } {
-        assert Config.from_env("shop")?.endpoint is .None
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        assert Config.from_env("shop").endpoint is .None
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
         std.sys.Env.Test.set("OTEL_SDK_DISABLED", "TRUE")
-        assert Config.from_env("shop")?.endpoint is .None
+        assert Config.from_env("shop").endpoint is .None
         std.sys.Env.Test.set("OTEL_SDK_DISABLED", "false")
-        assert Config.from_env("shop")?.endpoint is .Some(_)
+        assert Config.from_env("shop").endpoint is .Some(_)
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }
 
 test "EVERR_INGEST_KEY sets Authorization unless a header already does" {
-    provide { std.sys.Env.Test } {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
         std.sys.Env.Test.set("EVERR_INGEST_KEY", "ek_secret")
-        assert header(Config.from_env("shop")?, "Authorization") == "Bearer ek_secret"
+        assert header(Config.from_env("shop"), "Authorization") == "Bearer ek_secret"
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Basic%20abc")
-        let config = Config.from_env("shop")?
+        let config = Config.from_env("shop")
         assert config.headers.len() == 1
         assert header(config, "authorization") == "Basic abc"
     }
 }
 
-test "a malformed variable is named without its value" {
-    provide { std.sys.Env.Test } {
+/// The settings with one more variable set to `value`, which stderr must name but not show.
+fn with_bad(name: str, value: str) -> Config fails { std.Malformed } {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
         std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
-        std.sys.Env.Test.set("OTEL_EXPORTER_OTLP_HEADERS", "Authorization Bearer secret")
-        let shown = try { "${Config.from_env("shop")?}" } catch { e => "$e" }
-        assert shown == "ConfigError.InvalidVariable { name: OTEL_EXPORTER_OTLP_HEADERS }"
+        std.sys.Env.Test.set(name, value)
+        let config = Config.from_env("shop")
+        let said = std.sys.Stdio.Capture.stderr_text()?
+        assert said.starts_with("everr: ") && said.contains(name) && said.trim().lines().len() == 1
+        assert !said.contains("hunter2")
+        config
     }
 }
 
-test "header values stay out of Show and errors" {
-    provide { std.sys.Host } {
-        let good = Config { headers: [Header { name: "Authorization", value: std.Redacted.new("Bearer secret") }] }
-        assert "$good".contains("Authorization") && !"$good".contains("secret")
-        assert error_of(good) == "none"
-        let bad = Config { headers: [Header { name: "X-Key", value: std.Redacted.new("secret\r\nX: y") }] }
-        assert error_of(bad) == "ConfigError.InvalidHeader { name: X-Key }"
+test "a malformed attribute list or interval is named, and ignored" {
+    for value in ["hunter2", "team=%zzhunter2", "=hunter2"] {
+        let config = with_bad("OTEL_RESOURCE_ATTRIBUTES", value)?
+        assert config.endpoint is .Some && config.resource.len() == 1
     }
+    let config = with_bad("OTEL_METRIC_EXPORT_INTERVAL", "hunter2")?
+    assert config.endpoint is .Some && config.metrics_ms == 60_000
 }
 
-test "a bad endpoint is refused" {
-    provide { std.sys.Host } {
-        for endpoint in ["localhost:4318", "ftp://example.com", "http://user:secret@example.com", "https://example.com?key=secret", "https://example.com#x"] {
-            assert error_of(Config { endpoint: .Some(endpoint.clone()) }) == "ConfigError.InvalidEndpoint"
+test "a bad endpoint or header is named, and turns export off" {
+    for endpoint in ["hunter2:4318", "ftp://hunter2", "http://user:hunter2@example.com", "https://example.com?key=hunter2", "https://example.com#hunter2"] {
+        assert with_bad("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)?.endpoint is .None
+    }
+    for headers in ["Authorization hunter2", "X-Key=hunter2%0d%0aX: y"] {
+        assert with_bad("OTEL_EXPORTER_OTLP_HEADERS", headers)?.endpoint is .None
+    }
+    assert with_bad("EVERR_INGEST_KEY", "hunter2\nX: y")?.endpoint is .None
+}
+
+test "a program runs with settings it can't export with" {
+    let bad_header = Header { name: "X-Key", value: std.Redacted.new("hunter2\r\nX: y") }
+    let cases = [Config { endpoint: .Some("hunter2") }, Config { endpoint: .Some("http://localhost:4318"), headers: [bad_header] }]
+    for config in cases {
+        let said = problem(config) ?? ""
+        assert !said.is_empty() && !said.contains("hunter2") && !"$config".contains("hunter2\r")
+    }
+    provide { std.sys.Host, std.sys.Threads.Denied, std.tasks.PoolTasks } {
+        for config in [Config { endpoint: .Some("hunter2") }, Config { endpoint: .Some("http://localhost:4318") }] {
+            provide { Live(config) } {
+                assert !std.Log.enabled(.Error, "")
+                std.Log.with_span("work") { std.Log.error("ignored"); count("ignored") }
+            }
         }
-        assert error_of(Config { endpoint: .Some("https://example.com/otlp/") }) == "none"
     }
 }

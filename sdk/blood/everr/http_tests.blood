@@ -18,21 +18,19 @@ layer Notes: http.App needs { std.Log } {
 }
 
 test "a request gets a server span named after its route, in its caller's trace" {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
         let sent = collect([]) { c =>
-            let t = Telemetry.new(quiet(c))?
-            defer Telemetry.close(move t)
-            run(t) { provide { Exporter(t), Notes, HttpServer } {
+            provide { Live(quiet(c)), Notes, HttpServer } {
                 let headers = "Host: notes.example.com:8080\r\nUser-Agent: tester/1\r\nCookie: hunter2\r\ntraceparent: $PARENT\r\n"
                 let response = http.call(.Get, "/notes/7?token=hunter2", headers, "hunter2")
                 assert response.status == 200
-            } }
+            }
         }?
         let span = spans(sent)?[0]
         assert span.name == "GET /notes/{id}" && span.kind is .Server && span.status == otel.SpanStatus.unset()
         assert "00-${span.context.trace_id.to_hex()}-${span.parent_span_id.to_hex()}-01" == PARENT
         assert described(span) == [
-            "http.request.method=GET", "url.path=/notes/7", "url.scheme=http", "network.protocol.version=1.1", "http.route=/notes/{id}",
+            "url.path=/notes/7", "http.request.method=GET", "url.scheme=http", "network.protocol.version=1.1", "http.route=/notes/{id}",
             "server.address=notes.example.com", "server.port=8080", "user_agent.original=tester/1", "http.response.status_code=200",
         ]
         assert find(bodies(sent, "logs")[0], [1, 2, 2, 10])? == [span.context.span_id.to_bytes().to_vec()]
@@ -41,27 +39,25 @@ test "a request gets a server span named after its route, in its caller's trace"
 }
 
 test "a server span is an error for a 5xx, and names only a route that matched" {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
         let sent = collect([]) { c =>
-            let t = Telemetry.new(quiet(c))?
-            defer Telemetry.close(move t)
-            run(t) { provide { Exporter(t), Notes, HttpServer } {
+            provide { Live(quiet(c)), Notes, HttpServer } {
                 let _ = http.call(.Get, "/broken", "X-Forwarded-Proto: https\r\nX-Forwarded-Host: example.com\r\n")
                 let _ = http.call(.Get, "/private")
                 let _ = http.call(.Get, "/nowhere")
                 let _ = http.call(.Query, "/search")
-            } }
+            }
         }?
         let spans = spans(sent)?
         assert [s.name.clone() for s in spans] == ["GET /broken", "GET /private", "GET", "QUERY /search"]
         assert [s.status.code is .Error for s in spans] == [true, false, false, false]
         assert spans.all({ s => s.status.message == "" })
         assert described(spans[0]) == [
-            "http.request.method=GET", "url.path=/broken", "url.scheme=https", "network.protocol.version=1.1", "http.route=/broken",
+            "url.path=/broken", "http.request.method=GET", "url.scheme=https", "network.protocol.version=1.1", "http.route=/broken",
             "server.address=example.com", "server.port=443", "http.response.status_code=503", "error.type=503",
         ]
         assert described(spans[2]) == [
-            "http.request.method=GET", "url.path=/nowhere", "url.scheme=http", "network.protocol.version=1.1",
+            "url.path=/nowhere", "http.request.method=GET", "url.scheme=http", "network.protocol.version=1.1",
             "server.address=localhost", "server.port=80", "http.response.status_code=404",
         ]
     }
@@ -74,19 +70,17 @@ fn checkout(charge: http.ClientRequest) needs { http.Client, std.Log } fails { h
 }
 
 test "a request gets a client span, and carries it to the server" {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
         let traceparent = ""
         let sent = collect([]) { c =>
-            let t = Telemetry.new(quiet(c))?
-            defer Telemetry.close(move t)
-            run(t) { provide { Exporter(t), http.Client.Stub(stub(200)), HttpClient } {
+            provide { Live(quiet(c)), http.Client.Stub(stub(200)), HttpClient } {
                 let request = http.ClientRequest.post("https://pay.example.com/charges?card=hunter2#hunter2").with_bearer("hunter2")?.with_text_body("hunter2")
                 checkout(request)?
                 let received = http.ClientStubCtrl.requests()[0].clone()
                 traceparent = received.headers.get("traceparent") ?? ""
                 assert received == request.with_header("traceparent", traceparent)?
                 assert http.ClientStubCtrl.open_body_count() == 0
-            } }
+            }
         }?
         let (span, outer) = (spans(sent)?[0].clone(), spans(sent)?[1].clone())
         assert span.name == "POST" && span.kind is .Client && span.status == otel.SpanStatus.unset()
@@ -101,14 +95,12 @@ test "a request gets a client span, and carries it to the server" {
 }
 
 test "a failed request ends its client span with an error.type that holds no secret" {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
         let kinds: Vec<http.RequestError> = [
             .Timeout { phase: .Header }, .Dns { host: "hunter2", detail: "hunter2" }, .Downgrade { target: "http://hunter2" }, .Cancelled,
         ]
         let sent = collect([]) { c =>
-            let t = Telemetry.new(quiet(c))?
-            defer Telemetry.close(move t)
-            run(t) { provide { Exporter(t), http.Client.Stub(stub(404)), HttpClient } {
+            provide { Live(quiet(c)), http.Client.Stub(stub(404)), HttpClient } {
                 for url in ["https://a.example.com/x?hunter2", "https://hunter2:hunter2@a.example.com/", "https://a.example.com:hunter2/", "hunter2"] {
                     let answered = try { http.Client.open(http.ClientRequest.get(url))?.close()? }
                     assert answered.is_ok() == url.starts_with("https://a.example.com/")
@@ -118,7 +110,7 @@ test "a failed request ends its client span with an error.type that holds no sec
                     let failure = try http.Client.get("https://a.example.com/x?hunter2")
                     assert failure is .Err(.Request { kind: got, .. }) && got == kind
                 }
-            } }
+            }
         }?
         let spans = spans(sent)?
         let errors = [s.attributes[s.attributes.len() - 1].value.clone() for s in spans]
@@ -142,18 +134,16 @@ layer Batches(seen: std.sync.Shared<std.sync.Mutex<Vec<(u64, u64)>>>): http.Clie
 test "a batch of requests stays one batch, in one span that every request carries" {
     let seen = std.sync.Shared.new_mutex<Vec<(u64, u64)>>([])
     defer std.sync.Shared.release_mutex(move seen)
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
         let carried: Vec<str> = []
         let sent = collect([]) { c =>
-            let t = Telemetry.new(quiet(c))?
-            defer Telemetry.close(move t)
-            run(t) { provide { Exporter(t), http.Client.Stub(stub(200)), Batches(seen), HttpClient } {
+            provide { Live(quiet(c)), http.Client.Stub(stub(200)), Batches(seen), HttpClient } {
                 http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Exact { path: "/busy" }, 429, ""))
                 let requests = [http.ClientRequest.get(url) for url in ["http://a.example.com/", "http://a.example.com/busy", "hunter2"]]
                 let results = http.Client.execute_all(requests, 2)
                 assert [r.is_ok() for r in results] == [true, true, false]
                 for r in http.ClientStubCtrl.requests() { carried.push(r.headers.get("traceparent") ?? "") }
-            } }
+            }
         }?
         assert seen.with_mutex({ seen => seen.clone() }) == [(3, 2)]
         let spans = spans(sent)?
@@ -162,5 +152,79 @@ test "a batch of requests stays one batch, in one span that every request carrie
         let own = "00-${spans[0].context.trace_id.to_hex()}-${spans[0].context.span_id.to_hex()}-01"
         assert carried.len() == 3 && carried.all({ traceparent => traceparent == own })
         assert !sent_text(sent, "hunter2")
+    }
+}
+
+test "durations have the conventions' attributes, and no path or URL" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)), Notes, HttpServer, http.Client.Stub(stub(200)), HttpClient } {
+                for id in 0..3 { let _ = http.call(.Get, "/notes/$id") }
+                let _ = http.call(.Get, "/broken")
+                for id in 0..2 { let _ = http.Client.execute(http.ClientRequest.get("https://pay.example.com/charges/$id"))? }
+                http.ClientStubCtrl.set_default_reply(.Some(.Err { kind: .Timeout { phase: .Header } }))
+                let _ = try http.Client.get("https://pay.example.com/charges/9")
+            }
+        }?
+        let server = points(sent, "http.server.request.duration", 9)?
+        assert server.len() == 2 && number(server[0], 4)? + number(server[1], 4)? == 4
+        let shared: Vec<str> = ["http.request.method=GET", "url.scheme=http", "network.protocol.version=1.1"]
+        for point in server {
+            let ok = number(point, 4)? == 3
+            let rest: Vec<str> = if ok { ["http.route=/notes/{id}", "http.response.status_code=200"] } else { ["http.route=/broken", "http.response.status_code=503", "error.type=503"] }
+            let recorded = attributes(point, 9)?
+            assert recorded[..3] == shared[..] && recorded[3..] == rest[..]
+        }
+        let client = points(sent, "http.client.request.duration", 9)?
+        let (answered, failed) = if number(client[0], 4)? == 2 { (client[0].clone(), client[1].clone()) } else { (client[1].clone(), client[0].clone()) }
+        assert client.len() == 2 && number(answered, 4)? == 2 && number(failed, 4)? == 1
+        assert attributes(answered, 9)? == ["http.request.method=GET", "server.address=pay.example.com", "server.port=443", "http.response.status_code=200"]
+        assert attributes(failed, 9)? == ["http.request.method=GET", "server.address=pay.example.com", "server.port=443", "error.type=Timeout"]
+        assert packed(answered, 7)?.map({ bits => std.f64.from_bits(bits) }) == [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0]
+    }
+}
+
+/// Answers by calling another service, which should get the caller's trace.
+layer Gateway: http.App needs { http.Client, std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/gateway", 0)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        std.Log.info("calling")
+        let _ = try http.Client.get("https://a.example.com/")
+        http.Response.text(200, "${req.route_id}")
+    }
+}
+
+test "a trace its caller didn't sample isn't exported, but goes on with the flag off" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+        let carried = ""
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)), http.Client.Stub(stub(200)), HttpClient, Gateway, HttpServer } {
+                let _ = http.call(.Get, "/gateway", "traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00\r\n")
+                carried = http.ClientStubCtrl.requests()[0].headers.get("traceparent") ?? ""
+            }
+        }?
+        assert bodies(sent, "traces").is_empty()
+        assert carried.starts_with("00-0af7651916cd43dd8448eb211c80319c-") && carried.ends_with("-00")
+        assert !carried.contains("b7ad6b7169203331")
+        let record = find(bodies(sent, "logs")[0], [1, 2, 2])?[0]
+        let .Some(ctx) = std.log.parse_traceparent(carried) else { fail NotFound {} }
+        assert find(record, [9])?[0] == ctx.trace_id.to_bytes().to_vec() && number(record, 8)? == 0
+    }
+}
+
+test "min_level leaves out logs only, not spans or traceparent" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+        let carried = ""
+        let sent = collect([]) { c =>
+            provide { Live(Config { min_level: .Warn, ..quiet(c) }), http.Client.Stub(stub(200)), HttpClient, Gateway, HttpServer } {
+                let _ = http.call(.Get, "/gateway")
+                std.Log.warn("kept")
+                carried = http.ClientStubCtrl.requests()[0].headers.get("traceparent") ?? ""
+            }
+        }?
+        assert log_texts(sent)? == ["kept"]
+        let spans = spans(sent)?
+        assert [s.name.clone() for s in spans] == ["GET", "GET /gateway"]
+        assert carried == "00-${spans[0].context.trace_id.to_hex()}-${spans[0].context.span_id.to_hex()}-01"
     }
 }

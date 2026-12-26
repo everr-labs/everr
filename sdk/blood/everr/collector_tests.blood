@@ -3,7 +3,7 @@ namespace everr
 
 priv struct Received { path: str, authorization: str, at_ns: u64, body: Vec<u8> }
 
-priv struct Reply { status: u16 = 200, headers: str = "", body: Vec<u8> = [] }
+priv struct Reply { status: u16 = 200, headers: str = "", body: Vec<u8> = [], delay_ms: i64 = 0 }
 
 priv struct Inbox {
     received: Vec<Received> = [],
@@ -27,13 +27,38 @@ fn config_for(c: Collector) -> Config {
 /// Sends everything once, at the end.
 fn quiet(c: Collector) -> Config { Config { flush_ms: 60_000, ..config_for(c) } }
 
+/// Exports what `body` records on the test's own thread, and returns what that prints to stderr.
+/// The thread of `Live` prints to the real one, which a test can't read.
+fn stderr_of(config: Config, body: (Recorder) -> ()) -> str
+needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks } {
+    provide { std.sys.Stdio.Capture } {
+        let r = Recorder.new(config)
+        body(r)
+        r.finish()
+        provide { http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } { export_in_scope(r) }
+        Recorder.close(move r)
+        std.sys.Stdio.Capture.stderr_text() ?? "not text"
+    }
+}
+
 /// Waits for `count` requests, for at most 5 seconds.
 fn wait_for(c: Collector, count: u64) needs { std.sys.Clock } {
     for _ in 0..1_000 {
         if c.inbox.with_mutex({ inbox => inbox.received.len() }) >= count { return }
-        std.sys.Clock.sleep(std.time.millis(5))
+        pause(5)
     }
 }
+
+/// Waits for `count` logs, for at most 10 seconds.
+fn wait_for_logs(c: Collector, count: u64) needs { std.sys.Clock } {
+    for _ in 0..1_000 {
+        if c.inbox.with_mutex({ inbox => (log_texts(inbox.received) ?? []).len() }) >= count { return }
+        pause(10)
+    }
+}
+
+/// For what has no event to wait on: a collector that is away, or a request that must not come.
+fn pause(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
 
 priv layer Answers(inbox: std.sync.Shared<std.sync.Mutex<Inbox>>): http.App needs { std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { let _ = b.len() }
@@ -48,6 +73,7 @@ priv layer Answers(inbox: std.sync.Shared<std.sync.Mutex<Inbox>>): http.App need
             inbox.received.push(received)
             inbox.replies.pop() ?? Reply {}
         }
+        if reply.delay_ms > 0 { pause(reply.delay_ms) }
         let response = http.Response.bytes(reply.status, move reply.body)
         response.headers = move reply.headers
         response
@@ -62,21 +88,21 @@ fn serve(listener: std.os.Fd, c: Collector) needs { std.sys.Net, std.sys.Poll, s
 
 /// Runs `body` with a collector, and returns the requests it got.
 @inline
-fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E) -> Vec<Received>
+fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E, port: u16 = 0) -> Vec<Received>
 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict, E } {
-    let listener = http.listen(0)?
+    let listener = http.listen(port)?
     defer std.sys.Net.close_quiet(move listener)
     let c = Collector.new(std.sys.Net.local_port(listener)?, move replies)
     defer Collector.release(move c)
     scope {
         let server = fork { serve(listener, c) ?? () }
-        defer stop(c, move server)
+        defer stop_serving(c, move server)
         body(c)?
     }
     c.inbox.with_mutex { mut inbox => std.mem.replace(mut inbox.received, []) }
 }
 
-fn stop(c: Collector, move server: std.tasks.Task<(), std.tasks.NoError>) needs { std.tasks.Tasks } {
+fn stop_serving(c: Collector, move server: std.tasks.Task<(), std.tasks.NoError>) needs { std.tasks.Tasks } {
     c.inbox.with_mutex { mut inbox => inbox.closed = true }
     std.tasks.Task.join_ok(move server)
 }
@@ -99,6 +125,22 @@ fn spans(received: [Received]) -> Vec<otel.SpanData> fails { otel.Error } {
         }
     }
     out
+}
+
+/// The text of every log, in the order it arrived.
+fn log_texts(received: [Received]) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for body in bodies(received, "logs") { out.append_move(find_text(body, [1, 2, 2, 5, 1])?) }
+    out
+}
+
+/// The points of the metric `name` in the last request, whose data is in `kind`.
+fn points(received: [Received], name: str, kind: u32) -> Vec<Vec<u8>> fails { proto.Error, std.Malformed } {
+    let requests = bodies(received, "metrics")
+    for metric in find(requests[requests.len() - 1], [1, 2, 2])? {
+        if find_text(metric, [1])? == [name.clone()] { return find(metric, [kind, 1])? }
+    }
+    []
 }
 
 /// `key=value` for each attribute of `span`, in the order they were recorded.

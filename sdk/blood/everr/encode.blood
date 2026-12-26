@@ -13,7 +13,7 @@ priv fn encode_logs(resource: [log.OwnedField], records: [log.OwnedRecord]) -> V
     encode_records(resource, records, { mut w, record => write_log(mut w, record) })
 }
 
-/// `ExportTraceServiceRequest`. Each record is a `SpanEnd` that also has the span's first fields.
+/// `ExportTraceServiceRequest`.
 priv fn encode_spans(resource: [log.OwnedField], records: [log.OwnedRecord]) -> Vec<u8> {
     encode_records(resource, records, { mut w, record => write_span(mut w, record) })
 }
@@ -98,71 +98,52 @@ priv fn last_str(fields: [log.OwnedField], key: str) -> Option<view str> from { 
     .None
 }
 
-/// `ExportMetricsServiceRequest`, and how many points it has. Registered names and labels are
-/// indexes into `instruments`.
-priv fn encode_metrics(resource: [log.OwnedField], families: [metrics.MetricFamily], instruments: [Instrument], start: u64, now: u64) -> (Vec<u8>, u64) {
+/// `ExportMetricsServiceRequest`, with one metric for all the series that share its name.
+priv fn encode_metrics(resource: [log.OwnedField], totals: Map<str, Series>, start: u64, now: u64) -> Vec<u8> {
     let w = proto.Writer.new()
-    let points: u64 = 0
     let envelope = w.begin_message(1)
     write_resource(mut w, resource)
     let scope = w.begin_message(2)
-    for family in families {
-        let instrument = instruments[index(family.name)]
+    let order = [i for i in 0..totals.len()]
+    order.sort_by({ a, b => totals.keys_view()[a].cmp(totals.keys_view()[b]) })
+    let all = totals.values_view()
+    let from: u64 = 0
+    while from < order.len() {
+        let first = all[order[from]]
+        let to = from + 1
+        while to < order.len() && all[order[to]].kind == first.kind && all[order[to]].name == first.name && all[order[to]].unit == first.unit { to += 1 }
         let metric = w.begin_message(2)
-        w.string(1, instrument.name)
-        w.string(2, instrument.description)
-        w.string(3, instrument.unit)
-        let kind: proto.FieldNumber = match family.kind { .Gauge => 5, .Counter => 7, .Histogram => 9 }
+        w.string(1, first.name)
+        w.string(3, first.unit)
+        let kind: proto.FieldNumber = match first.kind { .Gauge => 5, .Count => 7, .Histogram => 9 }
         let data = w.begin_message(kind)
-        for sample in family.samples {
-            let point = w.begin_message(1)
-            write_labels(mut w, 7, sample.labels, instrument)
-            w.fixed64(2, start)
-            w.fixed64(3, now)
-            w.present_double(4, sample.value)
-            w.end_message(1, point)
-        }
-        for sample in family.histograms {
-            let point = w.begin_message(1)
-            write_labels(mut w, 9, sample.labels, instrument)
-            w.fixed64(2, start)
-            w.fixed64(3, now)
-            w.fixed64(4, sample.snapshot.count)
-            w.present_double(5, sample.snapshot.sum)
-            w.packed_fixed64(6, bucket_counts(sample.snapshot))
-            w.packed_double(7, sample.snapshot.bounds)
-            w.end_message(1, point)
-        }
-        if !(family.kind is .Gauge) { w.enum_i32(2, CUMULATIVE) }
-        w.bool(3, family.kind is .Counter)
+        for i in order[from..to] { write_point(mut w, all[i], start, now) }
+        if !(first.kind is .Gauge) { w.enum_i32(2, CUMULATIVE) }
+        w.bool(3, first.kind is .Count)
         w.end_message(kind, data)
         w.end_message(2, metric)
-        points += family.samples.len() + family.histograms.len()
+        from = to
     }
     w.end_message(2, scope)
     w.end_message(1, envelope)
-    (w.finish(), points)
+    w.finish()
 }
 
-/// The number in `m<number>` or `a<number>`.
-priv fn index(name: str) -> u64 { std.num.parse_u64(name[1..]) ?? 0 }
-
-priv fn write_labels(mut w: proto.Writer, field: proto.FieldNumber, labels: [metrics.Label], instrument: Instrument) {
-    let fields: Vec<log.OwnedField> = []
-    for label in labels { fields.push(log.OwnedField.str(instrument.attribute_keys[index(label.name)], label.value)) }
-    write_attributes(mut w, field, fields)
-}
-
-/// Counts for each bucket, the one above the last bound included. The snapshot's add up as they go.
-priv fn bucket_counts(snapshot: metrics.HistogramSnapshot) -> Vec<u64> {
-    let counts: Vec<u64> = []
-    let below: u64 = 0
-    for total in snapshot.cumulative_counts {
-        counts.push(total - below)
-        below = total
+/// A `HistogramDataPoint` or a `NumberDataPoint`, which share the first fields only.
+priv fn write_point(mut w: proto.Writer, series: Series, start: u64, now: u64) {
+    let point = w.begin_message(1)
+    write_attributes(mut w, if series.kind is .Histogram { 9 } else { 7 }, series.attributes)
+    w.fixed64(2, start)
+    w.fixed64(3, now)
+    if series.kind is .Histogram {
+        w.fixed64(4, series.buckets.fold(0u64, { sum, n => sum + n }))
+        w.present_double(5, series.value)
+        w.packed_fixed64(6, series.buckets)
+        w.packed_double(7, series.bounds)
+    } else {
+        w.present_double(4, series.value)
     }
-    counts.push(snapshot.count - below)
-    counts
+    w.end_message(1, point)
 }
 
 priv fn write_resource(mut w: proto.Writer, attributes: [log.OwnedField]) {

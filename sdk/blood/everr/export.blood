@@ -1,0 +1,186 @@
+/// The export thread: sends what the recorder holds while the program runs, and the rest at the end.
+namespace everr
+
+priv const BATCH: u64 = 2_048
+priv const REQUEST_MS: u64 = 10_000
+priv const BACKOFF_MS: u64 = 200
+priv const MAX_BACKOFF_MS: u64 = 5_000
+/// How long one batch is retried. Meanwhile new records wait in the buffer.
+priv const RETRY_MS: u64 = 300_000
+
+/// Only the export thread uses this, so it needs no lock.
+struct Exporter {
+    /// Metric values since the program started, each under its `series_key`.
+    totals: Map<str, Series>,
+    started_ns: u64,
+    /// Logs and spans the collector will never get.
+    lost: u64 = 0,
+    /// Metric series the latest request for them didn't deliver. The next one has newer totals.
+    stale: u64 = 0,
+    /// Why the latest loss happened.
+    reason: str = "",
+    /// Why the latest request failed, or `.None` when it worked.
+    failing: Option<str> = .None,
+}
+
+priv fn export_thread(move recorder: std.sync.Shared<Recorder>)
+needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks } {
+    let https = recorder.with({ r => (r.config.endpoint ?? "").starts_with("https:") })
+    // Only this thread uses the client, so what it allows doesn't loosen the program's own.
+    let client = http.ClientReactorConfig { allow_http: !https, allow_private_ips: true }
+    provide { http.DnsLookup, http.Client.Reactor(client) } { recorder.with({ r => export_in_scope(r) }) }
+    release(move recorder)
+}
+
+/// Exports until the program ends, then for `shutdown_ms` at most. Only cancelling its scope stops a
+/// request that is under way, which takes a second task.
+priv fn export_in_scope(r: Recorder) needs { http.Client, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let e = Exporter { totals: Map.new(), started_ns: unix_nanos() }
+    let exporting = std.perf.thread_id()
+    scope {
+        let sending = std.tasks.scope_token()
+        let guard = fork {
+            // A pool that can't start a thread runs this one on the caller's, where waiting would stop the export.
+            if std.perf.thread_id() != exporting {
+                let _ = r.asked.wait_cancel(.None)
+                if !r.done.wait_timeout(std.u64.saturating_mul(r.config.shutdown_ms, 1_000_000)) { sending.cancel() }
+            }
+        }
+        export_until_asked(r, mut e)
+        r.done.notify_all()
+        std.tasks.Task.join_ok(move guard)
+    }
+    if undelivered(r, e) is .Some(line) { warn(line) }
+}
+
+priv fn export_until_asked(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let records_ms = std.num.max(r.config.flush_ms, 1)
+    let metrics_ms = if r.config.metrics_ms == 0 { records_ms } else { r.config.metrics_ms }
+    let records_due = after_ms(records_ms)
+    let metrics_due = after_ms(metrics_ms)
+    while !r.asked.wait_timeout(std.u64.saturating_sub(std.num.min(records_due, metrics_due), std.sys.Clock.now())) {
+        let now = std.sys.Clock.now()
+        // The next time counts from before the export, so a slow collector doesn't make it later.
+        if now >= records_due { records_due = after_ms(records_ms); export_records(r, mut e) }
+        if now >= metrics_due { metrics_due = after_ms(metrics_ms); export_metrics(r, mut e) }
+    }
+    export_records(r, mut e)
+    export_metrics(r, mut e)
+}
+
+priv fn export_records(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let (logs, spans) = r.take_records()
+    send_records(r, mut e, "logs", logs, encode_logs)
+    send_records(r, mut e, "traces", spans, encode_spans)
+}
+
+priv fn send_records(
+    r: Recorder, mut e: Exporter, signal: str, records: [log.OwnedRecord],
+    encode: ([log.OwnedField], [log.OwnedRecord]) -> Vec<u8>,
+) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let start: u64 = 0
+    while start < records.len() {
+        let batch = records[start..std.num.min(start + BATCH, records.len())]
+        // Encoding a batch that can't be sent anymore would only hold up the exit.
+        let late = std.sys.Clock.now() >= r.deadline_ns.load(.Acquire)
+        let lost = if late { batch.len() } else { deliver(r, mut e, signal, encode(r.config.resource, batch), batch.len(), RETRY_MS) }
+        if lost > 0 { e.lost += lost; e.blame() }
+        let _ = r.waiting.fetch_sub(batch.len(), .Relaxed)
+        start += BATCH
+    }
+}
+
+/// Sends totals since the start. A request that fails is only retried at exit, since otherwise the
+/// next one replaces it.
+priv fn export_metrics(r: Recorder, mut e: Exporter) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    r.take_series(mut e.totals)
+    if e.totals.is_empty() { return }
+    let body = encode_metrics(r.config.resource, e.totals, e.started_ns, unix_nanos())
+    let count = e.totals.len()
+    e.stale = deliver(r, mut e, "metrics", move body, count, if r.asked.is_set() { RETRY_MS } else { 0 })
+    if e.stale > 0 { e.blame() }
+}
+
+/// Posts one OTLP request until the collector takes it, refuses it, or `retry_ms` is over. Returns
+/// how many of its `count` items didn't arrive.
+priv fn deliver(r: Recorder, mut e: Exporter, signal: str, move body: Vec<u8>, count: u64, retry_ms: u64) -> u64
+needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let request = new_request(r.config, signal, body)
+    let give_up = after_ms(retry_ms)
+    loop (backoff: u64 = BACKOFF_MS) {
+        let now = std.sys.Clock.now()
+        let deadline = r.deadline_ns.load(.Acquire)
+        if now >= deadline { return count }
+        // `0` would mean no limit.
+        let ms = std.num.min(REQUEST_MS, (deadline - now) / 1_000_000) + 1
+        request.timeout = http.ClientTimeout { connect_ms: ms, headers_ms: ms, total_ms: ms, idle_ms: ms }
+
+        let err = try {
+            let rejected = std.num.min(rejected_count(http.Client.execute(request)?.filter_status_ok()?.body), count)
+            if rejected > 0 { e.fail(r, "the collector rejected $rejected of $count $signal") } else { e.failing = .None }
+            return rejected
+        } catch { err => err }
+        // `export_in_scope` interrupted the request, so the collector did nothing wrong.
+        if err is .Request { kind: .Cancelled, .. } { return count }
+        e.fail(r, "$err")
+
+        let .Some(wait_ms) = retry_delay_ms(err, backoff) else { return count }
+        if std.sys.Clock.now() >= give_up { return count }
+        let next = std.num.min(after_ms(wait_ms), give_up)
+        if next >= r.deadline_ns.load(.Acquire) { return count }
+        let wait_ns = std.u64.saturating_sub(next, std.sys.Clock.now())
+        if r.asked.is_set() {
+            std.sys.Clock.sleep(std.time.Duration { ns: wait_ns.to_i64() })
+        } else if r.asked.wait_timeout(wait_ns) {
+            // The program is ending, which leaves time for short waits only.
+            continue(BACKOFF_MS)
+        }
+        continue(std.num.min(backoff * 2, MAX_BACKOFF_MS))
+    }
+}
+
+/// Remembers why a request failed. Says so on stderr when the one before it didn't, unless the
+/// program is ending, when `undelivered` says it all.
+fn Exporter.fail(mut e: Exporter, r: Recorder, reason: str) needs { std.sys.Stdio } {
+    if e.failing is .None && !r.asked.is_set() { warn("export is failing: $reason") }
+    e.failing = .Some(reason.clone())
+}
+
+/// Remembers why something was just lost, for the line at the end.
+priv fn Exporter.blame(mut e: Exporter) { e.reason = e.failing.clone() ?? "the program ended before the collector took them" }
+
+/// The line for stderr at the end, or `.None` when the collector got everything.
+priv fn undelivered(r: Recorder, e: Exporter) -> Option<str> {
+    let dropped = r.dropped.load(.Relaxed)
+    let failed = e.lost + e.stale
+    let total = dropped + failed
+    if total == 0 { return .None }
+    let why = if dropped == 0 { e.reason.clone() } else if failed == 0 { "the buffer was full" } else { "$dropped because the buffer was full, $failed because ${e.reason}" }
+    .Some("lost $total ${if total == 1 { "record" } else { "records" }}: $why")
+}
+
+priv fn new_request(config: Config, signal: str, body: Vec<u8>) -> http.ClientRequest {
+    let base = (config.endpoint ?? "").clone()
+    while (try base.strip_suffix("/")) is .Ok(shorter) { base = shorter }
+    let request = http.ClientRequest.post("$base/v1/$signal").with_bytes_body(std.compress.gzip.compress(body))
+    // `problem` checked the headers.
+    for h in config.headers { request.headers.append(h.name, std.Redacted.expose(h.value)) ?? () }
+    request.headers.set("Content-Type", "application/x-protobuf") ?? ()
+    request.headers.set("Content-Encoding", "gzip") ?? ()
+    request
+}
+
+/// How long to wait before sending again, or `.None` for an error that would only repeat. OTLP
+/// allows 429, 502, 503 and 504, and not 500.
+priv fn retry_delay_ms(err: http.ClientError, backoff: u64) -> Option<u64> {
+    // Programs that lost the same collector shouldn't all come back at once.
+    let jittered = backoff / 2 + std.sync.next_unique_id() % backoff
+    match err {
+        .Request { kind: .Connect { .. } | .Dns { .. } | .Timeout { .. } | .Transport { .. } | .BodyRead { .. }, .. } => .Some(jittered),
+        .Response { status: 429 | 502 | 503 | 504, headers, kind: .Status, .. } => {
+            let asked = http.parse_retry_after_secs(headers.get("Retry-After") ?? "") ?? 0
+            .Some(std.num.max(std.u64.saturating_mul(asked, 1_000), jittered))
+        },
+        _ => .None,
+    }
+}

@@ -6,7 +6,6 @@ Package {
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
-        Dep { name: "metrics", source: .Blood, caps: [] }
         Dep { name: "proto", source: .Blood, caps: [] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
     ]

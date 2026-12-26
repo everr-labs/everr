@@ -1,43 +1,130 @@
-/// Metric instruments with OpenTelemetry names, on `metrics`, which only accepts Prometheus names.
+/// Counters, gauges and histograms, recorded by name.
 namespace everr
 
-/// The OpenTelemetry identity of the metric registered as `m<index>`, whose labels are `a0`, `a1`...
-priv struct Instrument {
+@derive(Copy, Eq, Show)
+pub enum Kind { Count, Gauge, Histogram }
+
+/// Where `count`, `gauge` and `observe` go. `Live` sends them, and `Metrics.Null` drops them.
+pub shareable service Metrics default Metrics.Null {
+    fn measure(kind: Kind, name: str, unit: str, value: f64, attributes: [std.log.Field])
+}
+
+pub layer Metrics.Null: Metrics {
+    fn measure(_kind: Kind, _name: str, _unit: str, _value: f64, _attributes: [std.log.Field]) {}
+}
+
+/// Adds `n` to a count that only goes up.
+pub fn count(name: str, n: u64 = 1, attributes: [std.log.Field] = NO_FIELDS) needs { Metrics } { Metrics.measure(.Count, name, "1", n.to_f64(), attributes) }
+
+/// Sets a value that goes up and down. `unit` is a UCUM unit, such as `By` or `{job}`.
+pub fn gauge(name: str, value: f64, unit: str = "1", attributes: [std.log.Field] = NO_FIELDS) needs { Metrics } { Metrics.measure(.Gauge, name, unit, value, attributes) }
+
+/// Counts `value` in a histogram. Its buckets are OpenTelemetry's: those for durations when `unit`
+/// is `s`, and the default ones otherwise. Ignores a value that isn't finite, which has no bucket.
+pub fn observe(name: str, value: f64, unit: str, attributes: [std.log.Field] = NO_FIELDS) needs { Metrics } {
+    if value.is_finite() { Metrics.measure(.Histogram, name, unit, value, attributes) }
+}
+
+priv const SECONDS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0]
+priv const DEFAULT: [f64; 15] = [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0, 500.0, 750.0, 1000.0, 2500.0, 5000.0, 7500.0, 10000.0]
+
+priv fn bounds(unit: str) -> Vec<f64> { if unit == "s" { SECONDS.to_vec() } else { DEFAULT.to_vec() } }
+
+/// More series than this is a mistake, such as a user ID as an attribute. Later ones add up in one
+/// for their metric.
+priv const MAX_SERIES: u64 = 2_000
+
+/// One metric with one set of attribute values.
+struct Series {
+    kind: Kind,
     name: str,
     unit: str,
-    description: str,
-    attribute_keys: Vec<str>,
+    attributes: Vec<log.OwnedField>,
+    /// The sum of a count or a histogram, or the latest value of a gauge.
+    value: f64 = 0.0,
+    /// When a gauge got its value.
+    set_ns: u64 = 0,
+    bounds: Vec<f64>,
+    /// How many values each bucket of a histogram got, the one above the last bound included.
+    buckets: Vec<u64>,
 }
 
-/// A count that only goes up. `inc` and `add` take one value for each of `attribute_keys`, in order.
-/// Close the returned handle when done.
-pub fn Telemetry.counter(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> metrics.CounterVec fails { metrics.Error } {
-    let (id, labels) = register(t, name, unit, description, attribute_keys)?
-    t.registry.counter_vec(id, "", labels)?
+fn Series.new(kind: Kind, name: str, unit: str, move attributes: Vec<log.OwnedField>) -> Series {
+    let bounds = if kind is .Histogram { bounds(unit) } else { [] }
+    let buckets = if kind is .Histogram { Vec.filled(bounds.len() + 1, 0u64) } else { [] }
+    Series { kind, name: name.clone(), unit: unit.clone(), attributes, bounds, buckets }
 }
 
-/// A value that goes up and down. `set` takes one value for each of `attribute_keys`, in order.
-/// Close the returned handle when done.
-pub fn Telemetry.gauge(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> metrics.FloatGaugeVec fails { metrics.Error } {
-    let (id, labels) = register(t, name, unit, description, attribute_keys)?
-    t.registry.float_gauge_vec(id, "", labels)?
-}
-
-/// Counts of observed values between increasing `bounds`. `observe` takes one value for each of
-/// `attribute_keys`, in order. Close the returned handle when done.
-pub fn Telemetry.histogram(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str], bounds: [f64]) -> metrics.HistogramVec fails { metrics.Error } {
-    let (id, labels) = register(t, name, unit, description, attribute_keys)?
-    t.registry.histogram_vec(id, "", labels, bounds)?
-}
-
-/// Remembers an instrument, and returns the name and labels to register it under.
-priv fn register(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> (str, Vec<str>) fails { metrics.Error } {
-    t.instruments.with_mutex { mut instruments =>
-        if instruments.any({ i => i.name == name }) { fail metrics.Error.DuplicateMetric }
-        let labels: Vec<str> = []
-        for i in 0..attribute_keys.len() { labels.push("a$i") }
-        let id = "m${instruments.len()}"
-        instruments.push(Instrument { name: name.clone(), unit: unit.clone(), description: description.clone(), attribute_keys: attribute_keys.to_vec() })
-        (id, labels)
+fn Series.record(mut s: Series, value: f64, now: u64) {
+    match s.kind {
+        .Count => s.value += value,
+        .Gauge => { s.value = value; s.set_ns = now },
+        .Histogram => { s.value += value; s.buckets[s.bounds.find_index({ bound => value <= bound }) ?? s.bounds.len()] += 1 },
     }
 }
+
+/// Adds what one shard recorded for the same series.
+fn Series.merge(mut s: Series, changed: Series) {
+    if s.kind is .Gauge {
+        if changed.set_ns >= s.set_ns { s.value = changed.value; s.set_ns = changed.set_ns }
+        return
+    }
+    s.value += changed.value
+    for i in 0..s.buckets.len() { s.buckets[i] += changed.buckets[i] }
+}
+
+/// The index of the series `key`, added with `new` when it isn't there. Past `MAX_SERIES`, the index
+/// of its metric's overflow series.
+priv fn series_at(mut all: Map<str, Series>, move key: str, new: || -> Series) -> u64 {
+    if all.index_of_opt(key) is .Some(at) { return at }
+    let series = new()
+    if all.len() >= MAX_SERIES {
+        let overflow: [std.log.Field; 1] = [.Bool("otel.metric.overflow", true)]
+        key = series_key(series.kind, series.name, series.unit, overflow)
+        if all.index_of_opt(key) is .Some(at) { return at }
+        series.attributes = log.own_fields(overflow)
+    }
+    all.put(move key, move series)
+}
+
+/// Attributes are a set, so the same ones in another order are the same series here.
+priv fn merge_series(mut totals: Map<str, Series>, changed: Series) {
+    let attributes = changed.attributes.clone()
+    attributes.sort_by({ a, b => a.key.cmp(b.key) })
+    let key = metric_key(changed.kind, changed.name, changed.unit)
+    for a in attributes {
+        push_field(mut key, match a.value { .Str(s) => .Str(a.key, s), .Int(n) => .Int(a.key, n), .Uint(n) => .Uint(a.key, n), .Float(x) => .Float(a.key, x), .Bool(b) => .Bool(a.key, b) })
+    }
+    let at = series_at(mut totals, move key) { => Series.new(changed.kind, changed.name, changed.unit, changed.attributes.clone()) }
+    totals.with_value_mut(at, { mut total => total.merge(changed) })
+}
+
+/// Different for every series.
+priv fn series_key(kind: Kind, name: str, unit: str, attributes: [std.log.Field]) -> str {
+    let key = metric_key(kind, name, unit)
+    for a in attributes { push_field(mut key, a) }
+    key
+}
+
+/// What the keys of all the metric's series start with, so sorting keys brings them together.
+priv fn metric_key(kind: Kind, name: str, unit: str) -> str {
+    let key = std.text.with_capacity(128)
+    key.push(match kind { .Count => "c", .Gauge => "g", .Histogram => "h" })
+    push_sized(mut key, name)
+    push_sized(mut key, unit)
+    key
+}
+
+priv fn push_field(mut key: str, f: std.log.Field) {
+    push_sized(mut key, f.key())
+    match f {
+        .Str(_, s) => { key.push("s"); push_sized(mut key, s) },
+        .Int(_, n) => key.push("i$n;"),
+        .Uint(_, n) => key.push("u$n;"),
+        .Float(_, x) => key.push("f$x;"),
+        .Bool(_, b) => key.push("b$b;"),
+    }
+}
+
+/// The length keeps text from running into what follows it.
+priv fn push_sized(mut key: str, text: view str) { key.push("${text.len()}:"); key.push(text) }
