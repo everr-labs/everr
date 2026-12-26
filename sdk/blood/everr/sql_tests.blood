@@ -1,0 +1,190 @@
+/// What a collector gets for database calls, and what the wrapped `sql.Db` gets.
+namespace everr
+
+const CREATE_ORDERS: str = "CREATE TABLE orders (id INTEGER PRIMARY KEY, card TEXT)"
+
+fn insert(id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("INSERT INTO orders (id, card) VALUES (?, ?)", [.Int(id), .Text("hunter2")])?
+}
+
+test "a statement gets a client span named after its operation and table" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), sql.sqlite.Memory, Sql } {
+                sql.exec_script("$CREATE_ORDERS; INSERT INTO orders VALUES (1, 'hunter2')")?
+                insert(2)?
+                assert sql.scalar<i64>("SELECT count(*) FROM orders WHERE card = 'hunter2'", [])? == 2
+                assert (try { insert(2)? }) is .Err(.UniqueViolation)
+            } }
+        }?
+        let spans = spans(sent)?
+        assert [s.name.clone() for s in spans] == ["CREATE orders", "INSERT orders", "SELECT orders", "INSERT orders"]
+        assert spans.all({ s => s.kind is .Client && s.status.message == "" })
+        assert [s.status.code is .Error for s in spans] == [false, false, false, true]
+        let inserted: Vec<str> = ["db.system.name=sqlite", "db.query.summary=INSERT orders", "db.query.text=INSERT INTO orders (id, card) VALUES (?, ?)"]
+        assert described(spans[0]) == ["db.system.name=sqlite", "db.query.summary=CREATE orders"]
+        assert described(spans[1]) == inserted
+        assert described(spans[2]) == ["db.system.name=sqlite", "db.query.summary=SELECT orders"]
+        inserted.push("error.type=UniqueViolation")
+        assert described(spans[3]) == inserted
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+/// Stands for a database with its own batches and savepoints, such as `sql.pg`, and notes their use.
+layer Native(calls: std.sync.Shared<std.sync.Mutex<Vec<str>>>): sql.Db needs { sql.Db } {
+    fn run_batch(tx: sql.TxScope, ops: [sql.BatchOp]) -> Vec<sql.BatchOut> fails { sql.Error } {
+        calls.with_mutex { mut calls => calls.push("batch of ${ops.len()}") }
+        sql.Db.run_batch(tx, ops)?
+    }
+    fn run_savepoint(tx_id: u64, op: sql.SavepointOp, seq: u64) fails { sql.Error } {
+        calls.with_mutex { mut calls => calls.push("savepoint") }
+        sql.Db.run_savepoint(tx_id, op, seq)?
+    }
+    ..
+}
+
+fn batch(ids: [i64]) needs { sql.Db } fails { sql.Error } {
+    let batch = sql.batch()
+    for id in ids { let _ = batch.exec(sql"INSERT INTO orders (id) VALUES (${id})") }
+    let _ = batch.run()?
+}
+
+test "a batch gets one span, and reaches the database as a batch" {
+    let calls = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move calls)
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), sql.sqlite.Memory, Native(calls), Sql } {
+                sql.exec_script(CREATE_ORDERS)?
+                batch([1, 2])?
+                batch([3])?
+                let mixed = sql.batch()
+                let _ = mixed.exec(sql"DELETE FROM orders WHERE id = ${1i64}")
+                let _ = mixed.exec(sql"UPDATE orders SET card = ${"hunter2"}")
+                let _ = mixed.run()?
+            } }
+        }?
+        assert calls.with_mutex({ calls => calls.clone() }) == ["batch of 2", "batch of 1", "batch of 2"]
+        let spans = spans(sent)?
+        assert [s.name.clone() for s in spans] == ["CREATE orders", "BATCH INSERT orders", "INSERT orders", "BATCH"]
+        let text = "db.query.text=INSERT INTO orders (id) VALUES (?)"
+        assert described(spans[1]) == ["db.system.name=sqlite", "db.query.summary=BATCH INSERT orders", text.clone(), "db.operation.batch.size=2"]
+        assert described(spans[2]) == ["db.system.name=sqlite", "db.query.summary=INSERT orders", text.clone()]
+        assert described(spans[3])[2] == "db.query.text=DELETE FROM orders WHERE id = ?; UPDATE orders SET card = ?"
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+fn insert_in_savepoint(id: i64) needs { sql.Db } fails { sql.Error } { sql.savepoint() { insert(id)? }? }
+
+fn insert_nested() needs { sql.Db } fails { sql.Error } {
+    sql.tx() { mut tx => provide { sql.InTx(tx.id()) } {
+        insert(1)?
+        insert_in_savepoint(2)?
+        assert (try { insert_in_savepoint(1)? }) is .Err(.UniqueViolation)
+    } }?
+}
+
+fn abandon() needs { sql.Db } fails { sql.Error } { sql.tx() { mut _tx => fail sql.Error.NotFound }? }
+
+test "a transaction with savepoints works as without the layer, with a span for each step" {
+    let calls = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move calls)
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), sql.sqlite.Memory, Native(calls), Sql } {
+                sql.exec_script(CREATE_ORDERS)?
+                insert_nested()?
+                assert sql.scalar<i64>("SELECT count(*) FROM orders", [])? == 2
+                assert (try { abandon()? }) is .Err(.NotFound)
+            } }
+        }?
+        assert calls.with_mutex({ calls => calls.len() }) == 5
+        assert [s.name.clone() for s in spans(sent)?] == [
+            "CREATE orders", "BEGIN", "INSERT orders",
+            "SAVEPOINT", "INSERT orders", "RELEASE SAVEPOINT",
+            "SAVEPOINT", "INSERT orders", "ROLLBACK TO SAVEPOINT", "RELEASE SAVEPOINT",
+            "COMMIT", "SELECT orders", "BEGIN", "ROLLBACK",
+        ]
+    }
+}
+
+test "a summary never holds more than an operation and a plain table name" {
+    let cases: Vec<(str, str)> = [
+        ("select a from Orders o where b = 7", "SELECT Orders"),
+        ("/* hunter2 */ SELECT 'x FROM y', (SELECT 1 FROM inner_t) FROM -- FROM nope\n \"public\".orders", "SELECT public.orders"),
+        ("SELECT a IS DISTINCT FROM b, extract(year FROM at) FROM orders", "SELECT orders"),
+        ("SELECT * FROM (SELECT * FROM orders)", "SELECT"),
+        ("SELECT * FROM read_csv('hunter2')", "SELECT"),
+        ("SELECT * FROM 'hunter2'", "SELECT"),
+        ("SELECT * FROM \"hunter2 and more\"", "SELECT"),
+        (r#"SELECT $$ FROM hunter2 $$"#, "SELECT"),
+        ("SELECT 'hunter2", "SELECT"),
+        ("INSERT OR REPLACE INTO orders(id) SELECT id FROM old", "INSERT orders"),
+        ("UPDATE ONLY orders SET a = 1", "UPDATE orders"),
+        ("UPDATE OR IGNORE orders SET a = 1", "UPDATE"),
+        ("DELETE FROM orders", "DELETE orders"),
+        ("CREATE TEMP TABLE IF NOT EXISTS orders(id INT)", "CREATE orders"),
+        ("CREATE ROLE admin PASSWORD 'hunter2'", "CREATE"),
+        ("ALTER TABLE orders ADD COLUMN a INT", "ALTER orders"),
+        ("DROP TABLE IF EXISTS orders", "DROP orders"),
+        ("WITH RECURSIVE r(n) AS (SELECT 1 FROM orders) SELECT * FROM r", "SELECT"),
+        ("WITH r AS (SELECT 1) INSERT INTO orders SELECT * FROM r", "INSERT orders"),
+        ("\u{e9}t\u{e9} hunter2", "postgresql"),
+        ("NOTIFY hunter2", "postgresql"),
+        ("", "postgresql"),
+    ]
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), sql.Recorder(.Postgres), Sql } {
+                for case in cases { let _ = try sql.exec(case.0, []) }
+            } }
+        }?
+        assert [s.name.clone() for s in spans(sent)?] == [case.1.clone() for case in cases]
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+test "a long statement is cut, between two characters" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            let statement = "SELECT ?"
+            while statement.len() < 20_000 { statement.push(", \u{20ac}") }
+            run(t) { provide { Exporter(t), sql.Recorder(.Sqlite), Sql } { let _ = try sql.exec(statement, [.Null]) } }
+        }?
+        let text = described(spans(sent)?[0])[2].clone()
+        assert text.len() > 8_000 && text.len() < 8_300 && text.starts_with("db.query.text=SELECT ?, ")
+    }
+}
+
+test "without export, or above Info, the layers only pass calls through" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            for config in [Config {}, Config { min_level: .Warn, ..quiet(c) }] {
+                let t = Telemetry.new(config.clone())?
+                defer Telemetry.close(move t)
+                run(t) { provide { Exporter(t), Notes, HttpServer, http.Client.Stub(stub(200)), HttpClient, sql.Recorder(.Sqlite), Sql } {
+                    let request = http.ClientRequest.get("https://a.example.com/")
+                    let _ = http.Client.execute_all([request.clone()], 0)
+                    assert http.Client.execute(request)?.status == 200
+                    assert http.ClientStubCtrl.requests() == [request.clone(), request.clone()]
+                    assert http.call(.Get, "/broken").status == 503
+                    sql.exec_script(CREATE_ORDERS)?
+                    assert sql.RecorderCtrl.calls() == [.ExecScript { sql: CREATE_ORDERS }]
+                } }
+            }
+        }?
+        assert sent.is_empty()
+    }
+}

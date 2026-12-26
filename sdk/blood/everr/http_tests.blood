@@ -1,0 +1,166 @@
+/// What a collector gets for HTTP requests, and what the wrapped `http.App` and `http.Client` get.
+namespace everr
+
+const PARENT: str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+
+layer Notes: http.App needs { std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/notes/{id}", 0)?
+        b.add(.Query, "/search", 1)?
+        b.add(.Get, "/private", 2)?
+        b.add(.Get, "/broken", 3)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        std.Log.info("handling")
+        if http.unmatched_response(req) is .Some(response) { return response }
+        http.Response.text([200u16, 200, 403, 503][req.route_id.to_u64()], "done")
+    }
+}
+
+test "a request gets a server span named after its route, in its caller's trace" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), Notes, HttpServer } {
+                let headers = "Host: notes.example.com:8080\r\nUser-Agent: tester/1\r\nCookie: hunter2\r\ntraceparent: $PARENT\r\n"
+                let response = http.call(.Get, "/notes/7?token=hunter2", headers, "hunter2")
+                assert response.status == 200
+            } }
+        }?
+        let span = spans(sent)?[0]
+        assert span.name == "GET /notes/{id}" && span.kind is .Server && span.status == otel.SpanStatus.unset()
+        assert "00-${span.context.trace_id.to_hex()}-${span.parent_span_id.to_hex()}-01" == PARENT
+        assert described(span) == [
+            "http.request.method=GET", "url.path=/notes/7", "url.scheme=http", "network.protocol.version=1.1", "http.route=/notes/{id}",
+            "server.address=notes.example.com", "server.port=8080", "user_agent.original=tester/1", "http.response.status_code=200",
+        ]
+        assert find(bodies(sent, "logs")[0], [1, 2, 2, 10])? == [span.context.span_id.to_bytes().to_vec()]
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+test "a server span is an error for a 5xx, and names only a route that matched" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), Notes, HttpServer } {
+                let _ = http.call(.Get, "/broken", "X-Forwarded-Proto: https\r\nX-Forwarded-Host: example.com\r\n")
+                let _ = http.call(.Get, "/private")
+                let _ = http.call(.Get, "/nowhere")
+                let _ = http.call(.Query, "/search")
+            } }
+        }?
+        let spans = spans(sent)?
+        assert [s.name.clone() for s in spans] == ["GET /broken", "GET /private", "GET", "QUERY /search"]
+        assert [s.status.code is .Error for s in spans] == [true, false, false, false]
+        assert spans.all({ s => s.status.message == "" })
+        assert described(spans[0]) == [
+            "http.request.method=GET", "url.path=/broken", "url.scheme=https", "network.protocol.version=1.1", "http.route=/broken",
+            "server.address=example.com", "server.port=443", "http.response.status_code=503", "error.type=503",
+        ]
+        assert described(spans[2]) == [
+            "http.request.method=GET", "url.path=/nowhere", "url.scheme=http", "network.protocol.version=1.1",
+            "server.address=localhost", "server.port=80", "http.response.status_code=404",
+        ]
+    }
+}
+
+fn stub(status: u16) -> http.ClientStubConfig { http.ClientStubConfig { default_reply: .Some(.Ok { status, body: std.bytes.of_str("done") }) } }
+
+fn checkout(charge: http.ClientRequest) needs { http.Client, std.Log } fails { http.ClientError } {
+    std.Log.with_span("checkout") { assert http.Client.execute(charge)?.body == std.bytes.of_str("done") }?
+}
+
+test "a request gets a client span, and carries it to the server" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let traceparent = ""
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), http.Client.Stub(stub(200)), HttpClient } {
+                let request = http.ClientRequest.post("https://pay.example.com/charges?card=hunter2#hunter2").with_bearer("hunter2")?.with_text_body("hunter2")
+                checkout(request)?
+                let received = http.ClientStubCtrl.requests()[0].clone()
+                traceparent = received.headers.get("traceparent") ?? ""
+                assert received == request.with_header("traceparent", traceparent)?
+                assert http.ClientStubCtrl.open_body_count() == 0
+            } }
+        }?
+        let (span, outer) = (spans(sent)?[0].clone(), spans(sent)?[1].clone())
+        assert span.name == "POST" && span.kind is .Client && span.status == otel.SpanStatus.unset()
+        assert span.parent_span_id == outer.context.span_id
+        assert traceparent == "00-${span.context.trace_id.to_hex()}-${span.context.span_id.to_hex()}-01"
+        assert described(span) == [
+            "http.request.method=POST", "url.full=https://pay.example.com/charges", "server.address=pay.example.com", "server.port=443",
+            "http.response.status_code=200",
+        ]
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+test "a failed request ends its client span with an error.type that holds no secret" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let kinds: Vec<http.RequestError> = [
+            .Timeout { phase: .Header }, .Dns { host: "hunter2", detail: "hunter2" }, .Downgrade { target: "http://hunter2" }, .Cancelled,
+        ]
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), http.Client.Stub(stub(404)), HttpClient } {
+                for url in ["https://a.example.com/x?hunter2", "https://hunter2:hunter2@a.example.com/", "https://a.example.com:hunter2/", "hunter2"] {
+                    let answered = try { http.Client.open(http.ClientRequest.get(url))?.close()? }
+                    assert answered.is_ok() == url.starts_with("https://a.example.com/")
+                }
+                for kind in kinds {
+                    http.ClientStubCtrl.set_default_reply(.Some(.Err { kind: kind.clone() }))
+                    let failure = try http.Client.get("https://a.example.com/x?hunter2")
+                    assert failure is .Err(.Request { kind: got, .. }) && got == kind
+                }
+            } }
+        }?
+        let spans = spans(sent)?
+        let errors = [s.attributes[s.attributes.len() - 1].value.clone() for s in spans]
+        assert errors[..7] == [.Str("404"), .Str("InvalidUrl"), .Str("InvalidUrl"), .Str("InvalidUrl"), .Str("Timeout"), .Str("Dns"), .Str("Downgrade")]
+        assert spans[..7].all({ s => s.status.code is .Error && s.status.message == "" })
+        assert described(spans[1]) == ["http.request.method=GET", "error.type=InvalidUrl"]
+        assert spans[7].status == otel.SpanStatus.unset() && errors[7] == .Int(443)
+        assert !sent_text(sent, "hunter2")
+    }
+}
+
+/// Counts the requests and limit of each batch that reaches the client.
+layer Batches(seen: std.sync.Shared<std.sync.Mutex<Vec<(u64, u64)>>>): http.Client needs { http.Client } {
+    fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
+        seen.with_mutex { mut seen => seen.push((reqs.len(), max_in_flight)) }
+        http.Client.execute_all(reqs, max_in_flight)
+    }
+    ..
+}
+
+test "a batch of requests stays one batch, in one span that every request carries" {
+    let seen = std.sync.Shared.new_mutex<Vec<(u64, u64)>>([])
+    defer std.sync.Shared.release_mutex(move seen)
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let carried: Vec<str> = []
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(quiet(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t), http.Client.Stub(stub(200)), Batches(seen), HttpClient } {
+                http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Exact { path: "/busy" }, 429, ""))
+                let requests = [http.ClientRequest.get(url) for url in ["http://a.example.com/", "http://a.example.com/busy", "hunter2"]]
+                let results = http.Client.execute_all(requests, 2)
+                assert [r.is_ok() for r in results] == [true, true, false]
+                for r in http.ClientStubCtrl.requests() { carried.push(r.headers.get("traceparent") ?? "") }
+            } }
+        }?
+        assert seen.with_mutex({ seen => seen.clone() }) == [(3, 2)]
+        let spans = spans(sent)?
+        assert spans.len() == 1 && spans[0].kind is .Client && spans[0].status.code is .Error
+        assert described(spans[0]) == ["everr.http.batch.size=3", "everr.http.batch.failed=2", "error.type=429"]
+        let own = "00-${spans[0].context.trace_id.to_hex()}-${spans[0].context.span_id.to_hex()}-01"
+        assert carried.len() == 3 && carried.all({ traceparent => traceparent == own })
+        assert !sent_text(sent, "hunter2")
+    }
+}

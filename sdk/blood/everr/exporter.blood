@@ -66,3 +66,12 @@ priv fn type_name(shown: str) -> Option<view str> {
     let is_type = end > 0 && std.text.is_ascii_upper(shown.byte(0)) && (rest.is_empty() || rest.starts_with("(") || rest.starts_with(" {"))
     if is_type { .Some(shown[..end]) } else { .None }
 }
+
+/// `Timeout` from `RequestError.Timeout { phase: .. }`: an `error.type` without the error's details,
+/// which can hold a URL or a credential.
+priv fn variant_name<E: std.Show>(err: E) -> str {
+    let shown = "$err"
+    let name = type_name(shown) ?? "_OTHER"
+    let start = match try name.rfind(".") { .Ok(dot) => dot + 1, .Err(_) => 0 }
+    name[start..].clone()
+}

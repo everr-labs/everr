@@ -24,6 +24,9 @@ fn config_for(c: Collector) -> Config {
     Config { endpoint: .Some("http://127.0.0.1:${c.port}"), flush_ms: 5, resource: [log.OwnedField.str("service.name", "test")] }
 }
 
+/// Sends everything once, at the end.
+fn quiet(c: Collector) -> Config { Config { flush_ms: 60_000, ..config_for(c) } }
+
 /// Waits for `count` requests, for at most 5 seconds.
 fn wait_for(c: Collector, count: u64) needs { std.sys.Clock } {
     for _ in 0..1_000 {
@@ -96,6 +99,16 @@ fn spans(received: [Received]) -> Vec<otel.SpanData> fails { otel.Error } {
         }
     }
     out
+}
+
+/// `key=value` for each attribute of `span`, in the order they were recorded.
+fn described(span: otel.SpanData) -> Vec<str> {
+    [match a.value { .Str(text) => "${a.key}=$text", .Int(n) => "${a.key}=$n", _ => a.key.clone() } for a in span.attributes]
+}
+
+/// Whether `text` is anywhere in what was sent.
+fn sent_text(received: [Received], text: str) -> bool {
+    received.any({ r => std.bytes.find(r.body, 0, r.body.len(), text) < r.body.len() })
 }
 
 /// The payloads found by following field numbers down from `message`.
