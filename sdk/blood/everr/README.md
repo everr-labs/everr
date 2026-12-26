@@ -1,28 +1,30 @@
 # everr for Blood
 
-Sends logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr, or to any OTLP/HTTP collector. Needs Blood 0.0.23.
+Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr or any OTLP/HTTP collector. Needs Blood 0.0.23.
 
 ```bash
 blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
 ```
 
 ```blood
-pub fn main() fails { everr.ConfigError, std.os.Errno } {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
-        let telemetry = everr.Telemetry.new(everr.Config.from_env("checkout-api")?)?
-        defer everr.Telemetry.close(move telemetry)
-        everr.run(telemetry) {
-            provide { everr.Exporter(telemetry) } { app() }
-        }
+fn app() needs { std.Log } {
+    std.Log.info("ready")
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+    provide { std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("checkout-api")) } {
+        app()
     }
 }
 ```
 
-Add `everr.HttpServer` (after your `http.App`), `everr.HttpClient` (after your `http.Client`), and `everr.Sql` (after your `sql.Db`) inside `everr.run` to trace incoming requests, outgoing HTTP calls, and SQL queries automatically. List only the layers your program uses. They emit spans only, without duration metrics.
+Add `everr.HttpServer` (after `http.App`), `everr.HttpClient` (after `http.Client`), and `everr.Sql` (after `sql.Db`) in the same `provide` block to trace incoming requests, outgoing HTTP calls, and SQL queries. List only the layers your program uses. `everr.HttpServer` and `everr.HttpClient` also record `http.server.request.duration` and `http.client.request.duration` (except `execute_all`), while `everr.Sql` sends spans only.
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint needs a key.
+Call `everr.error` where a failure is handled, and `everr.count`, `everr.gauge`, and `everr.observe` from code that declares `needs { everr.Metrics }`. Put `log.Stderr(log.Stderr.Config {})` after `everr.Live(...)` to print logs locally too. End HTTP servers with `http.serve_on_signals`, and open its signals before `everr.Live`: on Linux, `SIGTERM` otherwise ends the program at once.
 
-The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, and limits. [`example`](../example/main.blood) sends every signal.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint requires a key.
+
+The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, buffering, and limits. [`example`](../example/main.blood) sends every signal.
 
 ## Develop
 

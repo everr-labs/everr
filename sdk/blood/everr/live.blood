@@ -9,6 +9,9 @@ namespace everr
 /// Never fails and never stops the program: with a setting it can't use, or without a thread, it
 /// says so on stderr and records nothing. Provide `log.Stderr` after it to print logs as well.
 ///
+/// Open a `std.sys.SignalWatcher` before providing this. On Linux, a signal can go to any thread that
+/// started before the watcher opened, and ends the program there.
+///
 /// A forked task doesn't inherit the active span: pass the parent's `Span.context()` to
 /// `std.Log.span_at`. Two span fields set OTLP span properties instead of attributes: `otel.kind`
 /// (`server`, `client`, `producer`, `consumer` or `internal`) and `otel.status_description`.
