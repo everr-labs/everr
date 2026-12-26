@@ -18,9 +18,11 @@ pub fn main() fails { everr.ConfigError, std.os.Errno } {
 }
 ```
 
+Add `everr.HttpServer` (after your `http.App`), `everr.HttpClient` (after your `http.Client`), and `everr.Sql` (after your `sql.Db`) inside `everr.run` to trace incoming requests, outgoing HTTP calls, and SQL queries automatically. List only the layers your program uses. They emit spans only, without duration metrics.
+
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint needs a key.
 
-The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, spans, errors, metrics, and limits. [`example`](../example/main.blood) sends every signal.
+The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, and limits. [`example`](../example/main.blood) sends every signal.
 
 ## Develop
 
