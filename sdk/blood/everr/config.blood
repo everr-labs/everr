@@ -22,7 +22,7 @@ pub struct Config {
     pub buffer: u64 = 65_536,
     /// How often logs and spans are sent.
     pub flush_ms: u64 = 1_000,
-    /// How often metrics are sent.
+    /// How often metrics are sent. `0` sends them whenever logs and spans are.
     pub metrics_ms: u64 = 60_000,
     /// The longest `run` may wait for the last export. Also the time limit of each request.
     pub shutdown_ms: u64 = 2_000,

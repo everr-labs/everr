@@ -156,6 +156,20 @@ test "metrics are sent every metrics_ms, as totals since the start" {
     }
 }
 
+test "metrics don't wait for logs that are sent less often" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, metrics_ms: 10, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            let jobs = t.counter("everr.jobs", "{job}", "Jobs", [])?
+            defer jobs.close()
+            run(t) { provide { Exporter(t) } { jobs.inc([])?; std.Log.info("later"); wait_for(c, 2) } }
+        }?
+        assert sent[0].path == "/v1/metrics" && sent[1].path == "/v1/metrics"
+        assert bodies(sent, "logs").len() == 1
+    }
+}
+
 test "error records the message, and the type when Show starts with one" {
     provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>

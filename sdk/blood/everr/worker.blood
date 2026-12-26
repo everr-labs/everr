@@ -37,19 +37,22 @@ priv struct Stop { asked: std.sync.WaitFlag, deadline_ns: std.sync.Atomic<u64> }
 priv struct Worker {
     /// `SpanBegin` records of spans that haven't ended.
     open_spans: std.OrderedMap<std.log.SpanContext, log.OwnedRecord>,
-    metrics_due_ns: u64,
     /// `1` after an outage used up all `ATTEMPTS`, until a request succeeds.
     attempts: u64,
 }
 
 priv fn export_until(t: Telemetry, stop: Stop, caller: u64) -> Worker needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let worker = Worker { open_spans: std.OrderedMap.new(), metrics_due_ns: after_ms(t.config.metrics_ms), attempts: ATTEMPTS }
+    let worker = Worker { open_spans: std.OrderedMap.new(), attempts: ATTEMPTS }
     // A pool without a free thread runs the fork on the caller's, where waiting would block `body`.
     if t.config.endpoint is .None || std.perf.thread_id() == caller { return worker }
-    while !stop.asked.wait_timeout(std.num.max(t.config.flush_ms, 1) * 1_000_000) {
-        let metrics_due = std.sys.Clock.now() >= worker.metrics_due_ns
-        if metrics_due { worker.metrics_due_ns = after_ms(t.config.metrics_ms) }
-        export(t, stop, mut worker, metrics_due)
+    let records_ms = std.num.max(t.config.flush_ms, 1)
+    let metrics_ms = if t.config.metrics_ms == 0 { records_ms } else { t.config.metrics_ms }
+    let records_due = after_ms(records_ms)
+    let metrics_due = after_ms(metrics_ms)
+    while !stop.asked.wait_timeout(std.u64.saturating_sub(std.num.min(records_due, metrics_due), std.sys.Clock.now())) {
+        let now = std.sys.Clock.now()
+        if now >= records_due { export_records(t, stop, mut worker); records_due = after_ms(records_ms) }
+        if now >= metrics_due { export_metrics(t, stop, mut worker); metrics_due = after_ms(metrics_ms) }
     }
     worker
 }
@@ -58,13 +61,14 @@ priv fn finish(t: Telemetry, stop: Stop, move task: std.tasks.Task<Worker, std.t
     stop.deadline_ns.store(after_ms(t.config.shutdown_ms), .Release)
     stop.asked.notify_all()
     let worker = std.tasks.Task.join_ok(move task)
-    export(t, stop, mut worker, true)
+    if t.config.endpoint is .None { return }
+    export_records(t, stop, mut worker)
+    export_metrics(t, stop, mut worker)
 }
 
 priv fn after_ms(ms: u64) -> u64 needs { std.sys.Clock } { std.u64.saturating_add(std.sys.Clock.now(), std.u64.saturating_mul(ms, 1_000_000)) }
 
-priv fn export(t: Telemetry, stop: Stop, mut worker: Worker, with_metrics: bool) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    if t.config.endpoint is .None { return }
+priv fn export_records(t: Telemetry, stop: Stop, mut worker: Worker) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
     let logs: Vec<log.OwnedRecord> = []
     let spans: Vec<log.OwnedRecord> = []
     for record in move t.records.drain() {
@@ -76,13 +80,14 @@ priv fn export(t: Telemetry, stop: Stop, mut worker: Worker, with_metrics: bool)
     }
     send_records(t, stop, mut worker, "logs", logs, encode_logs)
     send_records(t, stop, mut worker, "traces", spans, encode_spans)
-    if with_metrics {
-        let families = t.registry.gather()
-        if families.is_empty() { return }
-        let now = unix_nanos()
-        let (body, points) = t.instruments.with_mutex { instruments => encode_metrics(t.config.resource, families, instruments, t.started_ns, now) }
-        send(t, stop, mut worker, "metrics", move body, points)
-    }
+}
+
+priv fn export_metrics(t: Telemetry, stop: Stop, mut worker: Worker) needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let families = t.registry.gather()
+    if families.is_empty() { return }
+    let now = unix_nanos()
+    let (body, points) = t.instruments.with_mutex { instruments => encode_metrics(t.config.resource, families, instruments, t.started_ns, now) }
+    send(t, stop, mut worker, "metrics", move body, points)
 }
 
 priv fn Worker.begin_span(mut worker: Worker, move begin: log.OwnedRecord) {
