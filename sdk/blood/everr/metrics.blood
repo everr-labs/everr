@@ -86,7 +86,7 @@ fn Metric.record(mut m: Metric, at: u64, value: f64, now: u64) {
     m.series.with_value_mut(at) { mut s =>
         match kind {
             .Count => s.value += value,
-            .Gauge => { s.value = value; s.set_ns = now },
+            .Gauge => if now >= s.set_ns { s.value = value; s.set_ns = now },
             .Histogram => { s.value += value; s.buckets[bucket] += 1 },
         }
     }

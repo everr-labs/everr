@@ -55,6 +55,17 @@ test "values from many tasks add up, and the latest gauge wins" {
     }
 }
 
+test "a gauge keeps its latest value, whichever task gets to record first" {
+    provide { std.sys.Host } {
+        let r = Recorder.new(Config {})
+        for now in [2u64, 1] { r.measure(now, .Gauge, "depth", "1", now.to_f64(), []) }
+        let totals: Map<MetricId, Metric> = Map.new()
+        r.take_metrics(mut totals)
+        Recorder.close(move r)
+        assert totals.values_view()[0].series.values_view()[0].value == 2.0
+    }
+}
+
 test "attributes that arrive the same are one series" {
     provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let most = "${std.u64.MAX}"
