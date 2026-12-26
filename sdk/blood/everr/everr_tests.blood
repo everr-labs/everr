@@ -1,0 +1,298 @@
+/// What reaches a collector over HTTP, decoded without this package's encoder.
+namespace everr
+
+@derive(Copy, Show)
+enum PayError { Declined { code: u64 }, Down }
+
+struct Plain { text: str }
+impl Show for Plain { fn show(p: Self, mut s: str) { s.push(p.text) } }
+
+fn partial_success(rejected: u64) -> Vec<u8> { [0x0a, 0x02, 0x08, rejected.to_u8()] }
+
+test "nested spans and their logs share a trace, and carry the resource" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(config_for(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } {
+                std.Log.with_span("outer") {
+                    std.Log.with_span("inner") { std.Log.warn("hello", [.Str("k", "first"), .Uint("n", 7), .Str("k", "last")]) }
+                }
+            } }
+            assert t.stats() == Stats {}
+        }?
+        let spans = spans(sent)?
+        let inner = spans[spans.find_index({ s => s.name == "inner" }) ?? 9]
+        let outer = spans[spans.find_index({ s => s.name == "outer" }) ?? 9]
+        assert spans.len() == 2
+        assert outer.context.trace_id == inner.context.trace_id && inner.parent_span_id == outer.context.span_id
+        assert outer.parent_span_id == otel.SpanId.invalid()
+        assert outer.start_time_unix_nano <= inner.start_time_unix_nano && outer.start_time_unix_nano > 0
+        assert outer.kind is .Internal
+
+        let request = bodies(sent, "logs")[0]
+        let record = find(request, [1, 2, 2])?[0]
+        assert find_text(record, [5, 1])? == ["hello"]
+        assert number(record, 2)? == 13
+        assert attributes(record, 6)? == ["n=7", "k=last"]
+        assert find(record, [9])?[0] == inner.context.trace_id.to_bytes().to_vec()
+        assert find(record, [10])?[0] == inner.context.span_id.to_bytes().to_vec()
+        let resource = attributes(find(request, [1, 1])?[0], 1)?
+        assert resource.contains("service.name=test") && resource.contains("telemetry.sdk.language=blood")
+        assert !resource.contains("service.name=unknown_service")
+    }
+}
+
+test "a span that outlives an export keeps the fields it began with" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(config_for(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } {
+                let span = std.Log.span("slow", [.Str("begin", "a"), .Str("both", "a"), .Str("otel.kind", "server")])
+                std.Log.info("tick")
+                wait_for(c, 1)
+                span.end_with(.Error, [.Str("both", "b"), .Str("otel.status_description", "too slow")])
+            } }
+        }?
+        let spans = spans(sent)?
+        assert sent[0].path == "/v1/logs" && spans.len() == 1
+        assert spans[0].attributes == [otel.Attribute.str("begin", "a"), otel.Attribute.str("both", "b")]
+        assert spans[0].kind is .Server
+        assert spans[0].status.code is .Error && spans[0].status.message == "too slow"
+        assert spans[0].end_time_unix_nano > spans[0].start_time_unix_nano
+    }
+}
+
+test "the wrapped std.Log gets the same logs, under the same span" {
+    let wrapped = log.Ring.Buffer.new(10)
+    defer wrapped.close()
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(config_for(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { log.Ring(wrapped) } { provide { Exporter(t) } { std.Log.with_span("work") { std.Log.info("both") } } } }
+        }?
+        let records = wrapped.drain()
+        assert records.len() == 3 && records[1].msg == "both"
+        let .Some(ctx) = records[1].ctx else { fail NotFound {} }
+        assert ctx.span_id.to_hex() == spans(sent)?[0].context.span_id.to_hex()
+    }
+}
+
+test "logs are grouped into a scope for each target" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } {
+                std.Log.log(.Info, "db", "1")
+                std.Log.log(.Info, "db", "2")
+                std.Log.log(.Info, "web", "3")
+                std.Log.debug("below the minimum level")
+            } }
+        }?
+        let scopes = find(bodies(sent, "logs")[0], [1, 2])?
+        assert scopes.len() == 2
+        assert find_text(scopes[0], [1, 1])? == ["db"] && find_text(scopes[0], [2, 5, 1])? == ["1", "2"]
+        assert find_text(scopes[1], [1, 1])? == ["web"] && find_text(scopes[1], [2, 5, 1])? == ["3"]
+    }
+}
+
+test "metrics keep OpenTelemetry names, units and attribute keys" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(config_for(c))?
+            defer Telemetry.close(move t)
+            let requests = t.counter("http.server.requests", "{request}", "Requests", ["http.route", "http.request.method"])?
+            defer requests.close()
+            let depth = t.gauge("everr.queue.depth", "{item}", "Depth", [])?
+            defer depth.close()
+            let duration = t.histogram("http.server.request.duration", "s", "Duration", [], [0.1, 0.5, 1.0])?
+            defer duration.close()
+            run(t) {
+                requests.add(["/pay", "POST"], 3)?
+                depth.set([], 2.5)?
+                for seconds in [0.05f64, 0.2, 0.3, 0.7, 9.0] { duration.observe([], seconds)? }
+            }
+            assert try { t.gauge("everr.queue.depth", "", "", [])?.close(); false } catch { metrics.Error.DuplicateMetric => true, _ => ? }
+        }?
+        let requests = bodies(sent, "metrics")
+        assert requests.len() == 1
+        let sent_metrics = find(requests[0], [1, 2, 2])?
+        assert find_text(requests[0], [1, 2, 2, 1])? == ["http.server.requests", "everr.queue.depth", "http.server.request.duration"]
+
+        let counter = sent_metrics[0]
+        assert find_text(counter, [2])? == ["Requests"] && find_text(counter, [3])? == ["{request}"]
+        assert number(find(counter, [7])?[0], 2)? == 2 && number(find(counter, [7])?[0], 3)? == 1
+        let count = find(counter, [7, 1])?[0]
+        assert attributes(count, 7)? == ["http.route=/pay", "http.request.method=POST"]
+        assert double(count, 4)? == 3.0
+        assert number(count, 2)? > 0 && number(count, 2)? <= number(count, 3)?
+
+        assert double(find(sent_metrics[1], [5, 1])?[0], 4)? == 2.5
+
+        assert number(find(sent_metrics[2], [9])?[0], 2)? == 2
+        let observed = find(sent_metrics[2], [9, 1])?[0]
+        assert number(observed, 4)? == 5
+        assert packed(observed, 6)? == [1, 2, 1, 1]
+        assert packed(observed, 7)?.map({ bits => std.f64.from_bits(bits) }) == [0.1, 0.5, 1.0]
+    }
+}
+
+test "metrics are sent every metrics_ms, as totals since the start" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { metrics_ms: 10, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            let jobs = t.counter("everr.jobs", "{job}", "Jobs", [])?
+            defer jobs.close()
+            run(t) { jobs.inc([])?; wait_for(c, 1); jobs.inc([])? }
+        }?
+        let first = find(bodies(sent, "metrics")[0], [1, 2, 2, 7, 1])?[0]
+        let last = find(bodies(sent, "metrics")[sent.len() - 1], [1, 2, 2, 7, 1])?[0]
+        assert double(first, 4)? == 1.0 && double(last, 4)? == 2.0
+        assert number(first, 2)? == number(last, 2)? && number(first, 3)? < number(last, 3)?
+    }
+}
+
+test "error records the message, and the type when Show starts with one" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } {
+                error("charge", PayError.Declined { code: 5 }, [.Uint("order", 13)])
+                error("charge", PayError.Down)
+                for text in ["connection refused", "Connection refused", ""] { error("charge", Plain { text: text.clone() }) }
+            } }
+        }?
+        let records = find(bodies(sent, "logs")[0], [1, 2, 2])?
+        assert number(records[0], 2)? == 17 && find_text(records[0], [5, 1])? == ["charge"]
+        assert attributes(records[0], 6)? == ["order=13", "exception.message=PayError.Declined { code: 5 }", "exception.type=PayError.Declined"]
+        assert attributes(records[1], 6)? == ["exception.message=PayError.Down", "exception.type=PayError.Down"]
+        assert attributes(records[2], 6)? == ["exception.message=connection refused"]
+        assert attributes(records[3], 6)? == ["exception.message=Connection refused"]
+        assert attributes(records[4], 6)? == ["exception.message="]
+    }
+}
+
+test "503 is sent again after Retry-After, and nothing is lost" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([Reply { status: 503, headers: "Retry-After: 1\r\n" }]) { c =>
+            let t = Telemetry.new(config_for(c))?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } { std.Log.info("once"); wait_for(c, 2) } }
+            assert t.stats() == Stats {}
+        }?
+        assert sent.len() == 2 && sent[0].body == sent[1].body
+        assert sent[1].at_ns - sent[0].at_ns >= 1_000_000_000
+    }
+}
+
+test "500 and 400 are not sent again" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        for status in [500u16, 400] {
+            provide { std.sys.Stdio.Capture } {
+                let sent = collect([Reply { status }]) { c =>
+                    let t = Telemetry.new(Config { headers: [Header { name: "Authorization", value: std.Redacted.new("secret") }], ..config_for(c) })?
+                    defer Telemetry.close(move t)
+                    run(t) { provide { Exporter(t) } { std.Log.info("lost") } }
+                    let stats = t.stats()
+                    assert stats.failed == 1 && (stats.last_error ?? "").contains("HTTP $status")
+                    assert !"$stats".contains("secret")
+                }?
+                assert sent.len() == 1 && sent[0].authorization == "secret"
+                assert !std.sys.Stdio.Capture.stderr_text()?.contains("secret")
+            }
+        }
+    }
+}
+
+test "a silent collector doesn't hold up the exit, and costs one line on stderr" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } { provide { std.sys.Stdio.Capture } {
+        let listener = http.listen(0)?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let t = Telemetry.new(Config { endpoint: .Some("http://127.0.0.1:$port"), flush_ms: 5, shutdown_ms: 200 })?
+        defer Telemetry.close(move t)
+        let ended: u64 = 0
+        run(t) { provide { Exporter(t) } {
+            for _ in 0..2_000 { std.Log.with_span("work") { std.Log.info("lost") } }
+            // An export is under way once its connection arrives. Nobody answers it.
+            let peer = std.sys.Net.accept(listener)?
+            defer std.sys.Net.close_quiet(move peer)
+            ended = std.sys.Clock.now()
+        } }
+        assert std.sys.Clock.now() - ended < 1_000_000_000
+        assert t.stats().failed == 4_000
+        let lines = std.sys.Stdio.Capture.stderr_text()?.trim().lines()
+        assert lines.len() == 1 && lines[0].starts_with("everr: telemetry export failed: POST http://127.0.0.1:$port/v1/logs: ")
+    } }
+}
+
+test "records the collector rejects count as failed" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } { provide { std.sys.Stdio.Capture } {
+        let sent = collect([Reply { body: partial_success(2) }]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } { for _ in 0..3 { std.Log.info("x") } } }
+            assert t.stats().failed == 2 && t.stats().last_error == .Some("the collector rejected 2 of 3 logs")
+        }?
+        assert sent.len() == 1
+    } }
+}
+
+fn doomed(t: Telemetry) needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks, std.Log } fails { PayError } {
+    run(t) { provide { Exporter(t) } { std.Log.with_span("doomed") { fail PayError.Down }? } }
+}
+
+test "a failing body is still exported, and its failure reaches the caller" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            assert (try doomed(t)) is .Err(PayError.Down)
+        }?
+        let spans = spans(sent)?
+        assert spans.len() == 1 && spans[0].status.code is .Error
+    }
+}
+
+test "a full buffer drops the oldest records and counts them" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, buffer: 4, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } { for i in 0..10 { std.Log.info("$i") } } }
+            assert t.stats() == Stats { dropped: 6 }
+        }?
+        assert find_text(bodies(sent, "logs")[0], [1, 2, 2, 5, 1])? == ["6", "7", "8", "9"]
+    }
+}
+
+test "large exports are split into requests of 512 records" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            let t = Telemetry.new(Config { flush_ms: 60_000, ..config_for(c) })?
+            defer Telemetry.close(move t)
+            run(t) { provide { Exporter(t) } { for _ in 0..1_025 { std.Log.info("x") } } }
+        }?
+        let sizes: Vec<u64> = []
+        for body in bodies(sent, "logs") { sizes.push(find(body, [1, 2, 2])?.len()) }
+        assert sizes == [512, 512, 1]
+    }
+}
+
+test "without an endpoint the body runs and nothing is recorded" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let t = Telemetry.new(Config {})?
+        defer Telemetry.close(move t)
+        let result = run(t) { provide { Exporter(t) } {
+            assert !std.Log.enabled(.Error, "")
+            std.Log.error("ignored")
+            42u64
+        } }
+        assert result == 42 && t.stats() == Stats {}
+    }
+}

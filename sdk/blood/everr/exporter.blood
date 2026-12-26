@@ -1,0 +1,68 @@
+/// The `std.Log` layer that records logs and spans, and `error` for reporting failures.
+namespace everr
+
+/// Records `std.Log` logs and spans for export, and passes them on to the `std.Log` it wraps.
+/// Provide it inside `run`. A forked task doesn't inherit the active span: pass the parent's
+/// `Span.context()` to `std.Log.span_at`.
+///
+/// Two span fields set OTLP span properties instead of attributes: `otel.kind` (`server`,
+/// `client`, `producer`, `consumer` or `internal`) and `otel.status_description`.
+pub layer Exporter(t: Telemetry): std.Log needs { std.Log, std.sys.Clock } {
+    fn enabled(level: std.log.Level, target: str) -> bool {
+        if t.config.endpoint is .None { return std.Log.enabled(level, target) }
+        provide { RandomIds(t.id_seed), log.Ring(t.records) } { std.Log.enabled(level, target) }
+    }
+    fn emit(level: std.log.Level, target: str, ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        provide { RandomIds(t.id_seed), log.Ring(t.records) } { std.Log.emit(level, target, ctx, msg, fields) }
+    }
+    fn begin_span(level: std.log.Level, target: str, parent: Option<std.log.SpanContext>, name: str, fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        provide { RandomIds(t.id_seed), log.Ring(t.records) } { std.Log.begin_span(level, target, parent, name, fields) }
+    }
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        provide { RandomIds(t.id_seed), log.Ring(t.records) } { std.Log.end_span(move open, status, fields) }
+    }
+}
+
+/// Gives a span random IDs unless the wrapped layer already did. `log.Ring` numbers its own spans
+/// from 1, so two processes would share IDs.
+priv layer RandomIds(seed: u64): std.Log needs { std.Log, std.sys.Clock } {
+    fn begin_span(level: std.log.Level, target: str, parent: Option<std.log.SpanContext>, name: str, fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        match std.Log.begin_span(level, target, parent, name, fields) {
+            .Some(open) => .Some(move open),
+            .None => {
+                let span_id = loop { if std.log.SpanId.from_u64(random(seed)) is .Some(id) { break id } }
+                let (trace_id, flags) = match parent {
+                    .Some(p) => (p.trace_id, p.flags),
+                    .None => (loop { if std.log.TraceId.from_u64s(random(seed), random(seed)) is .Some(id) { break id } }, 1u8),
+                }
+                let parent_id: Option<std.log.SpanId> = match parent { .Some(p) => .Some(p.span_id), .None => .None }
+                .Some(std.log.SpanOpen.new(std.log.SpanContext { trace_id, span_id, flags }, parent_id, std.sys.Clock.now()))
+            },
+        }
+    }
+    ..
+}
+
+/// A different word on every call, from a process-wide counter.
+priv fn random(seed: u64) -> u64 { std.rand.splitmix_word(seed, std.sync.next_unique_id()) }
+
+priv const NO_FIELDS: [std.log.Field; 0] = []
+
+/// Reports `err` as an Error log named `operation`, which Everr lists under Errors.
+pub fn error<E: std.Show>(operation: str, err: E, fields: [std.log.Field] = NO_FIELDS) needs { std.Log } {
+    let message = "$err"
+    let all: Vec<std.log.Field> = fields.to_vec()
+    all.push(.Str("exception.message", message))
+    if type_name(message) is .Some(name) { all.push(.Str("exception.type", name)) }
+    std.Log.error(operation, all)
+}
+
+/// `PayError.Declined` from `PayError.Declined { code: 5 }`, the way a derived `Show` prints it.
+/// `.None` for other text, such as `connection refused`.
+priv fn type_name(shown: str) -> Option<view str> {
+    let end: u64 = 0
+    while end < shown.len() && (std.text.is_ascii_alnum(shown.byte(end)) || shown.byte(end) == '_' || shown.byte(end) == '.') { end += 1 }
+    let rest = shown[end..]
+    let is_type = end > 0 && std.text.is_ascii_upper(shown.byte(0)) && (rest.is_empty() || rest.starts_with("(") || rest.starts_with(" {"))
+    if is_type { .Some(shown[..end]) } else { .None }
+}

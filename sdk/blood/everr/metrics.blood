@@ -1,0 +1,43 @@
+/// Metric instruments with OpenTelemetry names, on `metrics`, which only accepts Prometheus names.
+namespace everr
+
+/// The OpenTelemetry identity of the metric registered as `m<index>`, whose labels are `a0`, `a1`...
+priv struct Instrument {
+    name: str,
+    unit: str,
+    description: str,
+    attribute_keys: Vec<str>,
+}
+
+/// A count that only goes up. `inc` and `add` take one value for each of `attribute_keys`, in order.
+/// Close the returned handle when done.
+pub fn Telemetry.counter(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> metrics.CounterVec fails { metrics.Error } {
+    let (id, labels) = register(t, name, unit, description, attribute_keys)?
+    t.registry.counter_vec(id, "", labels)?
+}
+
+/// A value that goes up and down. `set` takes one value for each of `attribute_keys`, in order.
+/// Close the returned handle when done.
+pub fn Telemetry.gauge(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> metrics.FloatGaugeVec fails { metrics.Error } {
+    let (id, labels) = register(t, name, unit, description, attribute_keys)?
+    t.registry.float_gauge_vec(id, "", labels)?
+}
+
+/// Counts of observed values between increasing `bounds`. `observe` takes one value for each of
+/// `attribute_keys`, in order. Close the returned handle when done.
+pub fn Telemetry.histogram(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str], bounds: [f64]) -> metrics.HistogramVec fails { metrics.Error } {
+    let (id, labels) = register(t, name, unit, description, attribute_keys)?
+    t.registry.histogram_vec(id, "", labels, bounds)?
+}
+
+/// Remembers an instrument, and returns the name and labels to register it under.
+priv fn register(t: Telemetry, name: str, unit: str, description: str, attribute_keys: [str]) -> (str, Vec<str>) fails { metrics.Error } {
+    t.instruments.with_mutex { mut instruments =>
+        if instruments.any({ i => i.name == name }) { fail metrics.Error.DuplicateMetric }
+        let labels: Vec<str> = []
+        for i in 0..attribute_keys.len() { labels.push("a$i") }
+        let id = "m${instruments.len()}"
+        instruments.push(Instrument { name: name.clone(), unit: unit.clone(), description: description.clone(), attribute_keys: attribute_keys.to_vec() })
+        (id, labels)
+    }
+}

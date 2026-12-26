@@ -1,0 +1,15 @@
+/// Sends logs, traces, metrics and errors to Everr over OTLP/HTTP.
+Package {
+    name: "everr"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+        Dep { name: "metrics", source: .Blood, caps: [] }
+        Dep { name: "proto", source: .Blood, caps: [] }
+    ]
+    test_deps: [
+        Dep { name: "otel", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

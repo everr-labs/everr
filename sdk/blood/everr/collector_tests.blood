@@ -1,0 +1,150 @@
+/// A loopback OTLP collector for tests, and readers for what it receives.
+namespace everr
+
+priv struct Received { path: str, authorization: str, at_ns: u64, body: Vec<u8> }
+
+priv struct Reply { status: u16 = 200, headers: str = "", body: Vec<u8> = [] }
+
+priv struct Inbox {
+    received: Vec<Received> = [],
+    /// Answers for the first requests. Later ones get 200.
+    replies: Vec<Reply> = [],
+    closed: bool = false,
+}
+
+priv struct Collector { port: u16, inbox: std.sync.Shared<std.sync.Mutex<Inbox>> }
+
+priv fn Collector.new(port: u16, move replies: Vec<Reply>) -> Collector {
+    replies.reverse()
+    Collector { port, inbox: std.sync.Shared.new_mutex(Inbox { replies }) }
+}
+
+/// Sends everything soon, so that a test can wait for it.
+fn config_for(c: Collector) -> Config {
+    Config { endpoint: .Some("http://127.0.0.1:${c.port}"), flush_ms: 5, resource: [log.OwnedField.str("service.name", "test")] }
+}
+
+/// Waits for `count` requests, for at most 5 seconds.
+fn wait_for(c: Collector, count: u64) needs { std.sys.Clock } {
+    for _ in 0..1_000 {
+        if c.inbox.with_mutex({ inbox => inbox.received.len() }) >= count { return }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+priv layer Answers(inbox: std.sync.Shared<std.sync.Mutex<Inbox>>): http.App needs { std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { let _ = b.len() }
+    fn handle(mut req: http.Request) -> http.Response {
+        let received = Received {
+            path: std.text.from_utf8_slice(req.path()) ?? "",
+            authorization: req.header("Authorization") ?? "",
+            at_ns: std.sys.Clock.now(),
+            body: std.compress.gzip.decompress(req.body_bytes(), 1 << 24) ?? [],
+        }
+        let reply = inbox.with_mutex { mut inbox =>
+            inbox.received.push(received)
+            inbox.replies.pop() ?? Reply {}
+        }
+        let response = http.Response.bytes(reply.status, move reply.body)
+        response.headers = move reply.headers
+        response
+    }
+}
+
+fn serve(listener: std.os.Fd, c: Collector) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    provide { Answers(c.inbox) } {
+        http.serve_on(listener, http.ServeOptions { tick_ms: .Some(5), drain_ms: 0 }, { _ => if c.inbox.with_mutex({ inbox => inbox.closed }) { .Stop } else { .Continue } })?
+    }
+}
+
+/// Runs `body` with a collector, and returns the requests it got.
+@inline
+fn collect(move replies: Vec<Reply>, body: (Collector) -> () from { body } fails E) -> Vec<Received>
+needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict, E } {
+    let listener = http.listen(0)?
+    defer std.sys.Net.close_quiet(move listener)
+    let c = Collector.new(std.sys.Net.local_port(listener)?, move replies)
+    defer Collector.release(move c)
+    scope {
+        let server = fork { serve(listener, c) ?? () }
+        defer stop(c, move server)
+        body(c)?
+    }
+    c.inbox.with_mutex { mut inbox => std.mem.replace(mut inbox.received, []) }
+}
+
+fn stop(c: Collector, move server: std.tasks.Task<(), std.tasks.NoError>) needs { std.tasks.Tasks } {
+    c.inbox.with_mutex { mut inbox => inbox.closed = true }
+    std.tasks.Task.join_ok(move server)
+}
+
+fn Collector.release(move c: Collector) { std.sync.Shared.release_mutex(move c.inbox) }
+
+/// The bodies sent for `signal`.
+fn bodies(received: [Received], signal: str) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for r in received { if r.path == "/v1/$signal" { out.push(r.body.clone()) } }
+    out
+}
+
+/// Every span of every trace request, decoded by `otel`.
+fn spans(received: [Received]) -> Vec<otel.SpanData> fails { otel.Error } {
+    let out: Vec<otel.SpanData> = []
+    for body in bodies(received, "traces") {
+        for rs in otel.decode_export_trace_request(body)?.resource_spans {
+            for ss in rs.scope_spans { for s in ss.spans { out.push(s.clone()) } }
+        }
+    }
+    out
+}
+
+/// The payloads found by following field numbers down from `message`.
+fn find(message: [u8], path: [u32]) -> Vec<Vec<u8>> fails { proto.Error } {
+    let out: Vec<Vec<u8>> = []
+    let r = proto.Reader.new(message, .standard())?
+    while r.next(message)? is .Some(f) {
+        if f.number() != path[0] { continue }
+        if path.len() == 1 { out.push(f.payload(message).to_vec()) } else { out.append_move(find(f.payload(message), path[1..])?) }
+    }
+    out
+}
+
+fn find_text(message: [u8], path: [u32]) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for bytes in find(message, path)? { out.push(std.text.from_utf8_slice(bytes)?) }
+    out
+}
+
+/// A `varint`, `fixed32` or `fixed64` field, or `0` if it's missing.
+fn number(message: [u8], field: u32) -> u64 fails { proto.Error } {
+    let r = proto.Reader.new(message, .standard())?
+    let value: u64 = 0
+    while r.next(message)? is .Some(f) {
+        if f.number() != field { continue }
+        value = match f.wire() { .Varint => r.uint64(message, f)?, .Fixed32 => r.fixed32(message, f)?.to_u64(), _ => r.fixed64(message, f)? }
+    }
+    value
+}
+
+/// `key=value` for each string or integer attribute in `field`.
+fn attributes(message: [u8], field: u32) -> Vec<str> fails { proto.Error, std.Malformed } {
+    let out: Vec<str> = []
+    for pair in find(message, [field])? {
+        let key = std.text.join(find_text(pair, [1])?, "")
+        let value = find(pair, [2])?
+        let text = find_text(value[0], [1])?
+        out.push(if text.is_empty() { "$key=${number(value[0], 3)?}" } else { "$key=${text[0]}" })
+    }
+    out
+}
+
+fn double(message: [u8], field: u32) -> f64 fails { proto.Error } { std.f64.from_bits(number(message, field)?) }
+
+/// The 8-byte values of a packed field.
+fn packed(message: [u8], field: u32) -> Vec<u64> fails { proto.Error } {
+    let out: Vec<u64> = []
+    for bytes in find(message, [field])? {
+        for i in 0..bytes.len() / 8 { out.push(std.bytes.load_u64_le(bytes, i * 8)) }
+    }
+    out
+}

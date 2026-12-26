@@ -1,0 +1,41 @@
+/// A checkout that sends logs, traces, metrics and an error to Everr:
+/// `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 blood run example.main`
+namespace example
+
+@derive(Copy, Show)
+enum PayError { Declined { code: u64 } }
+
+fn charge(order: u64) needs { std.Log } fails { PayError } {
+    std.Log.with_span("POST /charges", [.Str("otel.kind", "client"), .Str("server.address", "payments.example.com")]) {
+        if order == 13 { fail PayError.Declined { code: 51 } }
+        std.Log.info("payment accepted", [.Uint("everr.example.order_id", order)])
+    }?
+}
+
+fn checkout(order: u64, orders: metrics.CounterVec, duration: metrics.HistogramVec) needs { std.Log, std.sys.Clock } fails { metrics.Error } {
+    let started = std.sys.Clock.now()
+    std.Log.with_span("POST /checkout", [.Str("otel.kind", "server"), .Str("http.request.method", "POST"), .Str("http.route", "/checkout")]) {
+        let outcome = try { charge(order)?; "paid" } catch { e => { everr.error("order.charge.failed", e, [.Uint("everr.example.order_id", order)]); "declined" } }
+        orders.inc([outcome])?
+        duration.observe([], (std.sys.Clock.now() - started).to_f64() / 1_000_000_000.0)?
+    }?
+}
+
+fn app(telemetry: everr.Telemetry) needs { std.Log, std.sys.Clock } fails { metrics.Error } {
+    let orders = telemetry.counter("everr.example.orders", "{order}", "Orders by outcome", ["everr.example.outcome"])?
+    defer orders.close()
+    let duration = telemetry.histogram("everr.example.checkout.duration", "s", "Time to check out", [], [0.01, 0.1, 1.0])?
+    defer duration.close()
+    for order in 11..=13 { checkout(order, orders, duration)? }
+}
+
+pub fn main() -> u8 fails { everr.ConfigError, metrics.Error, std.os.Errno } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let telemetry = everr.Telemetry.new(everr.Config.from_env("checkout-api")?)?
+        defer everr.Telemetry.close(move telemetry)
+        everr.run(telemetry) { provide { everr.Exporter(telemetry) } { app(telemetry)? } }
+        let stats = telemetry.stats()
+        std.sys.Stdio.eprintln("$stats")
+        if stats.failed > 0 { 1 } else { 0 }
+    }
+}
