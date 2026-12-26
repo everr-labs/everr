@@ -142,7 +142,7 @@ fn record_metrics() needs { everr.Metrics } {
 - `everr.count` uses unit `1` and defaults to `n = 1`. `everr.gauge` defaults to unit `1`. `everr.observe` requires a UCUM unit and ignores negative values, `NaN`, and infinity.
 - Histogram buckets are OpenTelemetry's: from 5 ms to 10 s when `unit` is `s`, and from 0 to 10,000 otherwise.
 - Each metric keeps up to 2,000 combinations of attribute values. Later ones add up in one series with `otel.metric.overflow=true`.
-- Metrics export every 60 s by default (`OTEL_METRIC_EXPORT_INTERVAL`, or `Config.metrics_ms`, with `0` exporting on every flush) and once more on exit. Follow [Metrics](metrics.md) for names, units, and cardinality.
+- Metrics export every 60 s by default (`OTEL_METRIC_EXPORT_INTERVAL`, or `Config.metrics_ms`, with `0` for as often as logs and spans) and once more on exit. Follow [Metrics](metrics.md) for names, units, and cardinality.
 
 ## Limits
 

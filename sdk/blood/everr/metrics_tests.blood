@@ -122,7 +122,7 @@ test "metrics are sent every metrics_ms, as totals since the start" {
     }
 }
 
-test "metrics don't wait for logs that are sent less often, and metrics_ms 0 sends them with every flush" {
+test "metrics don't wait for logs that are sent less often, and metrics_ms 0 sends them as often as logs" {
     provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
         let sent = collect([]) { c =>
             provide { Live(Config { metrics_ms: 10, ..quiet(c) }) } { count("jobs"); std.Log.info("later"); wait_for(c, 2) }
