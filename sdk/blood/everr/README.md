@@ -11,7 +11,7 @@ fn app() needs { std.Log } {
     std.Log.info("ready")
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Threads } {
+pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
     provide { std.sys.Host, std.tasks.PoolTasks, everr.Live(everr.Config.from_env("checkout-api")) } {
         app()
     }
@@ -20,7 +20,7 @@ pub fn main() needs { std.sys.Env, std.sys.Stdio, std.sys.Threads } {
 
 Add `everr.HttpServer` (after `http.App`), `everr.HttpClient` (after `http.Client`), and `everr.Sql` (after `sql.Db`) in the same `provide` block to trace incoming requests, outgoing HTTP calls, and SQL queries. List only the layers your program uses. `everr.HttpServer` and `everr.HttpClient` also record `http.server.request.duration` and `http.client.request.duration` (except `execute_all`), while `everr.Sql` sends spans only.
 
-Call `everr.error` where a failure is handled, and `everr.count`, `everr.gauge`, and `everr.observe` from code that declares `needs { everr.Metrics }`. Put `log.Stderr(log.Stderr.Config {})` after `everr.Live(...)` to print logs locally too. End HTTP servers with `http.serve_on_signals`, and open its signals before `everr.Live`: on Linux, `SIGTERM` otherwise ends the program at once.
+Call `everr.error` where a failure is handled, and `everr.count`, `everr.gauge`, and `everr.observe` from code that declares `needs { everr.Metrics }`. Put `log.Stderr(log.Stderr.Config {})` before `everr.Live(...)` to print logs locally too. End HTTP servers with `http.serve_on_signals`, and open its signals before `everr.Live`: on Linux, `SIGTERM` otherwise ends the program at once.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint requires a key.
 
