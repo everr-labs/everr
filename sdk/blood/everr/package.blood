@@ -1,7 +1,7 @@
 /// Sends logs, traces, metrics and errors to Everr over OTLP/HTTP.
 Package {
     name: "everr"
-    version: "0.13.0"
+    version: "0.13.1"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
