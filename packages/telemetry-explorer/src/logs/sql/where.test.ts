@@ -4,8 +4,8 @@ import { buildWhereClause } from "./where";
 describe("buildWhereClause", () => {
   it("starts with the time-range bounds", () => {
     const { clause } = buildWhereClause({ levels: [], services: [] });
-    expect(clause).toContain("Timestamp >= parseDateTimeBestEffort({fromTime:String})");
-    expect(clause).toContain("Timestamp <= parseDateTimeBestEffort({toTime:String})");
+    expect(clause).toContain("Timestamp >= parseDateTime64BestEffort({fromTime:String}, 9)");
+    expect(clause).toContain("Timestamp <= parseDateTime64BestEffort({toTime:String}, 9)");
   });
 
   it("adds positionCaseInsensitive when query is set", () => {

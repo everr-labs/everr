@@ -73,23 +73,7 @@ describe("buildAttributeKeysQuery", () => {
         timeColumn: "TimeUnix",
       },
     );
-    expect(sql).toContain("TimeUnix >= parseDateTimeBestEffort({fromTime:String})");
+    expect(sql).toContain("TimeUnix >= parseDateTime64BestEffort({fromTime:String}, 9)");
     expect(sql).not.toContain("Timestamp");
-  });
-
-  it("uses an injected time-bound parser for both bounds", () => {
-    const { sql } = buildAttributeKeysQuery(
-      { timeRange: { from: "2026-06-10T00:00:00.000Z", to: "2026-06-10T01:00:00.000Z" } },
-      {
-        tableName: "traces",
-        sources: ["resource"],
-        columnFor,
-        timeColumn: "Timestamp",
-        timeBound: (p) => `parseDateTime64BestEffort({${p}:String}, 9)`,
-      },
-    );
-    expect(sql).toContain("Timestamp >= parseDateTime64BestEffort({fromTime:String}, 9)");
-    expect(sql).toContain("Timestamp <= parseDateTime64BestEffort({toTime:String}, 9)");
-    expect(sql).not.toContain("parseDateTimeBestEffort(");
   });
 });

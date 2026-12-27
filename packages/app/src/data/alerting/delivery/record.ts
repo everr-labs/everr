@@ -32,8 +32,8 @@ export async function loadUndeliveredRecords(
       WHERE is_live
         AND event_type = 'notification_suppressed'
         AND reason = 'no_channels'
-        AND event_time >= parseDateTimeBestEffort({from:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       GROUP BY slug, severity
       ORDER BY slug, severity`,
     { from: window.fromISO, to: window.toISO },

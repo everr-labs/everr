@@ -68,8 +68,8 @@ export function loadLifecycleEvents(
        FROM alert_events
       WHERE is_live
         AND event_type IN ({types:Array(String)})
-        AND event_time >= parseDateTimeBestEffort({from:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY slug, event_time`,
     { types: ALERTING_EVENT_TYPES, from: window.fromISO, to: window.toISO },
   );
@@ -109,8 +109,8 @@ export function loadPriorStates(
       WHERE is_live
         AND event_type IN ({types:Array(String)})
         AND instance_fingerprint != ''
-        AND event_time >= parseDateTimeBestEffort({floor:String})
-        AND event_time < parseDateTimeBestEffort({from:String})
+        AND event_time >= parseDateTime64BestEffort({floor:String}, 9)
+        AND event_time < parseDateTime64BestEffort({from:String}, 9)
       GROUP BY slug, instance_fingerprint`,
     {
       types: ALERTING_EVENT_TYPES,
@@ -140,8 +140,8 @@ export function loadRecentTimeline(
       WHERE slug = {slug:String}
         AND is_live
         AND event_type IN ({types:Array(String)})
-        AND event_time >= parseDateTimeBestEffort({since:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({since:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY event_time DESC
       LIMIT 12`,
     {
@@ -177,8 +177,8 @@ export function loadLastEvaluation(
       WHERE slug = {slug:String}
         AND is_live
         AND event_type = 'evaluation_succeeded'
-        AND event_time >= parseDateTimeBestEffort({since:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({since:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       ORDER BY event_time DESC
       LIMIT 1`,
     {
@@ -216,8 +216,8 @@ export function loadInstanceLabels(
       WHERE slug = {slug:String}
         AND is_live
         AND instance_fingerprint != ''
-        AND event_time >= parseDateTimeBestEffort({from:String})
-        AND event_time <= parseDateTimeBestEffort({to:String})
+        AND event_time >= parseDateTime64BestEffort({from:String}, 9)
+        AND event_time <= parseDateTime64BestEffort({to:String}, 9)
       GROUP BY instance_fingerprint`,
     {
       slug: opts.path,
@@ -241,8 +241,9 @@ export async function loadSilenceImpact(
   silences: { id: string; startsAt: Date }[],
 ): Promise<Map<string, SilenceImpactCounts>> {
   if (silences.length === 0) return new Map();
-  // Bounded at the oldest silence's start: no hold can predate the window
-  // that caused it, and the bound is what prunes partitions.
+  // Bounded at the oldest silence's start, which is what prunes partitions. A
+  // row carries its notification's creation time, which can be just before the
+  // silence that held it, so the bound stays rounded down to the second.
   const from = new Date(Math.min(...silences.map((s) => s.startsAt.getTime()))).toISOString();
   const rows = await query<{
     // Not `silence_id`: an expression aliased to the column it reads shadows

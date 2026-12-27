@@ -23,10 +23,6 @@ export function buildAttributeKeysQuery(
     sources: AttributeSource[];
     columnFor: (source: AttributeSource) => string;
     timeColumn?: string;
-    // Parses a {param:String} time bound to the column's type. Defaults to
-    // second precision; a DateTime64 table (e.g. traces) must pass the matching
-    // parser so discovery doesn't drop sub-second rows the data queries keep.
-    timeBound?: (param: string) => string;
     // Extra boolean SQL ANDed into each source scan so discovery only sees the
     // same rows the domain's data queries do (e.g. errors restricts to
     // exception logs). Must be a static, param-free predicate.
@@ -35,7 +31,6 @@ export function buildAttributeKeysQuery(
 ): BuiltQuery {
   validateTableName(opts.tableName);
   const timeColumn = opts.timeColumn ?? "Timestamp";
-  const timeBound = opts.timeBound ?? ((param) => `parseDateTimeBestEffort({${param}:String})`);
   const scope = opts.rowPredicate ? `\n            AND (${opts.rowPredicate})` : "";
   const { fromISO, toISO } = parseExactTimeRange(input.timeRange);
   const selects = opts.sources.map(
@@ -43,8 +38,8 @@ export function buildAttributeKeysQuery(
         SELECT key, source FROM (
           SELECT DISTINCT arrayJoin(${attributeKeysColumn(opts.columnFor(source))}) AS key, '${source}' AS source
           FROM ${opts.tableName}
-          WHERE ${timeColumn} >= ${timeBound("fromTime")}
-            AND ${timeColumn} <= ${timeBound("toTime")}${scope}
+          WHERE ${timeColumn} >= parseDateTime64BestEffort({fromTime:String}, 9)
+            AND ${timeColumn} <= parseDateTime64BestEffort({toTime:String}, 9)${scope}
         )
         WHERE key != ''
         ORDER BY key
