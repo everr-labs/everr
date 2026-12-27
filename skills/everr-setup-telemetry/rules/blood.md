@@ -6,13 +6,15 @@ The `everr` package targets Blood `0.0.25`. Blood is pre-alpha and changes betwe
 
 ## Install
 
-Add the package by commit and lock dependencies:
+Add the package and lock dependencies:
 
 ```bash
-blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
+blood pkg add github:everr-labs/everr-blood@v0.13.1 --name everr
 ```
 
 `blood pkg add` changes nothing on its first run. It prints `Dep` and `Grant` lines because Blood requires each program to approve what its dependencies access. Paste them into `deps` and `grants` in `package.blood` (in a workspace, `grants` go in `workspace.blood`), then run `blood pkg lock`.
+
+To upgrade, change `tag` in `package.blood` and run `blood pkg lock`.
 
 ## Setup
 

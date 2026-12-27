@@ -4,9 +4,9 @@ Copyright 2026 Giordano Ricci (operating as "Everr Labs")
 Licensed under the GNU Affero General Public License, Version 3 (AGPL-3.0-only).
 See LICENSE for the full text.
 
-The client SDK packages packages/otel-web and packages/otel-errors are
-licensed under the Apache License, Version 2.0. See the LICENSE file in
-each package.
+The client SDK packages packages/otel-web, packages/otel-errors and
+sdk/blood/everr are licensed under the Apache License, Version 2.0. See the
+LICENSE file in each package.
 
 This product includes code from OpenTelemetry projects, licensed under the
 Apache License, Version 2.0. The full text of the Apache License can be found

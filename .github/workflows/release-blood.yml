@@ -1,0 +1,110 @@
+name: Release @everr/blood
+
+permissions:
+  contents: read
+
+# Every release pushes to the same branch of the mirror, so they run one at a time.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+  queue: max
+
+on:
+  push:
+    tags:
+      - "@everr/blood@*"
+
+jobs:
+  publish:
+    name: Push @everr/blood to everr-labs/everr-blood
+    runs-on: ubuntu-24.04-arm
+    env:
+      MIRROR_REPO: everr-labs/everr-blood
+      MIRROR_BRANCH: main
+    steps:
+      - name: Checkout monorepo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Collect resource usage
+        uses: ./.github/actions/everr-action
+        with:
+          check-run-id: ${{ job.check_run_id }}
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME##*@}"
+          if ! grep -qxF "    version: \"${version}\"" sdk/blood/everr/package.blood; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match the version in package.blood." >&2
+            exit 1
+          fi
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage flat mirror tree
+        id: stage
+        run: |
+          set -euo pipefail
+          staging="${RUNNER_TEMP}/everr-blood-mirror"
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          cp sdk/blood/everr/{*.blood,README.md,LICENSE} "$staging"
+          rm "$staging"/*_tests.blood
+          echo "staging=$staging" >> "$GITHUB_OUTPUT"
+
+      - name: Generate GitHub App token for mirror push
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.EVERR_DEPLOY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.EVERR_DEPLOY_BOT_PRIVATE_KEY }}
+          owner: everr-labs
+          repositories: everr-blood
+
+      # Blood refuses a lock file whose tag has moved, so a published version tag
+      # never moves and there is no floating major tag.
+      - name: Push flat tree to mirror
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          STAGING: ${{ steps.stage.outputs.staging }}
+          VERSION_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mirror_url="https://x-access-token:${GH_TOKEN}@github.com/${MIRROR_REPO}.git"
+          published="$(git ls-remote "$mirror_url" "refs/tags/${VERSION_TAG}")"
+          if [[ -n "$published" ]]; then
+            echo "${VERSION_TAG} is already on the mirror."
+            exit 0
+          fi
+
+          work="${RUNNER_TEMP}/everr-blood-clone"
+          rm -rf "$work"
+          git clone --depth 1 --branch "$MIRROR_BRANCH" "$mirror_url" "$work"
+          cd "$work"
+          git config user.name "everr-blood-bot"
+          git config user.email "everr-blood-bot@users.noreply.github.com"
+
+          git rm -rfq .
+          cp -R "$STAGING"/. .
+          git add -A
+          # Nothing is staged when an earlier run pushed the commit but not the tag.
+          if ! git diff --cached --quiet; then
+            git commit -m "Release ${VERSION_TAG} (from everr-labs/everr@${GITHUB_SHA})"
+          fi
+
+          git tag "$VERSION_TAG"
+          git push --atomic origin "$MIRROR_BRANCH" "$VERSION_TAG"
+
+      - name: Create GitHub Release on mirror
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          release_args=(
+            "$VERSION_TAG"
+            --repo "$MIRROR_REPO"
+            --title "$VERSION_TAG"
+            --notes-file sdk/blood/everr/CHANGELOG.md
+          )
+          gh release create "${release_args[@]}" || gh release edit "${release_args[@]}"
