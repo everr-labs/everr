@@ -83,7 +83,8 @@ export type WebSDKOptions = {
    * You must select the capture. A WebSDK without this option connects the
    * pipeline, the transport, and the identity, but it captures nothing. Use the
    * built-in functions `errors()`, `pageviews()`, `interactions()`,
-   * `performance()`, and `network()`, and add your own instrumentations. The
+   * `performance()`, `network()`, and `profiling()`, and add your own
+   * instrumentations. The
    * server accepts this option but ignores it.
    */
   instrumentations?: Instrumentation[];

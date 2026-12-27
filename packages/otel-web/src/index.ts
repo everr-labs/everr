@@ -21,6 +21,7 @@ export {
   performance,
   type WebVitalName,
 } from "./instrumentations/performance/index.js";
+export { profiling } from "./instrumentations/profiling/index.js";
 export type {
   Instrumentation,
   InstrumentationContext,
@@ -36,6 +37,7 @@ export type {
   SpanEvent,
   SpanLink,
   SpanStatus,
+  SpanTiming,
 } from "./pipeline/emitter.js";
 export { setAttributes } from "./state/attributes.js";
 export {

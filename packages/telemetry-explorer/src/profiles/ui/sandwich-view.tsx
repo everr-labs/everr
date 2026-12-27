@@ -6,9 +6,16 @@ import type { ViewRange } from "../../traces/ui/viewer/flamegraph";
 import type { ProfileExampleTrace } from "../data/types";
 import { diffFlameTrees, type FrameDiff } from "../model/diff";
 import { frameRange, profileFlamegraph } from "../model/flame-layout";
-import type { FlameNode, FlameTree, FunctionStat } from "../model/flame-tree";
+import {
+  type FlameNode,
+  type FlameTree,
+  type FunctionRef,
+  type FunctionStat,
+  frameLocation,
+  functionRef,
+} from "../model/flame-tree";
 import { formatPercent, formatProfileValue } from "../model/format";
-import type { FunctionRef, Sandwich } from "../model/sandwich";
+import type { Sandwich } from "../model/sandwich";
 import { FrameDetails, ProfileFlamegraphView } from "./profile-flamegraph";
 
 /** Renders a link to a trace, opened on one of its spans; the host owns its routes. */
@@ -138,7 +145,7 @@ function SandwichPane({
             range={pannedRange ?? frameRange(tree.root)}
             onRangeChange={setPannedRange}
             onSelect={(node) => {
-              if (node.parent) onSelect({ name: node.name, file: node.file });
+              if (node.parent) onSelect(functionRef(node));
             }}
             renderHover={renderHover}
             ariaLabel={`${label} of the function. Click a frame to show its callers and callees.`}
@@ -177,7 +184,9 @@ export function FunctionPanel({
           <>
             <div className="font-mono font-medium break-all">{fn.name}</div>
             {fn.file ? (
-              <div className="text-muted-foreground mt-1 font-mono break-all">{fn.file}</div>
+              <div className="text-muted-foreground mt-1 font-mono break-all">
+                {frameLocation(fn)}
+              </div>
             ) : null}
             <p className="text-muted-foreground mt-2">Not in the samples of this range.</p>
           </>

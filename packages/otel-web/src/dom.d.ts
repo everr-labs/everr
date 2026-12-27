@@ -55,6 +55,29 @@ declare global {
     interactionCount?: number;
     getEntriesByType<K extends keyof PerformanceEntryMap>(type: K): PerformanceEntryMap[K][];
   }
+
+  // https://wicg.github.io/js-self-profiling/
+  interface ProfilerFrame {
+    name: string;
+    resourceId?: number;
+    line?: number;
+    column?: number;
+  }
+  interface ProfilerTrace {
+    resources: string[];
+    frames: ProfilerFrame[];
+    stacks: { frameId: number; parentId?: number }[];
+    samples: { timestamp: DOMHighResTimeStamp; stackId?: number }[];
+  }
+  interface Profiler extends EventTarget {
+    readonly sampleInterval: DOMHighResTimeStamp;
+    stop(): Promise<ProfilerTrace>;
+  }
+  // A Chromium browser only, and only on a document with the
+  // `Document-Policy: js-profiling` header.
+  var Profiler:
+    | (new (options: { sampleInterval: number; maxBufferSize: number }) => Profiler)
+    | undefined;
 }
 
 export {};

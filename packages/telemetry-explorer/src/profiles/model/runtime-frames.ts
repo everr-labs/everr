@@ -1,5 +1,5 @@
-// Frames the Node.js profiler adds for time no JavaScript function accounts
-// for. Their names come from @datadog/pprof.
+// Frames a profiler adds for time no JavaScript function accounts for. The
+// Node.js names come from @datadog/pprof, `(program)` from the browser SDK.
 const RUNTIME_FRAMES = new Map<string, string>([
   [
     "Non JS threads activity",
@@ -9,6 +9,10 @@ const RUNTIME_FRAMES = new Map<string, string>([
   [
     "(idle)",
     "CPU from samples taken while the JavaScript thread was idle. Each sample carries the CPU used since the previous one, so this is work that finished between samples: short tasks and event loop overhead. Hidden unless Include idle is on.",
+  ],
+  [
+    "(program)",
+    "Time the browser spent outside JavaScript during the interaction: style, layout, paint, or idle.",
   ],
 ]);
 

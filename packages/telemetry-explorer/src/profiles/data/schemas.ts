@@ -32,7 +32,13 @@ export const ProfilesSearchParamsSchema = TimeRangeSearchSchema.extend({
   baseVersion: z.string().optional().catch(undefined),
   /** The function the callers and callees view centers on. */
   fn: z
-    .object({ name: z.string(), file: z.string().default("") })
+    .object({
+      name: z.string(),
+      file: z.string().default(""),
+      // Only browser frames carry a position; it tells apart minified functions.
+      line: z.number().int().optional(),
+      column: z.number().int().optional(),
+    })
     .optional()
     .catch(undefined),
 });

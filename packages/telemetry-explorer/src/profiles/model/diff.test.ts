@@ -3,7 +3,7 @@ import { baselineRange, diffColor, diffFlameTrees, diffFunctionStats } from "./d
 import { buildFlameTree, findNodeByPath, functionStats, type ProfileStack } from "./flame-tree";
 
 function stack(names: string[], value: number): ProfileStack {
-  return { frames: names.map((name) => ({ name, file: "", line: 0 })), value };
+  return { frames: names.map((name) => ({ name, file: "", line: 0, column: 0 })), value };
 }
 
 const baselineStacks = [stack(["main", "parse"], 50), stack(["main", "render"], 50)];
@@ -45,6 +45,15 @@ describe("diffFunctionStats", () => {
     );
     const legacy = rows.find((row) => row.name === "legacy");
     expect(legacy).toMatchObject({ baselineSelf: 10, comparisonSelf: 0, selfDelta: -1 });
+  });
+
+  it("shows a function that moved at its line in the comparison", () => {
+    const at = (line: number): ProfileStack => ({
+      frames: [{ name: "parse", file: "parse.js", line, column: 0 }],
+      value: 10,
+    });
+    const [row] = diffFunctionStats(functionStats([at(20)]), 10, functionStats([at(10)]), 10);
+    expect(row).toMatchObject({ line: 20, baselineSelf: 10, comparisonSelf: 10 });
   });
 });
 

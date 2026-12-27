@@ -44,6 +44,7 @@ import type { ErrorContext } from "./errors.js";
 import type { ErrorsOptions } from "./instrumentations/errors/index.js";
 import type { NetworkOptions } from "./instrumentations/network/index.js";
 import type { PerformanceOptions } from "./instrumentations/performance/index.js";
+import type { profiling as browserProfiling } from "./instrumentations/profiling/index.js";
 import type { Instrumentation } from "./instrumentations/runtime.js";
 import { logger } from "./logger.js";
 import {
@@ -164,6 +165,9 @@ export const pageviews = (): Instrumentation => inert;
 export const interactions = (): Instrumentation => inert;
 /** Does nothing on the server. The performance capture belongs to the browser. */
 export const performance = (_options?: PerformanceOptions): Instrumentation => inert;
+/** Does nothing on the server. The profiling of interactions belongs to the browser. */
+export const profiling = (_options?: Parameters<typeof browserProfiling>[0]): Instrumentation =>
+  inert;
 /** Does nothing on the server. Network instrumentation belongs to the browser. */
 export const network = (_options?: NetworkOptions): Instrumentation => inert;
 

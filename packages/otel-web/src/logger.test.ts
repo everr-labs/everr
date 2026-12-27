@@ -28,7 +28,7 @@ function wire(envelope: () => Record<string, string> = () => ({})) {
     }),
   );
   const [emit, doFlush] = createEmitter(
-    fetchSend("https://ingest.example/v1/logs", "https://ingest.example/v1/traces", undefined),
+    fetchSend("https://ingest.example", undefined),
     true,
     {},
     { name: "@everr/otel-web", version: "test" },

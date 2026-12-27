@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { FlameNode, ProfileStack } from "./flame-tree";
+import { type FlameNode, functionRef, type ProfileStack } from "./flame-tree";
 import { buildSandwich } from "./sandwich";
 
 function stack(names: string[], value: number): ProfileStack {
-  return { frames: names.map((name) => ({ name, file: "", line: 0 })), value };
+  return { frames: names.map((name) => ({ name, file: "", line: 0, column: 0 })), value };
 }
 
 // Each node as `name:total`, children nested, heaviest first.
@@ -45,11 +45,24 @@ describe("buildSandwich", () => {
   it("tells functions of the same name apart by file", () => {
     const { callees } = buildSandwich(
       [
-        { frames: [{ name: "encode", file: "a.go", line: 0 }], value: 1 },
-        { frames: [{ name: "encode", file: "b.go", line: 0 }], value: 2 },
+        { frames: [{ name: "encode", file: "a.go", line: 0, column: 0 }], value: 1 },
+        { frames: [{ name: "encode", file: "b.go", line: 0, column: 0 }], value: 2 },
       ],
       { name: "encode", file: "b.go" },
     );
     expect(callees.root.total).toBe(2);
+  });
+
+  it("tells minified browser functions of the same name and file apart by position", () => {
+    const bundle = "https://shop.example/assets/index-3f9a.js";
+    const e = (column: number) => ({ name: "e", file: bundle, line: 1, column });
+    const { callees } = buildSandwich(
+      [
+        { frames: [e(11)], value: 1 },
+        { frames: [e(400)], value: 2 },
+      ],
+      functionRef(e(400)),
+    );
+    expect([callees.root.total, callees.root.column]).toEqual([2, 400]);
   });
 });

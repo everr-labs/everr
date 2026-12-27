@@ -227,6 +227,7 @@ describe("inert shared-code surface", () => {
       network,
       pageviews,
       performance: performanceInstrumentation,
+      profiling,
       setAnonymized,
     } = await import("./server.js");
     setAnonymized(false);
@@ -236,6 +237,7 @@ describe("inert shared-code surface", () => {
       pageviews(),
       interactions(),
       performanceInstrumentation(),
+      profiling({ spans: ["app.load"] }),
       network({ propagateTo: [] } as never),
     ]) {
       expect(instrumentation(noopContext)).toBeUndefined();

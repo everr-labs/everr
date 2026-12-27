@@ -65,11 +65,13 @@ describe("resolveTransport: endpoint resolution", () => {
     const [send, truncateAtExit] = resolveTransport({ ingestKey: "pub_abc" }) ?? [];
     send?.("logs", "{}");
     send?.("traces", "{}");
+    send?.("profiles", "{}");
 
     expect(truncateAtExit).toBe(true);
     expect(posted.map((p) => p.url)).toEqual([
       "https://ingest.everr.dev/v1/logs",
       "https://ingest.everr.dev/v1/traces",
+      "https://ingest.everr.dev/v1development/profiles",
     ]);
     expect(posted[0].init?.headers).toMatchObject({
       Authorization: "Bearer pub_abc",
