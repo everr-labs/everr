@@ -44,7 +44,7 @@ fn Recorder.new(config: Config) -> Recorder needs { std.sys.Clock, std.sys.Rando
         log.OwnedField.str("service.name", "unknown_service"),
         log.OwnedField.str("telemetry.sdk.name", "everr"),
         log.OwnedField.str("telemetry.sdk.language", "blood"),
-        log.OwnedField.str("telemetry.sdk.version", "0.13.0"),
+        log.OwnedField.str("telemetry.sdk.version", "0.13.1"),
     ]
     let settings = config.clone()
     resource.append_move(move settings.resource)
