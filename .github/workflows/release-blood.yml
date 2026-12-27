@@ -3,8 +3,9 @@ name: Release @everr/blood
 permissions:
   contents: read
 
+# Every release pushes to the same branch of the mirror, so they run one at a time.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 on:
