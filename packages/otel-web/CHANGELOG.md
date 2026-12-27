@@ -1,5 +1,21 @@
 # @everr/otel-web
 
+## 0.14.0
+
+### Minor Changes
+
+- 736d1c0: Session recording now runs only outside anonymized mode. `setAnonymized(false)` starts it, and `setAnonymized(true)` stops it and drops what it recorded. You no longer need `recorder.pause()` to wait for consent. If you recorded in anonymized mode before, recording now starts only after `setAnonymized(false)`.
+
+### Patch Changes
+
+- 08e519d: A record that has no route in `everr.route.pattern` when it's captured now gets one when it's sent, from the page it belongs to. You can start the `WebSDK` before your router exists, and the first page view of each visit still carries its route. A resolver that learns a page's pattern late (Inertia with `encryptHistory`, for example) now routes that page's page view too. Request spans captured before your resolver exists also get their page's route.
+
+  A `beforeSend` hook doesn't see the route on these records, because it's added after the hook runs. Set `everr.route.pattern` to `null` in the hook to keep it off.
+
+- 35157e4: The INP vital now includes interactions that the browser reported just before the page became hidden. Such an interaction was left out of the INP, and its `slow_interaction` span missed the exit flush.
+- 7c5e40a: A burst of slow interactions that ends on the same paint now sends one `slow_interaction` span instead of one per interaction. The span is the longest interaction of the paint, and `everr.browser.interaction.count` says how many slow interactions ended there. Fast key bursts on Chrome for Windows used to send dozens of identical spans for one slow frame.
+  - @everr/otel-errors@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
