@@ -205,7 +205,7 @@ priv fn Shard.take_open(mut s: Shard, job: u64, ctx: std.log.SpanContext) -> Opt
 /// A new span ID, in the parent's trace or in a new one that is sampled.
 priv fn Shard.new_context(mut s: Shard, parent: Option<std.log.SpanContext>, seed: u64) -> std.log.SpanContext {
     let span_id = loop { if std.log.SpanId.from_u64(s.random(seed)) is .Some(id) { break id } }
-    if parent is .Some(p) { return std.log.SpanContext { span_id, ..p } }
+    if parent is .Some(p) { return std.log.SpanContext { span_id, is_remote: false, ..p } }
     let trace_id = loop { if std.log.TraceId.from_u64s(s.random(seed), s.random(seed)) is .Some(id) { break id } }
     std.log.SpanContext { trace_id, span_id, flags: 1 }
 }

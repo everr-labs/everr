@@ -2,7 +2,7 @@
 
 Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program over OTLP/HTTP.
 
-The `everr` package targets Blood `0.0.23`. Blood is pre-alpha and changes between releases, so pin that version with `blood toolchain use 0.0.23`.
+The `everr` package targets Blood `0.0.25`. Blood is pre-alpha and changes between releases, so pin that version with `blood toolchain use 0.0.25`.
 
 ## Install
 
@@ -110,7 +110,7 @@ fn charge(order: u64) needs { std.Log } fails { PayError } {
 
 - `with_span` sets span status to `Error` when its block fails.
 - `otel.kind` (`server`, `client`, `producer`, `consumer`, or `internal`) sets span kind, and `otel.status_description` sets the status message of a span whose status is `Error`. Neither is sent as an attribute.
-- To continue a caller's trace manually, pass `std.log.parse_traceparent(header)` as the parent to `std.Log.span_at` and close the span with `end` or `end_with`.
+- To continue a caller's trace manually, pass `std.log.SpanContext.parse_traceparent(header)` as the parent to `std.Log.span_at` and close the span with `end` or `end_with`.
 - A forked task does not inherit the active span. Pass the parent's `Span.context()` to `std.Log.span_at`.
 
 ## Errors
@@ -149,7 +149,7 @@ fn record_metrics() needs { everr.Metrics } {
 
 ## Limits
 
-- While a collector is down, each batch of logs or spans is retried for up to 5 minutes and the rest waits, up to `Config.buffer` (65,536) logs and as many spans. When full, new records are dropped. Metrics are sent again with the next export.
+- While a collector is down, each batch of logs or spans is retried for up to 5 minutes and the rest waits, up to `Config.buffer` (65,536) logs and as many spans. When full, new records are dropped. Metrics aren't retried: the next export sends their current values.
 - Export requests time out after 10 s and retry. A collector that takes over 10 s to answer can store a batch twice.
 - Exit waits up to `Config.shutdown_ms` (2 s) for the last export. Logs, traces, and metrics share that time, so raise it for a collector that takes longer than half a second to answer. A killed or trapped process loses about the last second of logs and spans and up to a minute of metric updates.
 - Blood's TLS is unaudited. To keep it off the network, export over local HTTP to an OpenTelemetry Collector on the same host and forward from there to Everr.
