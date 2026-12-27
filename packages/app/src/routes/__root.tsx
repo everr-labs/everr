@@ -22,6 +22,7 @@ import { focusManager, type QueryClient, QueryClientProvider } from "@tanstack/r
 import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import {
   createRootRouteWithContext,
+  ClientOnly,
   HeadContent,
   Outlet,
   redirect,
@@ -174,23 +175,26 @@ function Component() {
         ) : (
           <Outlet />
         )}
-        <TanStackDevtools
-          config={{ position: "bottom-right" }}
-          plugins={[
-            {
-              name: "Tanstack Router",
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-            {
-              name: "React Query",
-              render: <ReactQueryDevtoolsPanel />,
-            },
-            {
-              name: "React Form",
-              render: <FormDevtoolsPanel />,
-            },
-          ]}
-        />
+        {/* Absent from the server shell, like the progress bar. */}
+        <ClientOnly>
+          <TanStackDevtools
+            config={{ position: "bottom-right" }}
+            plugins={[
+              {
+                name: "Tanstack Router",
+                render: <TanStackRouterDevtoolsPanel />,
+              },
+              {
+                name: "React Query",
+                render: <ReactQueryDevtoolsPanel />,
+              },
+              {
+                name: "React Form",
+                render: <FormDevtoolsPanel />,
+              },
+            ]}
+          />
+        </ClientOnly>
       </QueryClientProvider>
     </TooltipProvider>
   );

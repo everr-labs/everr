@@ -10,17 +10,16 @@ import { ClientOnly, useRouterState } from "@tanstack/react-router";
 export function NavigationProgress() {
   const firstLoad = useRouterState({ select: (state) => !state.resolvedLocation });
   const pending = useRouterState({ select: (state) => state.status === "pending" });
-  // Same markup through the first load, so a server-rendered page hydrates.
   const showBar = pending && !firstLoad;
+  // The server renders the root as a shell without this component, so none of
+  // it may be in the markup the browser hydrates.
   return (
-    <>
-      <ClientOnly>
-        {firstLoad && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background">
-            <Spinner className="size-5 text-primary" />
-          </div>
-        )}
-      </ClientOnly>
+    <ClientOnly>
+      {firstLoad && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background">
+          <Spinner className="size-5 text-primary" />
+        </div>
+      )}
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5">
         <div
           className="h-full bg-primary"
@@ -35,6 +34,6 @@ export function NavigationProgress() {
           }
         />
       </div>
-    </>
+    </ClientOnly>
   );
 }
