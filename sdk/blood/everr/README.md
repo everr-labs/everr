@@ -18,13 +18,9 @@ pub fn main() needs { std.Log, std.sys.Env, std.sys.Stdio, std.sys.Threads } {
 }
 ```
 
-Add `everr.HttpServer` (after `http.App`), `everr.HttpClient` (after `http.Client`), and `everr.Sql` (after `sql.Db`) in the same `provide` block to trace incoming requests, outgoing HTTP calls, and SQL queries. List only the layers your program uses. `everr.HttpServer` and `everr.HttpClient` also record `http.server.request.duration` and `http.client.request.duration` (except `execute_all`), while `everr.Sql` sends spans only.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint needs a key.
 
-Call `everr.error` where a failure is handled, and `everr.count`, `everr.gauge`, and `everr.observe` from code that declares `needs { everr.Metrics }`. Put `log.Stderr(log.Stderr.Config {})` before `everr.Live(...)` to print logs locally too. End HTTP servers with `http.serve_on_signals`, and open its signals before `everr.Live`: on Linux, `SIGTERM` otherwise ends the program at once.
-
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint requires a key.
-
-The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, buffering, and limits. [`example`](../example/main.blood) sends every signal.
+The [docs](https://everr.dev/docs/integrations/blood) show how to trace HTTP and SQL, and how to send errors and metrics. [`example`](../example/main.blood) sends every signal.
 
 ## Develop
 
