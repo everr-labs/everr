@@ -5,7 +5,7 @@ use opentelemetry_sdk::logs::in_memory_exporter::LogDataWithResource;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
 use tracing_subscriber::layer::SubscriberExt as _;
 
-use super::{LaravelErrors, bridge, record_stacks, report_unhandled_panics, route_header};
+use super::{LaravelErrors, bridge, report_errors, report_unhandled_panics, route_header};
 
 fn routes(route: &mut Router) {
     route.get("/boom", async || -> laravel::Result<&'static str> {
@@ -60,16 +60,24 @@ fn routes(route: &mut Router) {
 
 /// Sends `path` to a Laravel app that logs through this crate, and returns the exported records.
 async fn export(path: &str) -> Vec<LogDataWithResource> {
+    export_with(path, &[]).await
+}
+
+async fn export_with(path: &str, env: &[(&str, &str)]) -> Vec<LogDataWithResource> {
     // As `run` does, before Laravel installs its own hook.
     report_unhandled_panics();
-    let app = Application::configure()
+    let mut builder = Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         // Laravel logs request lines at `info` only in local development.
-        .with_env("APP_ENV", "local")
+        .with_env("APP_ENV", "local");
+    for (key, value) in env {
+        builder = builder.with_env(*key, *value);
+    }
+    let app = builder
         .with_routing(|routing, _| {
             routing.api(routes);
         })
-        .with_errors(record_stacks)
+        .with_errors(report_errors)
         .create();
     let exporter = InMemoryLogExporter::default();
     let provider = SdkLoggerProvider::builder()
@@ -117,6 +125,29 @@ async fn a_failed_request_is_exported_as_an_exception_grouped_by_where_it_failed
     let fingerprint = attribute(error, "error.fingerprint").unwrap();
     assert!(fingerprint.contains("src/tests.rs:"), "{fingerprint}");
     assert!(!fingerprint.contains("42"), "{fingerprint}");
+}
+
+#[tokio::test]
+async fn a_failed_request_is_exported_when_laravel_cloud_takes_its_log_line() {
+    // Laravel Cloud's socket, which takes the report, so Laravel doesn't log the error.
+    let cloud = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = format!("tcp://{}", cloud.local_addr().unwrap());
+    let logs = export_with(
+        "/boom",
+        &[
+            ("LARAVEL_CLOUD_ERROR_MONITORING", "{}"),
+            ("LARAVEL_CLOUD_LOG_SOCKET", &socket),
+        ],
+    )
+    .await;
+
+    let [error] = exceptions(&logs)[..] else {
+        panic!("expected one exception record: {}", exported_text(&logs));
+    };
+    assert_eq!(
+        attribute(error, "exception.message").as_deref(),
+        Some("card declined for order 42")
+    );
 }
 
 #[tokio::test]

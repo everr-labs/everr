@@ -46,7 +46,7 @@ use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLogger, SdkLoggerProvider};
 use opentelemetry_sdk::resource::TelemetryResourceDetector;
 use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{EnvFilter, FilterExt as _, filter_fn};
+use tracing_subscriber::filter::{EnvFilter, FilterExt as _, Targets, filter_fn};
 
 static PROVIDER: OnceLock<SdkLoggerProvider> = OnceLock::new();
 static PANIC_HOOK: Once = Once::new();
@@ -144,7 +144,7 @@ pub async fn route_header(request: Request, next: Next) -> Response {
 /// ```
 pub fn run(app: ApplicationBuilder) -> ExitCode {
     report_unhandled_panics();
-    let code = app.with_errors(record_stacks).run();
+    let code = app.with_errors(report_errors).run();
     if let Some(provider) = PROVIDER.get() {
         let _ = provider.shutdown();
     }
@@ -152,17 +152,39 @@ pub fn run(app: ApplicationBuilder) -> ExitCode {
 }
 
 thread_local! {
-    /// The stack of the error Laravel's reporters saw last on this thread, with the error's text.
-    /// Laravel logs a reported error right after its reporters run, on the same thread.
-    static REPORTED: RefCell<Option<(String, Vec<String>)>> = const { RefCell::new(None) };
+    /// The text of the error this thread's reporter exported last, until Laravel logs its line.
+    static REPORTED: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The stack of the exception record being emitted on this thread.
+    static STACK: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
-/// Has Laravel record a stack for every server error and panic, which it otherwise does only with
-/// `APP_DEBUG`, and keeps each one for the exception record of the line Laravel logs next.
-/// Client errors (`4xx`) never record one.
-fn record_stacks(errors: &mut Errors, _: &Config) {
+/// Exports every server error and panic from a reporter, with the stack Laravel records for it,
+/// which it otherwise does only with `APP_DEBUG`. Client errors (`4xx`) never reach reporters.
+///
+/// Laravel logs a reported error after its reporters run, but not once Laravel Cloud's error
+/// monitoring has taken it, so the record can't wait for that line.
+fn report_errors(errors: &mut Errors, _: &Config) {
     errors.capture_backtraces(true);
-    errors.report_all(|error| REPORTED.set(Some((error.to_string(), stack(error)))));
+    errors.report_all(|error| {
+        tracing::dispatcher::get_default(|dispatch| {
+            if let Some(lines) = dispatch.downcast_ref::<FrameworkLines>() {
+                lines.report(error);
+            }
+        });
+    });
+}
+
+/// Where Laravel's line for `error` says it was created: its caller, or where it panicked.
+fn error_location(error: &laravel::Error) -> Option<String> {
+    error
+        .location()
+        .map(laravel_core::error::display_location)
+        .or_else(|| {
+            error
+                .downcast_ref::<Panic>()?
+                .location()
+                .map(ToString::to_string)
+        })
 }
 
 /// The error's stack, one line per frame, from where it was created down through the
@@ -315,7 +337,17 @@ fn bridge(
     config: &Config,
 ) -> impl Layer<tracing_subscriber::Registry> + Send + Sync + 'static {
     // The cheap target checks go first, so each layer drops the other's lines before `LOG_LEVEL`.
-    let framework = FrameworkLines(provider.logger("laravel"));
+    let framework = FrameworkLines {
+        logger: provider.logger("laravel"),
+        reports_errors: config
+            .logging
+            .level
+            .as_str()
+            .parse::<Targets>()
+            .map_or(true, |level| {
+                level.would_enable("laravel::errors", &tracing::Level::ERROR)
+            }),
+    };
     OpenTelemetryTracingBridge::new(provider)
         .with_filter(filter_fn(exported).and(EnvFilter::new(config.logging.level.as_str())))
         .and_then(
@@ -380,57 +412,97 @@ const APPLICATION_ERROR: &str = "_OTHER";
 /// [`EXPORTED_FIELDS`], and for a line about a failure, the failure's summary in place of its text,
 /// since a framework error's text can quote bound values, URLs, or response bodies. An
 /// application's own error keeps its text and causes.
-struct FrameworkLines(SdkLogger);
+struct FrameworkLines {
+    logger: SdkLogger,
+    /// Whether `LOG_LEVEL` lets Laravel's error lines through, which a reported error follows too.
+    /// A filter with span or field directives counts as letting them through.
+    reports_errors: bool,
+}
+
+impl FrameworkLines {
+    /// Exports a reported error as the line Laravel logs for it, which it then leaves out.
+    fn report(&self, error: &laravel::Error) {
+        if !self.reports_errors {
+            return;
+        }
+        telemetry::logging(error, || {
+            let logged = telemetry::logged();
+            let mut fields = FrameworkFields::new(logged.as_ref(), 3);
+            fields.message = error.to_string();
+            fields.attributes.push(("type", error.type_name().into()));
+            if let Some(location) = error_location(error) {
+                fields.attributes.push(("location", location.into()));
+            }
+            let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
+            if fields.export_causes && !causes.is_empty() {
+                let causes = serde_json::to_string(&causes).unwrap_or_default();
+                fields.attributes.push(("causes", causes.into()));
+            }
+            REPORTED.set(Some(fields.message.clone()));
+            if is_awaited_panic(&fields) {
+                return;
+            }
+            STACK.set(Some(stack(error)));
+            self.emit(
+                "laravel::errors",
+                &tracing::Level::ERROR,
+                fields,
+                logged.as_ref(),
+            );
+        });
+    }
+
+    fn emit(
+        &self,
+        target: &str,
+        level: &tracing::Level,
+        fields: FrameworkFields<'_>,
+        logged: Option<&telemetry::Logged>,
+    ) {
+        let mut message = fields.message;
+        if let Some(logged) = logged {
+            for text in logged.texts.iter().filter(|text| !text.is_empty()) {
+                message = message.replace(text.as_str(), &logged.summary.description);
+            }
+        }
+        let mut record = self.logger.create_log_record();
+        record.set_target(target.to_owned());
+        record.set_timestamp(SystemTime::now());
+        record.set_severity_number(severity(level));
+        record.set_severity_text(level.as_str());
+        record.set_body(message.into());
+        record.add_attributes(fields.attributes);
+        if let Some(logged) = logged.filter(|logged| logged.summary.error_type != APPLICATION_ERROR)
+        {
+            record.add_attribute("error.type", logged.summary.error_type.clone());
+        }
+        self.logger.emit(record);
+    }
+}
 
 impl<S: tracing::Subscriber> Layer<S> for FrameworkLines {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
         let metadata = event.metadata();
         let logged = telemetry::logged();
-        let mut fields = FrameworkFields {
-            message: String::new(),
-            attributes: Vec::with_capacity(metadata.fields().len()),
-            summary: logged
-                .as_ref()
-                .map(|logged| logged.summary.description.as_str()),
-            // Causes quote a framework error's text, unless the whole chain is the application's.
-            export_causes: logged
-                .as_ref()
-                .is_none_or(|logged| logged.summary.error_type == APPLICATION_ERROR),
-        };
+        let mut fields = FrameworkFields::new(logged.as_ref(), metadata.fields().len());
         event.record(&mut fields);
-        if metadata.target() == "laravel::errors" {
-            // A stack left from an error whose line didn't pass `LOG_LEVEL` belongs to no line.
-            REPORTED.with_borrow_mut(|reported| {
-                if reported
-                    .as_ref()
-                    .is_some_and(|(text, _)| *text != fields.message)
-                {
+        // The line of an error the reporter exported already. Any other error line, such as a
+        // reporter's panic, keeps the reporter's error waiting for its own line.
+        if metadata.target() == "laravel::errors"
+            && REPORTED.with_borrow_mut(|reported| {
+                let exported = reported.as_ref() == Some(&fields.message);
+                if exported {
                     *reported = None;
                 }
-            });
+                exported
+            })
+        {
+            return;
         }
         if is_awaited_panic(&fields) {
             return;
         }
-
-        let mut message = fields.message;
-        if let Some(logged) = &logged {
-            for text in logged.texts.iter().filter(|text| !text.is_empty()) {
-                message = message.replace(text.as_str(), &logged.summary.description);
-            }
-        }
-        let mut record = self.0.create_log_record();
-        record.set_target(metadata.target());
-        record.set_timestamp(SystemTime::now());
-        record.set_severity_number(severity(metadata.level()));
-        record.set_severity_text(metadata.level().as_str());
-        record.set_body(message.into());
-        record.add_attributes(fields.attributes);
-        if let Some(logged) = logged.filter(|logged| logged.summary.error_type != APPLICATION_ERROR)
-        {
-            record.add_attribute("error.type", logged.summary.error_type);
-        }
-        self.0.emit(record);
+        self.emit(metadata.target(), metadata.level(), fields, logged.as_ref());
     }
 }
 
@@ -458,7 +530,18 @@ struct FrameworkFields<'a> {
     export_causes: bool,
 }
 
-impl FrameworkFields<'_> {
+impl<'a> FrameworkFields<'a> {
+    fn new(logged: Option<&'a telemetry::Logged>, fields: usize) -> Self {
+        Self {
+            message: String::new(),
+            attributes: Vec::with_capacity(fields),
+            summary: logged.map(|logged| logged.summary.description.as_str()),
+            // Causes quote a framework error's text, unless the whole chain is the application's.
+            export_causes: logged
+                .is_none_or(|logged| logged.summary.error_type == APPLICATION_ERROR),
+        }
+    }
+
     fn exports(&self, field: &tracing::field::Field) -> bool {
         match field.name() {
             // The error's type name, which holds no data, for `exception.type`.
@@ -602,7 +685,7 @@ impl LogProcessor for LaravelErrors {
         }
         // The stack Laravel recorded, or, without one, where Laravel saw the error. Then its causes.
         let recorded = reported
-            .then(|| REPORTED.take().map(|(_, stack)| stack))
+            .then(|| STACK.take())
             .flatten()
             .filter(|stack| !stack.is_empty());
         let stack = recorded

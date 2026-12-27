@@ -9,7 +9,7 @@ Laravel exports traces when the `OTEL_*` variables set an endpoint, but its log 
 - `ERROR` severity, or `FATAL` for a panic.
 - The trace and span of the request or job that failed.
 
-Each failure is recorded once, from the line Laravel already logs.
+Each failure is recorded once. With [`run`](#use), the record comes from an error reporter, so it's also sent when Laravel Cloud's error monitoring takes the error and Laravel doesn't log it. Without `run`, the record comes from the line Laravel logs.
 
 ## What is exported
 
@@ -33,7 +33,7 @@ cargo add everr-laravel-rust
 Enable the `opentelemetry` feature on `laravel-rust`, which the starter app leaves off:
 
 ```toml
-laravel-rust = { version = "0.5", features = ["database-postgres", "opentelemetry"] }
+laravel-rust = { version = "0.7", features = ["database-postgres", "opentelemetry"] }
 ```
 
 ## Use
@@ -98,7 +98,7 @@ Logs go to `<endpoint>/v1/logs`. Without an endpoint, or with an `OTEL_EXPORTER_
 
 | everr-laravel-rust | laravel-rust | OpenTelemetry crates |
 | ------------------ | ------------ | -------------------- |
-| 0.1                | 0.5          | 0.33                 |
+| 0.1                | 0.7          | 0.33                 |
 
 Each release supports one `laravel-rust` line. The crate reads Laravel's internals from `laravel-rust-core`, which `laravel-rust` pins to its own exact version, so a wider range could resolve to a second copy of Laravel that the app never uses.
 
