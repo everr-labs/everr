@@ -10,7 +10,7 @@ export function createInstallationIdentityPolicy(database: Database): IdentityPo
     async afterMembershipChange() {},
     async beforeUserDelete() {},
     async beforeMembershipChange() {},
-    async assertDeletable() {
+    async beforeOrganizationDelete() {
       throw new IdentityPolicyError("The installation workspace cannot be deleted.");
     },
   };

@@ -84,7 +84,7 @@ it("preserves billing checks inside nested source transactions and holds request
         beforeMembershipChange: async () => {},
         afterMembershipChange: async () => {},
         assertAccountDeletionAllowed: async () => {},
-        assertDeletable: async () => {},
+        beforeOrganizationDelete: async () => {},
       },
       provider: {
         withIdentityRequest: async (run) => {

@@ -62,6 +62,7 @@
     "./account-settings": "./src/components/account-settings/account-settings.tsx",
     "./account-settings/dialog": "./src/components/account-settings/delete-account-dialog.tsx",
     "./account-settings/actions": "./src/data/account-settings.ts",
+    "./organization-settings": "./src/components/organization-settings/organization-general-settings.tsx",
     "./composition": "./src/composition/index.ts",
     "./testing/alerting-storage": "./src/testing/chdb-database.ts",
     "./db/database": "./src/db/database.ts",

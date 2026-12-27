@@ -39,7 +39,7 @@ function createAuth(
         beforeMembershipChange: async () => {},
         afterMembershipChange: async () => {},
         assertAccountDeletionAllowed: async () => {},
-        assertDeletable: async () => {},
+        beforeOrganizationDelete: async () => {},
       },
       provider: {
         withIdentityRequest: (run) => run(),

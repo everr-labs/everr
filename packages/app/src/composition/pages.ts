@@ -14,5 +14,7 @@ export interface OrganizationPage {
 export interface ApplicationPages {
   /** The Profile page. */
   account: ComponentType;
+  /** The organization's General page. */
+  organizationGeneral: ComponentType;
   members: OrganizationPage;
 }

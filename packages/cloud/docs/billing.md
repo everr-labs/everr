@@ -27,8 +27,14 @@ remain untouched. Email collisions fail explicitly instead of adopting contacts.
 
 Any Everr owner can transfer billing ownership to another owner. The billing owner
 cannot be removed, demoted, or delete their account before transferring that role.
-Downgrade requires the actor to be the billing owner when one exists. Organizations
-connected to billing cannot currently be deleted.
+Downgrade requires the actor to be the billing owner when one exists.
+
+Deleting an organization revokes its subscription immediately, without a refund,
+before the local deletion commits. The Polar customer is kept, so its orders stay
+findable by the organization ID (its `externalId`) and billing email, and the
+billing owner keeps Polar's customer portal. Later subscription webhooks for the
+deleted organization are acknowledged, and any subscription still active, such as
+an upgrade paid while the deletion ran, is revoked.
 
 Portal access checks the actor's local role, reconciles members, and issues a
 member-scoped session. Membership revocation reaches Polar before the local

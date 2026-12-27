@@ -18,5 +18,5 @@ export interface IdentityPolicy {
     nextRole: string | null,
   ): Promise<void>;
   afterMembershipChange(organizationId: string): Promise<void>;
-  assertDeletable(organizationId: string): Promise<void>;
+  beforeOrganizationDelete(organizationId: string): Promise<void>;
 }
