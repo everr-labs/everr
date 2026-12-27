@@ -13,6 +13,7 @@ import {
 } from "@icons-pack/react-simple-icons";
 import { cn } from "@everr/ui/lib/utils";
 import Link from "fumadocs-core/link";
+import { Droplet } from "lucide-react";
 import type { ComponentType } from "react";
 
 type Integration = {
@@ -102,6 +103,12 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Route templates, Messenger jobs, and queue metrics on PHP-FPM",
     Logo: SiSymfony,
     href: "/docs/integrations/symfony",
+  },
+  {
+    name: "Blood",
+    summary: "HTTP requests, outgoing calls, SQL queries, logs, metrics, and errors",
+    Logo: Droplet,
+    href: "/docs/integrations/blood",
   },
 ];
 

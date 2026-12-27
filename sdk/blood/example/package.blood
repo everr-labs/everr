@@ -1,0 +1,8 @@
+/// A checkout that sends every signal to Everr.
+Package {
+    name: "example"
+    entry: "example.main"
+    deps: [
+        Dep { name: "everr", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}

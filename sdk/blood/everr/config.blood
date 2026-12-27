@@ -1,0 +1,125 @@
+/// Exporter settings, and the environment variables that fill them.
+namespace everr
+
+/// An HTTP header sent with every export request. `Show` never prints its value.
+@derive(Show)
+pub struct Header {
+    pub name: str,
+    pub value: std.Redacted<str>,
+}
+
+/// Exporter settings. `Config.from_env` fills them from the environment.
+@derive(Show)
+pub struct Config {
+    /// Base URL of an OTLP/HTTP collector, without `/v1/<signal>`. `.None` turns export off.
+    pub endpoint: Option<str> = .None,
+    /// Keeps export off, whatever the endpoint is.
+    pub disabled: bool = false,
+    pub headers: Vec<Header> = [],
+    /// Attributes of the program itself, such as `service.name`. The last value for a key wins.
+    pub resource: Vec<log.OwnedField> = [],
+    /// The least severe logs to export. Spans are exported from this level or `.Info` up, whichever is
+    /// less severe.
+    pub min_level: std.log.Level = .Info,
+    /// How many logs, and how many spans, may wait for export. When it's full, new ones are dropped.
+    pub buffer: u64 = 65_536,
+    /// How often logs and spans are sent.
+    pub flush_ms: u64 = 1_000,
+    /// How often metrics are sent. `0` sends them as often as logs and spans.
+    pub metrics_ms: u64 = 60_000,
+    /// The longest the program may wait for the last export when it ends.
+    pub shutdown_ms: u64 = 2_000,
+}
+
+/// Reads the standard `OTEL_*` variables and `EVERR_INGEST_KEY`. Without
+/// `OTEL_EXPORTER_OTLP_ENDPOINT`, export stays off unless the program sets `endpoint` itself. It
+/// always does with `OTEL_SDK_DISABLED=true`.
+///
+/// Never fails. stderr names a variable that can't be used, without its value. A bad header turns
+/// export off, and any other variable is ignored.
+pub fn Config.from_env(service_name: str) -> Config needs { std.sys.Env, std.sys.Stdio } {
+    if std.text.eq_ignore_ascii_case(env("OTEL_SDK_DISABLED") ?? "", "true") { return Config { disabled: true } }
+    let config = Config { endpoint: env("OTEL_EXPORTER_OTLP_ENDPOINT") }
+    if endpoint_problem(config) is .Some(problem) {
+        warn("export is off: OTEL_EXPORTER_OTLP_ENDPOINT $problem")
+        config.endpoint = .None
+    }
+    read_headers(mut config)
+
+    config.resource.push(log.OwnedField.str("service.name", service_name))
+    match env_pairs("OTEL_RESOURCE_ATTRIBUTES") {
+        .Some(pairs) => for pair in pairs { config.resource.push(log.OwnedField.str(pair.0, pair.1)) },
+        .None => warn("ignored OTEL_RESOURCE_ATTRIBUTES, which $NOT_PAIRS"),
+    }
+    if env("OTEL_SERVICE_NAME") is .Some(name) { config.resource.push(log.OwnedField.str("service.name", name)) }
+
+    if env("OTEL_METRIC_EXPORT_INTERVAL") is .Some(ms) {
+        let parsed: Option<u64> = try std.num.parse_u64(ms)
+        match parsed {
+            .Some(ms) => config.metrics_ms = ms,
+            .None => warn("ignored OTEL_METRIC_EXPORT_INTERVAL, which isn't a number of milliseconds"),
+        }
+    }
+    config
+}
+
+/// A collector would refuse requests without the headers it needs, so a bad one turns export off.
+priv fn read_headers(mut config: Config) needs { std.sys.Env, std.sys.Stdio } {
+    let .Some(headers) = env_pairs("OTEL_EXPORTER_OTLP_HEADERS") else {
+        warn("export is off: OTEL_EXPORTER_OTLP_HEADERS $NOT_PAIRS")
+        config.disabled = true
+        return
+    }
+    for pair in headers { config.headers.push(Header { name: pair.0.clone(), value: std.Redacted.new(pair.1.clone()) }) }
+    let source = "OTEL_EXPORTER_OTLP_HEADERS"
+    if header_problem(config) is .None && env("EVERR_INGEST_KEY") is .Some(key) && !config.headers.any({ h => std.text.eq_ignore_ascii_case(h.name, "authorization") }) {
+        config.headers.push(Header { name: "Authorization", value: std.Redacted.new("Bearer $key") })
+        source = "EVERR_INGEST_KEY"
+    }
+    if header_problem(config) is .Some(problem) {
+        warn("export is off: $source $problem")
+        config.disabled = true
+    }
+}
+
+priv fn env(name: str) -> Option<str> needs { std.sys.Env } {
+    let value = std.sys.Env.var(name)?.trim()
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+priv const NOT_PAIRS: str = "isn't a list of key=value with percent-encoded values"
+
+/// Parses `key=value,key=value` with percent-encoded values, as OpenTelemetry writes lists. `.None`
+/// when it can't be parsed, and empty when it isn't set.
+priv fn env_pairs(name: str) -> Option<Vec<(str, str)>> needs { std.sys.Env } {
+    let pairs: Vec<(str, str)> = []
+    for part in (env(name) ?? "").split(",") {
+        if part.trim().is_empty() { continue }
+        let at = part.find("=") ?? return .None
+        let key = part[..at].trim()
+        let value = ""
+        std.url.decode_segment(part[at + 1..].trim(), mut value) ?? return .None
+        if key.is_empty() { return .None }
+        pairs.push((key, value))
+    }
+    .Some(pairs)
+}
+
+/// Why `config` can't be used, or `.None`. Never holds an endpoint or a header value, which may be
+/// secret.
+priv fn problem(config: Config) -> Option<str> {
+    if endpoint_problem(config) is .Some(problem) { return .Some("the endpoint $problem") }
+    if header_problem(config) is .Some(problem) { return .Some("a header $problem") }
+    .None
+}
+
+priv fn endpoint_problem(config: Config) -> Option<str> {
+    let .Some(endpoint) = config.endpoint else { return .None }
+    let plain = (try http.parse_url(endpoint)).is_ok() && !endpoint.contains("?") && !endpoint.contains("#")
+    if plain { .None } else { .Some("isn't an http or https URL without a user name, a query or a fragment") }
+}
+
+priv fn header_problem(config: Config) -> Option<str> {
+    let at = config.headers.find_index({ h => !http.is_valid_header(h.name, std.Redacted.expose(h.value)) }) ?? return .None
+    .Some("isn't valid in HTTP: ${config.headers[at].name}")
+}

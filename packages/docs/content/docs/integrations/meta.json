@@ -6,6 +6,7 @@
   "pages": [
     "index",
     "---Frameworks---",
+    "blood",
     "browser-telemetry",
     "laravel-php",
     "laravel-go",

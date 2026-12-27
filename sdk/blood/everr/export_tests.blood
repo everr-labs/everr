@@ -1,0 +1,202 @@
+/// Which requests a collector gets when it's slow, down or refuses them, and what stderr says.
+namespace everr
+
+fn emit(r: Recorder, count: u64) { for i in 0..count { r.emit(0, .Info, "", .None, "$i", []) } }
+
+fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = http.listen(0)?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.local_port(listener)?
+}
+
+test "a collector that comes back gets every log once" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let port = free_port()?
+        provide { Live(Config { endpoint: .Some("http://127.0.0.1:$port"), flush_ms: 20 }) } {
+            for i in 0..20 { std.Log.info("$i"); pause(20) }
+            let sent = collect([], { c => wait_for_logs(c, 20) }, port)?
+            assert log_texts(sent)? == ["$i" for i in 0..20]
+        }
+    }
+}
+
+test "a slow answer doesn't cause a second copy" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([Reply { delay_ms: 600 }]) { c =>
+            provide { Live(Config { shutdown_ms: 100, ..config_for(c) }) } { std.Log.info("once"); pause(900) }
+        }?
+        assert log_texts(sent)? == ["once"]
+    }
+}
+
+test "503 is sent again after Retry-After, and nothing is lost" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([Reply { status: 503, headers: "Retry-After: 1\r\n" }]) { c =>
+            provide { Live(config_for(c)) } { std.Log.info("once"); wait_for(c, 2) }
+        }?
+        assert sent.len() == 2 && sent[0].body == sent[1].body
+        assert sent[1].at_ns - sent[0].at_ns >= 1_000_000_000
+    }
+}
+
+test "logs the collector doesn't take hold up neither spans nor metrics" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([], { c =>
+            provide { Live(Config { buffer: 4, metrics_ms: 0, shutdown_ms: 100, ..config_for(c) }) } {
+                for _ in 0..100 { std.Log.info("refused") }
+                wait_for(c, 1)
+                for i in 0..4 { std.Log.span("$i").end() }
+                count("jobs")
+                // All of it arrives before the program ends.
+                for _ in 0..1_000 { if c.inbox.with_mutex({ inbox => inbox.received.any({ r => r.path == "/v1/traces" }) && inbox.received.any({ r => r.path == "/v1/metrics" }) }) { return }; pause(5) }
+                assert false
+            }
+        }, 0, "/v1/logs")?
+        assert [s.name.clone() for s in spans(sent)?] == ["$i" for i in 0..4]
+        assert double(points(sent, "jobs", 7)?[0], 4)? == 1.0
+    }
+}
+
+/// Never answers for logs, and leaves the rest to the client it wraps.
+layer HangingLogs: http.Client needs { http.Client, std.sys.Clock } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        if !req.url.ends_with("/v1/logs") { return http.Client.open(req)? }
+        pause(req.timeout.total_ms.to_i64())
+        fail .Request { kind: .Timeout { phase: .Total }, method: req.method, url: req.url.clone() }
+    }
+    ..
+}
+
+test "a hanging request leaves the other signals their share of the exit" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { provide { http.Client.Stub(stub(200)), HangingLogs, std.sys.Stdio.Capture } {
+        let r = Recorder.new(Config { endpoint: .Some("http://collector"), shutdown_ms: 300 })
+        defer Recorder.close(move r)
+        emit(r, 3)
+        let (ctx, _) = r.begin_span(0, .Info, "", .None, "work", [])
+        r.end_span(ctx, 1, .Unset, [])
+        r.measure(0, .Count, "jobs", "1", 1.0, [])
+        let e = Exporter.new(r.config)
+        let started = std.sys.Clock.now()
+        r.finish()
+        export_rest(r, mut e)
+        assert std.sys.Clock.now() - started < 600_000_000
+        assert [q.url.clone() for q in http.ClientStubCtrl.requests()] == ["http://collector/v1/traces", "http://collector/v1/metrics"]
+        let said = undelivered(r, e) ?? ""
+        assert said.starts_with("lost 3 records: ") && said.contains("timed out")
+    } }
+}
+
+test "500 and 400 are not sent again, and stderr says so without a header" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        for status in [500u16, 400] {
+            let sent = collect([Reply { status }]) { c =>
+                let config = Config { headers: [Header { name: "Authorization", value: std.Redacted.new("hunter2") }], ..quiet(c) }
+                let said = stderr_of(config) { r => emit(r, 2) }
+                assert said.starts_with("everr: lost 2 records: ") && said.contains("HTTP $status")
+                assert said.trim().lines().len() == 1 && !said.contains("hunter2")
+            }?
+            assert sent.len() == 1 && sent[0].authorization == "hunter2"
+        }
+    }
+}
+
+test "stderr says once that exporting fails, and again only after it worked" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } { provide { std.sys.Stdio.Capture } {
+        let r = Recorder.new(Config {})
+        let e = Exporter.new(Config {})
+        e.fail(r, 0, "first")
+        for i in 0..3 { e.fail(r, i, "later") }
+        for i in 1..3 { e.outboxes[i].failing = .None }
+        e.fail(r, 1, "while logs still fail")
+        for i in 0..3 { e.outboxes[i].failing = .None }
+        e.fail(r, 2, "second")
+        Recorder.close(move r)
+        assert std.sys.Stdio.Capture.stderr_text()? == "everr: export is failing: first\neverr: export is failing: second\n"
+    } }
+}
+
+test "records the collector rejects count as lost" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        // `partial_success { rejected_log_records: 2 }`
+        let sent = collect([Reply { body: [0x0a, 0x02, 0x08, 0x02] }]) { c =>
+            assert stderr_of(quiet(c)) { r => emit(r, 3) } == "everr: lost 2 records: the collector rejected 2 of 3 logs\n"
+        }?
+        assert sent.len() == 1
+    }
+}
+
+test "a full buffer drops the newest records and counts them" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            assert stderr_of(Config { buffer: 4, ..quiet(c) }) { r => emit(r, 10) } == "everr: lost 6 records: the buffer was full\n"
+        }?
+        assert log_texts(sent)? == ["0", "1", "2", "3"]
+    }
+}
+
+test "a span that finds the buffer full arrives whole once there is room, or counts as lost" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let whole = collect([]) { c =>
+            provide { Live(Config { buffer: 4, flush_ms: 50, ..config_for(c) }) } {
+                let span = std.Log.span("GET /big", [.Str("otel.kind", "server"), .Str("http.route", "/big")])
+                for _ in 0..100 { std.Log.info("row") }
+                wait_for(c, 1)
+                pause(50)
+                span.end_with(.Unset, [.Uint("http.response.status_code", 200)])
+            }
+        }?
+        let span = spans(whole)?[0]
+        assert span.name == "GET /big" && span.kind is .Server
+        assert described(span) == ["http.route=/big", "http.response.status_code=200"]
+
+        let without = collect([]) { c =>
+            let said = stderr_of(Config { buffer: 4, ..quiet(c) }) { r =>
+                for _ in 0..5 {
+                    let (ctx, _) = r.begin_span(0, .Info, "", .None, "GET /big", [])
+                    r.end_span(ctx, 1, .Unset, [])
+                }
+            }
+            assert said == "everr: lost 1 record: the buffer was full\n"
+        }?
+        assert spans(without)?.len() == 4
+    }
+}
+
+test "large exports are split into requests of 2,048 records" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        let sent = collect([]) { c =>
+            provide { Live(quiet(c)) } { for _ in 0..4_097 { std.Log.info("x") } }
+        }?
+        let sizes: Vec<u64> = []
+        for body in bodies(sent, "logs") { sizes.push(find(body, [1, 2, 2])?.len()) }
+        assert sizes == [2_048, 2_048, 1]
+    }
+}
+
+test "a silent collector doesn't hold up the exit, and costs one line on stderr" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let listener = http.listen(0)?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let started = std.sys.Clock.now()
+        let said = stderr_of(Config { endpoint: .Some("http://127.0.0.1:$port"), shutdown_ms: 200 }) { r => emit(r, 4_000) }
+        assert std.sys.Clock.now() - started < 700_000_000
+        assert said.starts_with("everr: lost 4000 records: ") && said.trim().lines().len() == 1
+    }
+}
+
+test "a request that hangs when the program ends is interrupted" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, std.Log.Null } {
+        // Connections succeed, and nobody ever answers one.
+        let listener = http.listen(0)?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let ended: u64 = 0
+        provide { Live(Config { endpoint: .Some("http://127.0.0.1:$port"), flush_ms: 5, shutdown_ms: 200 }) } {
+            std.Log.info("lost")
+            pause(200)
+            ended = std.sys.Clock.now()
+        }
+        assert std.sys.Clock.now() - ended < 700_000_000
+    }
+}

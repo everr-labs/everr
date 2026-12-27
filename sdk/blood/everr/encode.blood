@@ -1,0 +1,184 @@
+/// OTLP protobuf requests for logs, traces and metrics.
+///
+/// Field numbers are from opentelemetry-proto v1. Every request has the same envelope:
+/// `resource_<signal> = 1 { resource = 1, scope_<signal> = 2 { scope = 1, <item> = 2 } }`.
+namespace everr
+
+priv const SPAN_KIND: str = "otel.kind"
+priv const SPAN_STATUS_DESCRIPTION: str = "otel.status_description"
+priv const CUMULATIVE: i32 = 2
+
+/// `ExportLogsServiceRequest`.
+priv fn encode_logs(resource: [log.OwnedField], records: [log.OwnedRecord]) -> Vec<u8> {
+    encode_records(resource, records, { mut w, record => write_log(mut w, record) })
+}
+
+/// `ExportTraceServiceRequest`.
+priv fn encode_spans(resource: [log.OwnedField], records: [log.OwnedRecord]) -> Vec<u8> {
+    encode_records(resource, records, { mut w, record => write_span(mut w, record) })
+}
+
+/// Writes the envelope, with one scope for each run of records that share a target.
+priv fn encode_records(resource: [log.OwnedField], records: [log.OwnedRecord], write: (mut proto.Writer, log.OwnedRecord) -> ()) -> Vec<u8> {
+    let w = proto.Writer.new()
+    let envelope = w.begin_message(1)
+    write_resource(mut w, resource)
+    let scope: u64 = 0
+    for i in 0..records.len() {
+        if i == 0 || records[i].target != records[i - 1].target {
+            if i > 0 { w.end_message(2, scope) }
+            scope = w.begin_message(2)
+            let name = w.begin_message(1)
+            w.string(1, records[i].target)
+            w.end_message(1, name)
+        }
+        let item = w.begin_message(2)
+        write(mut w, records[i])
+        w.end_message(2, item)
+    }
+    if records.len() > 0 { w.end_message(2, scope) }
+    w.end_message(1, envelope)
+    w.finish()
+}
+
+priv fn write_log(mut w: proto.Writer, record: log.OwnedRecord) {
+    let time = std.num.max(record.ts_ns, 0).to_u64()
+    w.fixed64(1, time)
+    w.enum_i32(2, record.level.severity().to_i32())
+    w.string(3, std.text.ascii_upper_str(record.level.as_str()))
+    let body = w.begin_message(5)
+    w.present_string(1, record.msg)
+    w.end_message(5, body)
+    write_attributes(mut w, 6, record.fields)
+    if record.ctx is .Some(ctx) {
+        w.fixed32(8, ctx.flags.to_u32())
+        w.bytes(9, ctx.trace_id.to_bytes())
+        write_span_id(mut w, 10, ctx.span_id)
+    }
+    w.fixed64(11, time)
+}
+
+priv fn write_span(mut w: proto.Writer, record: log.OwnedRecord) {
+    let end = std.num.max(record.ts_ns, 0).to_u64()
+    if record.ctx is .Some(ctx) {
+        w.bytes(1, ctx.trace_id.to_bytes())
+        write_span_id(mut w, 2, ctx.span_id)
+        w.fixed32(16, ctx.flags.to_u32())
+    }
+    if record.parent_id is .Some(id) { write_span_id(mut w, 4, id) }
+    w.string(5, record.msg)
+    let kind: i32 = match last_str(record.fields, SPAN_KIND) ?? "" {
+        "server" => 2,
+        "client" => 3,
+        "producer" => 4,
+        "consumer" => 5,
+        _ => 1,
+    }
+    w.enum_i32(6, kind)
+    w.fixed64(7, std.u64.saturating_sub(end, record.duration_ns))
+    w.fixed64(8, end)
+    write_attributes(mut w, 9, record.fields, [SPAN_KIND, SPAN_STATUS_DESCRIPTION])
+    let status = w.begin_message(15)
+    if record.status is .Error { w.string(2, last_str(record.fields, SPAN_STATUS_DESCRIPTION) ?? "") }
+    w.enum_i32(3, match record.status { .Unset => 0, .Ok => 1, .Error => 2 })
+    w.end_message(15, status)
+}
+
+priv fn write_span_id(mut w: proto.Writer, field: proto.FieldNumber, id: std.log.SpanId) {
+    let bytes: [u8; 8] = [0u8; 8]
+    std.bytes.store_u64_be_slice(mut bytes, 0, id.as_u64())
+    w.bytes(field, bytes)
+}
+
+priv fn last_str(fields: [log.OwnedField], key: str) -> Option<view str> from { fields } {
+    for i in 1..=fields.len() {
+        let f = fields[fields.len() - i]
+        if f.key == key && f.value is .Str(s) { return .Some(s) }
+    }
+    .None
+}
+
+/// `ExportMetricsServiceRequest`.
+priv fn encode_metrics(resource: [log.OwnedField], metrics: Map<MetricId, Metric>, start: u64, now: u64) -> Vec<u8> {
+    let w = proto.Writer.new()
+    let envelope = w.begin_message(1)
+    write_resource(mut w, resource)
+    let scope = w.begin_message(2)
+    metrics.for_each { id, m =>
+        let metric = w.begin_message(2)
+        w.string(1, id.name)
+        w.string(3, id.unit)
+        let kind: proto.FieldNumber = match id.kind { .Gauge => 5, .Count => 7, .Histogram => 9 }
+        let data = w.begin_message(kind)
+        for series in m.series.values_view() { write_point(mut w, m, series, start, now) }
+        if !(id.kind is .Gauge) { w.enum_i32(2, CUMULATIVE) }
+        w.bool(3, id.kind is .Count)
+        w.end_message(kind, data)
+        w.end_message(2, metric)
+    }
+    w.end_message(2, scope)
+    w.end_message(1, envelope)
+    w.finish()
+}
+
+/// A `HistogramDataPoint` or a `NumberDataPoint`, which share the first fields only.
+priv fn write_point(mut w: proto.Writer, metric: Metric, series: Series, start: u64, now: u64) {
+    let point = w.begin_message(1)
+    write_attributes(mut w, if metric.kind is .Histogram { 9 } else { 7 }, series.attributes)
+    w.fixed64(2, start)
+    w.fixed64(3, now)
+    if metric.kind is .Histogram {
+        w.fixed64(4, series.buckets.fold(0u64, { sum, n => sum + n }))
+        w.present_double(5, series.value)
+        w.packed_fixed64(6, series.buckets)
+        w.packed_double(7, metric.bounds)
+    } else {
+        w.present_double(4, series.value)
+    }
+    w.end_message(1, point)
+}
+
+priv fn write_resource(mut w: proto.Writer, attributes: [log.OwnedField]) {
+    let resource = w.begin_message(1)
+    write_attributes(mut w, 1, attributes)
+    w.end_message(1, resource)
+}
+
+priv const NOTHING: [str; 0] = []
+
+/// Writes the last value of each key as a `KeyValue`, leaving out the keys in `skip`.
+priv fn write_attributes(mut w: proto.Writer, field: proto.FieldNumber, attributes: [log.OwnedField], skip: [str] = NOTHING) {
+    for i in 0..attributes.len() {
+        let key = attributes[i].key
+        if skip.any({ s => s == key }) || attributes[i + 1..].any({ later => later.key == key }) { continue }
+        let pair = w.begin_message(field)
+        w.string(1, key)
+        let value = w.begin_message(2)
+        match attributes[i].value {
+            .Str(s) => w.present_string(1, s),
+            .Bool(b) => w.present_bool(2, b),
+            .Int(n) => w.present_int64(3, n),
+            .Uint(n) => if n <= std.i64.MAX.to_u64() { w.present_int64(3, n.to_i64()) } else { w.present_string(1, "$n") },
+            .Float(x) => w.present_double(4, x),
+        }
+        w.end_message(2, value)
+        w.end_message(field, pair)
+    }
+}
+
+/// `partial_success.rejected_*` from a response, whose layout all signals share. `0` when the
+/// response has none or isn't protobuf.
+priv fn rejected_count(response: [u8]) -> u64 {
+    let rejected: i64 = 0
+    try {
+        let r = proto.Reader.new(response, .standard())?
+        while r.next(response)? is .Some(f) {
+            if f.number() != 1 { continue }
+            let partial = r.child(response, f)?
+            while partial.next(response)? is .Some(count) {
+                if count.number() == 1 { rejected = partial.int64(response, count)? }
+            }
+        }
+    } catch { proto.Error { .. } => return 0 }
+    std.num.max(rejected, 0).to_u64()
+}
