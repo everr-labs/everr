@@ -2,7 +2,6 @@
  * What delivery did with a rule's last verdict, read from the notification
  * journal rather than from the rule's own state.
  */
-import { formatClock } from "@everr/ui/lib/timestamp";
 import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { type AlertingDefaultTier, defaultTierFor } from "#app/data/alerting/delivery/defaults.ts";
 import type { AlertRuleRead } from "#app/data/alerting/rules/read.ts";
@@ -11,6 +10,7 @@ import type { SilenceRow } from "#app/data/alerting/silences/repository.ts";
 import { db } from "#app/db/client.ts";
 import { alertDefaultChannels, alertEvents } from "#app/db/schema/index.ts";
 import { formatElapsed } from "./format";
+import type { NoVerdict } from "./view";
 
 export type NotificationFact = {
   eventType: string;
@@ -160,13 +160,18 @@ export type DeliveryFacts = {
  * about the silence itself: the row's chip and the detail's header both name
  * the silence already, and this is the phrase that follows the name.
  */
-export function notificationText(row: AlertRuleRead, delivery: DeliveryFacts, now: Date): string {
+export function notificationText(
+  row: AlertRuleRead,
+  delivery: DeliveryFacts,
+  now: Date,
+): string | NoVerdict {
   if (row.degradedSince !== null) {
-    const since = row.lastErrorAt ? formatClock(row.lastErrorAt, "minute") : "the last attempt";
-    const cap = row.spec.max_interval_secs
-      ? ` · retry capped at ${formatDurationSeconds(row.spec.max_interval_secs)}`
-      : "";
-    return `no verdict since ${since}${cap}`;
+    return {
+      since: row.lastErrorAt?.toISOString() ?? null,
+      retryCap: row.spec.max_interval_secs
+        ? formatDurationSeconds(row.spec.max_interval_secs)
+        : null,
+    };
   }
   if (delivery.silence) {
     const { held } = delivery;

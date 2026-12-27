@@ -9,7 +9,6 @@ vi.mock("#app/db/client.ts", () => ({
   runInTransaction: () => Promise.resolve(),
 }));
 
-import { formatClock } from "@everr/ui/lib/timestamp";
 import type { AlertInstanceRead, AlertRuleRead } from "#app/data/alerting/rules/read.ts";
 import type { SilenceRow } from "#app/data/alerting/silences/repository.ts";
 import type { AlertingRuleSpec } from "#app/data/alerting/types.ts";
@@ -194,6 +193,7 @@ describe("assembleTriage", () => {
       degradedSince: minutesAgo(7),
       consecutiveFailures: 3,
       lastError: "TIMEOUT",
+      lastErrorAt: minutesAgo(1),
     });
     const pending = definition({ slug: "pending", currentState: "pending" });
     const firing = definition({
@@ -233,7 +233,7 @@ describe("assembleTriage", () => {
       value: null,
       error: "TIMEOUT",
       measured: "no rows · 3 consecutive failures",
-      notification: `no verdict since the last attempt`,
+      notification: { since: minutesAgo(1).toISOString(), retryCap: null },
     });
     // Pending counts from the instance's pending stamp, against `for`.
     expect(byPath.get("demo/pending")).toMatchObject({
@@ -612,7 +612,7 @@ describe("assembleAlertDetail", () => {
     });
     expect(out.timeline).toEqual([
       {
-        time: formatClock(new Date("2026-08-21T11:50:00Z"), "minute"),
+        time: "2026-08-21T11:50:00.000Z",
         text: "instance_fired · a",
         current: true,
       },

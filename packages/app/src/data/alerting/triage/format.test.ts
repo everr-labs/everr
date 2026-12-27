@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 // Importing the Alert rule module for its pure ordering function must not
 // build a database pool in this browser-environment suite.
@@ -9,7 +9,32 @@ vi.mock("#app/db/client.ts", () => ({
 }));
 
 import { compareRuleLabels } from "#app/data/alerting/rules/read.ts";
-import { formatElapsed, formatSincePhrase, formatValue, silenceImpact } from "./format";
+import {
+  formatElapsed,
+  formatNotification,
+  formatSincePhrase,
+  formatValue,
+  silenceImpact,
+} from "./format";
+
+describe("formatNotification", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("prints the last failure in the viewer's time zone", () => {
+    const noVerdict = { since: "2026-08-21T19:50:00.000Z", retryCap: "5m" };
+
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    expect(formatNotification(noVerdict)).toBe("no verdict since 12:50 · retry capped at 5m");
+    vi.stubEnv("TZ", "UTC");
+    expect(formatNotification(noVerdict)).toBe("no verdict since 19:50 · retry capped at 5m");
+  });
+
+  it("names the last attempt when the failure has no time", () => {
+    expect(formatNotification({ since: null, retryCap: null })).toBe(
+      "no verdict since the last attempt",
+    );
+  });
+});
 
 describe("formatElapsed", () => {
   it("calls anything under a minute now, because that is what it reads as", () => {

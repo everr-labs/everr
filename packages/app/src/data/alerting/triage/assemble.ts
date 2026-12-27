@@ -8,7 +8,7 @@
  * the components see, without a database. `server.ts` loads and calls; the
  * tests build the inputs by hand and call.
  */
-import { formatClock, parseTimestampAsUTC } from "@everr/ui/lib/timestamp";
+import { parseTimestampAsUTC } from "@everr/ui/lib/timestamp";
 import type { AlertingDefaultTier } from "#app/data/alerting/delivery/defaults.ts";
 import {
   ANN_ALERTING_DESCRIPTION,
@@ -56,6 +56,7 @@ import type {
   AlertTriageData,
   ChartWindow,
   LifecycleEvent,
+  NoVerdict,
   RuleInventoryRow,
   RuleStateHistory,
   RuleStateHistoryData,
@@ -332,8 +333,13 @@ function pauseTrail(definition: AlertRuleRead, now: Date): string {
  * readers ask about; a paused rule prints its trail instead, because nothing
  * about delivery is left to say.
  */
-function detailNotification(status: RuleInventoryState, delivery: string): string {
-  if (status === "silenced") return `${delivery} · rule keeps evaluating`;
+function detailNotification(
+  status: RuleInventoryState,
+  delivery: string | NoVerdict,
+): string | NoVerdict {
+  if (status === "silenced" && typeof delivery === "string") {
+    return `${delivery} · rule keeps evaluating`;
+  }
   return delivery;
 }
 
@@ -352,7 +358,7 @@ export function assembleAlertDetail(input: AlertDetailInput): AlertDetail {
   const timeline: LifecycleEvent[] = input.timeline.map((row, index) => {
     const at = parseTimestampAsUTC(row.event_time);
     return {
-      time: at ? formatClock(at, "minute") : null,
+      time: at?.toISOString() ?? null,
       text: lifecycleLine(row),
       ...(index === 0 ? { current: true } : {}),
     };

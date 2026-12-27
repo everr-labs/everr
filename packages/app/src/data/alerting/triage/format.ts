@@ -1,6 +1,9 @@
 /** Display formatting shared by the triage server functions and the charts
  *  that render their output. Pure, so the tests reach it without a database. */
 
+import { formatClock } from "@everr/ui/lib/timestamp";
+import type { NoVerdict } from "./view";
+
 /** "6h 12m", "14m", "3d 4h". Never "0m": a duration that short reads as "now". */
 export function formatElapsed(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
@@ -71,4 +74,12 @@ export function silenceImpact(counts: { held: number; dropped: number }): string
   if (counts.held > 0) parts.push(`held ${counts.held}`);
   if (counts.dropped > 0) parts.push(`dropped ${counts.dropped}`);
   return parts.length > 0 ? parts.join(" \u00b7 ") : null;
+}
+
+/** Call it in the browser: the clock is in the time zone of whoever runs it. */
+export function formatNotification(notification: string | NoVerdict): string {
+  if (typeof notification === "string") return notification;
+  const since = notification.since ? formatClock(notification.since, "minute") : "the last attempt";
+  const cap = notification.retryCap ? ` · retry capped at ${notification.retryCap}` : "";
+  return `no verdict since ${since}${cap}`;
 }

@@ -1,4 +1,4 @@
-import { formatDateTime } from "@everr/ui/lib/timestamp";
+import { formatClock, formatDateTime } from "@everr/ui/lib/timestamp";
 import { Button } from "@everr/ui/components/button";
 import { CodeBlock } from "@everr/ui/components/code-block";
 import { HighlightedCode } from "@everr/ui/components/highlighted-code";
@@ -10,6 +10,7 @@ import { cn } from "@everr/ui/lib/utils";
 import { ArrowUpRight, NotebookText, X } from "lucide-react";
 import type { RuleInventoryState } from "#app/data/alerting/rules/read.ts";
 import type { SilenceCancelTarget, SilenceSeed } from "#app/data/alerting/silences/commands.ts";
+import { formatNotification } from "#app/data/alerting/triage/format.ts";
 import type { AlertDetail } from "#app/data/alerting/triage/view.ts";
 import { AlertInstanceChart } from "./alert-instance-chart";
 import { STATUS_META, StatusIcon } from "./alert-status";
@@ -211,7 +212,7 @@ export function AlertDetailPanel({
               {statePhrase(detail.status, detail.since)}
             </span>
             <span className="min-w-0 truncate font-mono text-muted-foreground">
-              {detail.notification}
+              {formatNotification(detail.notification)}
             </span>
           </p>
         )}
@@ -320,7 +321,7 @@ export function AlertDetailPanel({
                   </div>
                   <div className="flex items-baseline gap-3 pb-2.5">
                     <span className="w-12 font-mono text-xs text-muted-foreground tabular-nums">
-                      {event.time}
+                      {event.time && formatClock(event.time, "minute")}
                     </span>
                     <span className="font-mono text-xs">{event.text}</span>
                   </div>
