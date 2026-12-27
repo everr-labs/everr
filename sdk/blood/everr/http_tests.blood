@@ -28,12 +28,12 @@ test "a request gets a server span named after its route, in its caller's trace"
         }?
         let span = spans(sent)?[0]
         assert span.name == "GET /notes/{id}" && span.kind is .Server && span.status == otel.SpanStatus.unset()
-        assert "00-${span.context.trace_id.to_hex()}-${span.parent_span_id.to_hex()}-01" == PARENT
+        assert span.parent_span_id is .Some(caller) && "00-${span.context.span.trace_id.to_hex()}-${caller.to_hex()}-01" == PARENT
         assert described(span) == [
             "url.path=/notes/7", "http.request.method=GET", "url.scheme=http", "network.protocol.version=1.1", "http.route=/notes/{id}",
             "server.address=notes.example.com", "server.port=8080", "user_agent.original=tester/1", "http.response.status_code=200",
         ]
-        assert find(bodies(sent, "logs")[0], [1, 2, 2, 10])? == [span.context.span_id.to_bytes().to_vec()]
+        assert find(bodies(sent, "logs")[0], [1, 2, 2, 10])? == [span.context.span.span_id.to_bytes().to_vec()]
         assert !sent_text(sent, "hunter2")
     }
 }
@@ -85,8 +85,8 @@ test "a request gets a client span, and carries it to the server" {
         }?
         let (span, outer) = (spans(sent)?[0].clone(), spans(sent)?[1].clone())
         assert span.name == "POST" && span.kind is .Client && span.status == otel.SpanStatus.unset()
-        assert span.parent_span_id == outer.context.span_id
-        assert traceparent == "00-${span.context.trace_id.to_hex()}-${span.context.span_id.to_hex()}-01"
+        assert span.parent_span_id == .Some(outer.context.span.span_id)
+        assert traceparent == "00-${span.context.span.trace_id.to_hex()}-${span.context.span.span_id.to_hex()}-01"
         assert described(span) == [
             "http.request.method=POST", "url.full=https://pay.example.com/charges", "server.address=pay.example.com", "server.port=443",
             "http.response.status_code=200",
@@ -150,7 +150,7 @@ test "a batch of requests stays one batch, in one span that every request carrie
         let spans = spans(sent)?
         assert spans.len() == 1 && spans[0].kind is .Client && spans[0].status.code is .Error
         assert described(spans[0]) == ["everr.http.batch.size=3", "everr.http.batch.failed=2", "error.type=429"]
-        let own = "00-${spans[0].context.trace_id.to_hex()}-${spans[0].context.span_id.to_hex()}-01"
+        let own = "00-${spans[0].context.span.trace_id.to_hex()}-${spans[0].context.span.span_id.to_hex()}-01"
         assert carried.len() == 3 && carried.all({ traceparent => traceparent == own })
         assert !sent_text(sent, "hunter2")
     }
@@ -209,7 +209,7 @@ test "a trace its caller didn't sample isn't exported, but goes on with the flag
         assert carried.starts_with("00-0af7651916cd43dd8448eb211c80319c-") && carried.ends_with("-00")
         assert !carried.contains("b7ad6b7169203331")
         let record = find(bodies(sent, "logs")[0], [1, 2, 2])?[0]
-        let .Some(ctx) = std.log.parse_traceparent(carried) else { fail NotFound {} }
+        let .Some(ctx) = std.log.SpanContext.parse_traceparent(carried) else { fail NotFound {} }
         assert find(record, [9])?[0] == ctx.trace_id.to_bytes().to_vec() && number(record, 8)? == 0
     }
 }
@@ -227,6 +227,6 @@ test "min_level leaves out logs only, not spans or traceparent" {
         assert log_texts(sent)? == ["kept"]
         let spans = spans(sent)?
         assert [s.name.clone() for s in spans] == ["GET", "GET /gateway"]
-        assert carried == "00-${spans[0].context.trace_id.to_hex()}-${spans[0].context.span_id.to_hex()}-01"
+        assert carried == "00-${spans[0].context.span.trace_id.to_hex()}-${spans[0].context.span.span_id.to_hex()}-01"
     }
 }

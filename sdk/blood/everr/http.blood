@@ -121,7 +121,7 @@ priv fn server_span(req: http.Request, r: ServerRequest) -> std.log.Span needs {
     if !address.host.is_empty() { fields.append_copy(address_fields(address)) }
     if !user_agent.is_empty() { fields.push(.Str("user_agent.original", user_agent)) }
     let name = if r.route.is_empty() { r.method.clone() } else { "${r.method} ${r.route}" }
-    std.Log.span_at(.Info, "", std.log.parse_traceparent(req.header("traceparent") ?? ""), name, fields)
+    std.Log.span_at(.Info, "", std.log.SpanContext.parse_traceparent(req.header("traceparent") ?? ""), name, fields)
 }
 
 priv fn client_span(req: http.ClientRequest) -> std.log.Span needs { std.Log } {
