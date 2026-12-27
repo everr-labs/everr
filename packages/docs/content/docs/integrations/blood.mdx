@@ -19,7 +19,7 @@ Blood is pre-alpha, so use the version that `everr` targets:
 
 ```sh
 blood toolchain use 0.0.25
-blood pkg add github:everr-labs/everr-blood@v0.14.0 --name everr
+blood pkg add github:everr-labs/everr-blood@v0.13.1 --name everr
 ```
 
 `blood pkg add` prints `Dep` and `Grant` lines. Paste them into `deps` and `grants` in `package.blood` (in a workspace, `grants` go in `workspace.blood`), then run `blood pkg lock`. To upgrade, change `tag` in `package.blood` and lock again.
