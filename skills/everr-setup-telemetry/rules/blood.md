@@ -2,7 +2,7 @@
 
 Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program over OTLP/HTTP.
 
-The `everr` package targets Blood `0.0.23`. Blood is pre-alpha and changes between releases, so pin that version with `blood toolchain use 0.0.23`.
+The `everr` package targets Blood `0.0.25`. Blood is pre-alpha and changes between releases, so pin that version with `blood toolchain use 0.0.25`.
 
 ## Install
 
@@ -108,7 +108,7 @@ fn charge(order: u64) needs { std.Log } fails { PayError } {
 
 - `with_span` sets span status to `Error` when its block fails.
 - `otel.kind` (`server`, `client`, `producer`, `consumer`, or `internal`) sets span kind, and `otel.status_description` sets the status message of a span whose status is `Error`. Neither is sent as an attribute.
-- To continue a caller's trace manually, pass `std.log.parse_traceparent(header)` as the parent to `std.Log.span_at` and close the span with `end` or `end_with`.
+- To continue a caller's trace manually, pass `std.log.SpanContext.parse_traceparent(header)` as the parent to `std.Log.span_at` and close the span with `end` or `end_with`.
 - A forked task does not inherit the active span. Pass the parent's `Span.context()` to `std.Log.span_at`.
 
 ## Errors

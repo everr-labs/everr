@@ -7,7 +7,7 @@ icon: Droplet
 
 Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr. One extra layer each traces HTTP requests, outgoing HTTP calls, and SQL queries without changing application code.
 
-Blood is pre-alpha. The `everr` package targets Blood `0.0.23` and has no release tag yet, so install it by commit.
+Blood is pre-alpha. The `everr` package targets Blood `0.0.25` and has no release tag yet, so install it by commit.
 
 ## Let your agent wire it up
 
@@ -15,16 +15,16 @@ Blood is pre-alpha. The `everr` package targets Blood `0.0.23` and has no releas
 /everr-setup-telemetry Instrument this Blood program and send traces, logs, metrics, and errors to Everr
 ```
 
-The Agent pins Blood `0.0.23`, installs `everr`, wires `main`, and verifies the telemetry in your local collector.
+The Agent pins Blood `0.0.25`, installs `everr`, wires `main`, and verifies the telemetry in your local collector.
 
 ## Wire it up by hand
 
 ### Step 1. Install the package
 
-Pin Blood `0.0.23` and add `everr` from GitHub.
+Pin Blood `0.0.25` and add `everr` from GitHub.
 
 ```sh
-blood toolchain use 0.0.23
+blood toolchain use 0.0.25
 blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
 ```
 
@@ -161,7 +161,7 @@ fn charge(order: u64) needs { std.Log } fails { PayError } {
 
 ```rust title="jobs.blood"
 fn handle_job(header: str) needs { std.Log, std.tasks.Tasks } {
-    let span = std.Log.span_at(.Info, "", std.log.parse_traceparent(header), "process order", [.Str("otel.kind", "consumer")])
+    let span = std.Log.span_at(.Info, "", std.log.SpanContext.parse_traceparent(header), "process order", [.Str("otel.kind", "consumer")])
     defer span.end()
     let parent = span.context()
     scope {

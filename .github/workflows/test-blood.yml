@@ -16,8 +16,8 @@ jobs:
         working-directory: sdk/blood
     env:
       # Keep the version in step with `toolchain` in sdk/blood/workspace.blood.
-      BLOOD_VERSION: 0.0.23
-      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+      BLOOD_VERSION: 0.0.25
+      BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
       BLOOD_TOOLCHAIN: local
     steps:
       - name: Checkout

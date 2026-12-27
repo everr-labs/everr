@@ -1,6 +1,6 @@
 # everr for Blood
 
-Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr or any OTLP/HTTP collector. Needs Blood 0.0.23.
+Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr or any OTLP/HTTP collector. Needs Blood 0.0.25.
 
 ```bash
 blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr

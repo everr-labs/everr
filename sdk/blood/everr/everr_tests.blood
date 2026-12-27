@@ -20,8 +20,8 @@ test "nested spans and their logs share a trace, and carry the resource" {
         let inner = spans[spans.find_index({ s => s.name == "inner" }) ?? 9]
         let outer = spans[spans.find_index({ s => s.name == "outer" }) ?? 9]
         assert spans.len() == 2
-        assert outer.context.trace_id == inner.context.trace_id && inner.parent_span_id == outer.context.span_id
-        assert outer.parent_span_id == otel.SpanId.invalid()
+        assert outer.context.span.trace_id == inner.context.span.trace_id && inner.parent_span_id == .Some(outer.context.span.span_id)
+        assert outer.parent_span_id is .None
         assert outer.start_time_unix_nano <= inner.start_time_unix_nano && outer.start_time_unix_nano > 0
         assert outer.kind is .Internal
 
@@ -30,11 +30,22 @@ test "nested spans and their logs share a trace, and carry the resource" {
         assert find_text(record, [5, 1])? == ["hello"]
         assert number(record, 2)? == 13
         assert attributes(record, 6)? == ["n=7", "k=last"]
-        assert find(record, [9])?[0] == inner.context.trace_id.to_bytes().to_vec()
-        assert find(record, [10])?[0] == inner.context.span_id.to_bytes().to_vec()
+        assert find(record, [9])?[0] == inner.context.span.trace_id.to_bytes().to_vec()
+        assert find(record, [10])?[0] == inner.context.span.span_id.to_bytes().to_vec()
         let resource = attributes(find(request, [1, 1])?[0], 1)?
         assert resource.contains("service.name=test") && resource.contains("telemetry.sdk.language=blood")
         assert !resource.contains("service.name=unknown_service")
+    }
+}
+
+test "a span that continues a remote trace is local, and keeps the trace's flags" {
+    provide { std.sys.Host } {
+        let r = Recorder.new(Config {})
+        let remote = std.log.SpanContext.parse_traceparent("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-03")
+        let (ctx, _) = r.begin_span(0, .Info, "", remote, "job", [])
+        Recorder.close(move r)
+        assert remote is .Some(caller) && caller.is_remote && ctx.trace_id == caller.trace_id
+        assert !ctx.is_remote && ctx.flags == 3
     }
 }
 
@@ -78,7 +89,7 @@ test "a std.Log before Live gets the logs it wants, each with its span, and no s
         assert log_texts(sent)? == ["warn"]
         let spans = spans(sent)?
         assert spans.len() == 1
-        for r in records { assert r.kind is .Event && r.ctx is .Some(ctx) && ctx.span_id.to_hex() == spans[0].context.span_id.to_hex() }
+        for r in records { assert r.kind is .Event && r.ctx is .Some(ctx) && ctx.span_id.to_hex() == spans[0].context.span.span_id.to_hex() }
 
         // The same with export off, where there are no spans.
         provide { log.Ring(printed), Live(Config {}) } { std.Log.with_span("work") { std.Log.info("alone"); std.Log.trace("unwanted") } }
@@ -112,9 +123,9 @@ test "tasks that run at the same time keep their spans apart" {
         }?
         let spans = spans(sent)?
         let outer: Map<str, str> = Map.new()
-        for s in spans { if s.name == "outer" { outer.insert(s.context.span_id.to_hex(), described(s)[0].clone()) } }
+        for s in spans { if s.name == "outer" { outer.insert(s.context.span.span_id.to_hex(), described(s)[0].clone()) } }
         assert spans.len() == 3_200 && outer.len() == 1_600
-        for s in spans { if s.name == "inner" { assert outer.lookup(s.parent_span_id.to_hex()) == .Some(described(s)[0].clone()) } }
+        for s in spans { if s.name == "inner" { assert s.parent_span_id is .Some(parent) && outer.lookup(parent.to_hex()) == .Some(described(s)[0].clone()) } }
     }
 }
 
