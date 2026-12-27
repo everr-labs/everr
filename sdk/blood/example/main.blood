@@ -16,8 +16,8 @@ fn checkout(order: u64) needs { std.Log, everr.Metrics, std.sys.Clock } {
     let started = std.sys.Clock.now()
     std.Log.with_span("POST /checkout", [.Str("otel.kind", "server"), .Str("http.request.method", "POST"), .Str("http.route", "/checkout")]) {
         let outcome = try { charge(order)?; "paid" } catch { e => { everr.error("order.charge.failed", e, [.Uint("everr.example.order_id", order)]); "declined" } }
-        everr.count("everr.example.orders", 1, [.Str("everr.example.outcome", outcome)])
-        everr.observe("everr.example.checkout.duration", (std.sys.Clock.now() - started).to_f64() / 1_000_000_000.0, "s")
+        everr.count("app.orders", 1, [.Str("everr.example.outcome", outcome)])
+        everr.observe("app.checkout.duration", (std.sys.Clock.now() - started).to_f64() / 1_000_000_000.0, "s")
     }
 }
 
