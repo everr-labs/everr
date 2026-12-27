@@ -7,7 +7,7 @@ icon: Droplet
 
 Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr. One extra layer each traces HTTP requests, outgoing HTTP calls, and SQL queries without changing application code.
 
-Blood is pre-alpha. The `everr` package targets Blood `0.0.23` and has no release tag yet, so install it by commit.
+Blood is pre-alpha. The `everr` package targets Blood `0.0.23`.
 
 ## Let your agent wire it up
 
@@ -25,7 +25,7 @@ Pin Blood `0.0.23` and add `everr` from GitHub.
 
 ```sh
 blood toolchain use 0.0.23
-blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
+blood pkg add github:everr-labs/everr-blood@v0.14.0 --name everr
 ```
 
 `blood pkg add` changes nothing on its first run. It prints `Dep` and `Grant` lines because Blood requires each program to approve what its dependencies access. Paste `Dep` into `deps` and `Grant` into `grants` in `package.blood` (in a workspace, put `grants` in `workspace.blood`), then lock the dependencies:
@@ -33,6 +33,8 @@ blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
 ```sh
 blood pkg lock
 ```
+
+To upgrade, change `tag` in `package.blood` and run `blood pkg lock`.
 
 ### Step 2. Set up `main`
 

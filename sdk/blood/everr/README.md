@@ -3,7 +3,7 @@
 Provide `everr.Live` in `main` to send logs, traces, metrics, and errors from a [Blood](https://blood-lang.org) program to Everr or any OTLP/HTTP collector. Needs Blood 0.0.23.
 
 ```bash
-blood pkg add github:everr-labs/everr@<commit-sha> --path sdk/blood/everr
+blood pkg add github:everr-labs/everr-blood@v0.14.0 --name everr
 ```
 
 ```blood
@@ -24,13 +24,6 @@ Call `everr.error` where a failure is handled, and `everr.count`, `everr.gauge`,
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to turn export on, and `EVERR_INGEST_KEY` when the endpoint requires a key.
 
-The [setup guide](../../../skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, buffering, and limits. [`example`](../example/main.blood) sends every signal.
+The [setup guide](https://github.com/everr-labs/everr/blob/main/skills/everr-setup-telemetry/rules/blood.md) covers permissions, auto-instrumentation, spans, errors, metrics, buffering, and limits. [`example`](https://github.com/everr-labs/everr/blob/main/sdk/blood/example/main.blood) sends every signal.
 
-## Develop
-
-Run these in `sdk/blood`:
-
-```bash
-blood check && blood lint && blood test
-OTEL_EXPORTER_OTLP_ENDPOINT=<otlp-url> blood run example.main
-```
+`everr-labs/everr-blood` is published from [`everr-labs/everr`](https://github.com/everr-labs/everr), and each release overwrites it.
