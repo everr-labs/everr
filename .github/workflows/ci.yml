@@ -27,6 +27,7 @@ jobs:
       docs: ${{ steps.paths.outputs.docs }}
       cli: ${{ steps.paths.outputs.cli }}
       collector: ${{ steps.paths.outputs.collector }}
+      go-sdk: ${{ steps.paths.outputs.go-sdk }}
       bundle: ${{ steps.paths.outputs.bundle }}
       action: ${{ steps.paths.outputs.action }}
       fallow: ${{ steps.paths.outputs.fallow }}
@@ -117,6 +118,9 @@ jobs:
               - '.github/**'
               - '.dockerignore'
               - 'collector/**'
+            go-sdk:
+              - '.github/**'
+              - 'sdk/go/**'
             bundle:
               - '.github/**'
               - '.node-version'
@@ -191,6 +195,11 @@ jobs:
     if: needs.changes.outputs.collector == 'true'
     uses: ./.github/workflows/build-and-test-collector.yml
 
+  go-sdk:
+    needs: changes
+    if: needs.changes.outputs.go-sdk == 'true'
+    uses: ./.github/workflows/build-and-test-go-sdk.yml
+
   bundle:
     needs: changes
     if: needs.changes.outputs.bundle == 'true'
@@ -209,7 +218,7 @@ jobs:
   checks:
     name: All checks
     runs-on: ubuntu-latest
-    needs: [changes, lint, javascript, app, docs, cli, collector, bundle, action, fallow]
+    needs: [changes, lint, javascript, app, docs, cli, collector, go-sdk, bundle, action, fallow]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
       - name: Require all selected checks to pass
