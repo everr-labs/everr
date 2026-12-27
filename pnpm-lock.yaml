@@ -1338,6 +1338,8 @@ importers:
         specifier: 'catalog:'
         version: 1.5.1(@opentelemetry/api@1.9.1)(@types/node@25.6.2)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.1)(jiti@2.7.0)(jsdom@29.1.1(@noble/hashes@2.2.0))(tsx@4.21.0)(typescript@6.0.3)(yaml@2.9.0)
 
+  sdk/blood/everr: {}
+
 packages:
 
   '@actions/artifact@2.2.2':

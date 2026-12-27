@@ -3,6 +3,7 @@ packages:
   - "packages/*"
   - "collector"
   - ".github/actions/everr-action"
+  - "sdk/blood/everr"
 
 catalog:
   "@icons-pack/react-simple-icons": ^13.16.0

@@ -10,6 +10,7 @@
       "@everr/otel-web",
       "@everr/tanstack-start-otel",
       "@everr/action",
+      "@everr/blood",
       "@everr/app",
       "@everr/app-cloud"
     ]
