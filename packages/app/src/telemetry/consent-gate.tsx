@@ -1,6 +1,7 @@
 import { setAnonymized } from "@everr/otel-web";
 import { ConsentBanner } from "@everr/ui/components/consent-banner";
 import { ConsentSettingsDialog } from "@everr/ui/components/consent-settings-dialog";
+import { ClientOnly } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ConsentGateProps } from "#app/composition/analytics.ts";
 import { CONSENT_COOKIE, type ConsentDecision } from "#app/telemetry/consent.ts";
@@ -18,9 +19,9 @@ function storeConsent(decision: ConsentDecision): void {
 /**
  * Cloud supplies this component through `@composition/analytics`, and
  * `__root.tsx` shows it one time, at the root. The `initialConsent` property
- * comes from the cookie that the SSR code reads. Thus the markup from the
- * server already has the correct state, and the banner does not change after
- * the hydration.
+ * comes from the cookie that the SSR code reads. The server renders the root
+ * as a shell without this component, so the banner renders after the
+ * hydration.
  *
  * A decision changes the current WebSDK, and the page does not reload. When the
  * user gives consent, the code calls `setAnonymized(false)` of the SDK. Then
@@ -53,12 +54,14 @@ export function ConsentGate({ initialConsent, children }: ConsentGateProps) {
   return (
     <ConsentContext.Provider value={{ consent, decide }}>
       {children}
-      <ConsentBanner
-        open={!dismissed && !settingsOpen}
-        onAcceptAll={() => decide("granted")}
-        onDeny={() => decide("denied")}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+      <ClientOnly>
+        <ConsentBanner
+          open={!dismissed && !settingsOpen}
+          onAcceptAll={() => decide("granted")}
+          onDeny={() => decide("denied")}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      </ClientOnly>
       <ConsentSettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {
