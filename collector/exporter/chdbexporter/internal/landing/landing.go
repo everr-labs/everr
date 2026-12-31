@@ -279,11 +279,16 @@ func jsonFloat(v float64) any {
 // Attributes may spell one path twice, as http.method next to
 // http: {method: ...}. A JSON column fails the whole insert on that unless
 // type_json_skip_duplicated_paths keeps the first value.
+//
+// The session keeps Cloud's older setting defaults, so the insert names the
+// parsing it needs: timestamps are RFC 3339 strings, which only best_effort
+// reads, and values must parse exactly, as Cloud's native-protocol writes
+// store them.
 func (b *Batch) Send(ctx context.Context, handle *chdb.Handle) error {
 	if b.rows.Len() == 0 {
 		return nil
 	}
-	statement := "INSERT INTO " + b.table.Name + " SETTINGS type_json_skip_duplicated_paths = 1 FORMAT JSONEachRow\n" + b.rows.String()
+	statement := "INSERT INTO " + b.table.Name + " SETTINGS type_json_skip_duplicated_paths = 1, date_time_input_format = 'best_effort', precise_float_parsing = 1 FORMAT JSONEachRow\n" + b.rows.String()
 	return handle.Do(ctx, func(_ context.Context, session chdb.Session) error {
 		result, err := session.Query(statement, "")
 		if result != nil {

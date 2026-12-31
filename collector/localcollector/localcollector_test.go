@@ -205,6 +205,9 @@ func TestGatewayRestartsPipelineOnTheSameChDB(t *testing.T) {
 	// The local UI reads timestamps as UTC, whatever the machine's zone.
 	require.Equal(t, "UTC", g.query(t, "SELECT timezone() AS tz")[0]["tz"])
 	require.Equal(t, "app", g.query(t, "SELECT currentDatabase() AS db")[0]["db"])
+	// Cloud keeps the 25.10 setting defaults, where a time bucket of a
+	// DateTime64 is a DateTime. Newer defaults keep the DateTime64.
+	require.Equal(t, "DateTime", g.query(t, "SELECT toTypeName(toStartOfInterval(now64(9), INTERVAL 1 MINUTE)) AS type")[0]["type"])
 	require.NotEmpty(t, g.query(t, "SELECT errorFingerprint('checkout', '', 'E', 'boom') AS fingerprint")[0]["fingerprint"])
 
 	stop := g.runUntilReady(t)
@@ -452,6 +455,16 @@ func TestEveryMetricKindStoresItsTimestampsAndTheConfiguredRetention(t *testing.
 			require.Equal(t, []any{utcSeconds(exemplarAt)}, rows[0]["exemplars"])
 		})
 	}
+}
+
+func TestAMetricValueIsStoredExactly(t *testing.T) {
+	g := startGateway(t)
+	md := oneMetricOfEachKind()
+	md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0).SetDoubleValue(0.3)
+	g.sendMetrics(t, md)
+
+	rows := g.waitRows(t, "SELECT toString(Value) AS value FROM metrics_gauge", 1)
+	require.Equal(t, "0.3", rows[0]["value"])
 }
 
 func TestProfileSamplesKeepTheirStackTheirSpanAndTheConfiguredRetention(t *testing.T) {

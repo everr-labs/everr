@@ -1,12 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Session } from "chdb";
 
 import { sharedClickHouseMigrations, sqlStatements } from "#app/db/clickhouse-sql.ts";
 import { retentionForDays } from "#app/product/retention.test-fixtures.ts";
 
-import { isAccessControl, withoutTtl } from "./chdb-migrated-store.ts";
+import { isAccessControl, newCloudCompatibleSession, withoutTtl } from "./chdb-migrated-store.ts";
 
 const HISTORY_TABLE = "app.alert_events";
 
@@ -84,7 +83,7 @@ export function createChdbDatabase(): ChdbDatabase {
   const existing = host[ACTIVE_KEY];
   if (existing) return existing;
   const dataDir = mkdtempSync(join(tmpdir(), "everr-chdb-"));
-  const session = new Session(dataDir);
+  const session = newCloudCompatibleSession(dataDir);
 
   const run = (statement: string) => {
     session.query(statement, "CSV");
@@ -200,11 +199,15 @@ export function createChdbDatabase(): ChdbDatabase {
       // it the way a string literal is quoted would corrupt every row that
       // contains a quote or a backslash.
       const values = stamped.map((row) => JSON.stringify(row)).join("\n");
-      const settings =
-        deduplicationToken === undefined
-          ? ""
-          : ` SETTINGS insert_deduplication_token = '${deduplicationToken.replace(/'/g, "\\'")}'`;
-      run(`INSERT INTO ${HISTORY_TABLE}${settings} FORMAT JSONEachRow\n${values}`);
+      // The rows carry ISO timestamps, which production's insert parses with
+      // best_effort (history/clickhouse.ts).
+      const settings = [
+        "date_time_input_format = 'best_effort'",
+        ...(deduplicationToken === undefined
+          ? []
+          : [`insert_deduplication_token = '${deduplicationToken.replace(/'/g, "\\'")}'`]),
+      ].join(", ");
+      run(`INSERT INTO ${HISTORY_TABLE} SETTINGS ${settings} FORMAT JSONEachRow\n${values}`);
     },
     queryRows(statement, params) {
       bindParams(statement, params);

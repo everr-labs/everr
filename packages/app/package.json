@@ -168,7 +168,7 @@
     "@types/react-dom": "catalog:",
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "catalog:",
-    "chdb": "^3.3.0",
+    "chdb": "^3.6.0",
     "dotenv": "^17.4.2",
     "drizzle-kit": "^0.31.10",
     "fast-check": "^4.9.0",

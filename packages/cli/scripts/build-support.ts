@@ -22,7 +22,7 @@ const packageDir = path.resolve(scriptDir, "..");
 const repoDir = path.resolve(packageDir, "..", "..");
 const docsPublicDir = path.join(repoDir, "packages", "docs", "public");
 const envFile = path.join(packageDir, ".env");
-const CHDB_RELEASE_VERSION = "v26.7.3";
+const CHDB_RELEASE_VERSION = "v26.11.1";
 
 type ChdbAsset = { assetName: string; sha256: string };
 
@@ -33,15 +33,15 @@ type ChdbAsset = { assetName: string; sha256: string };
 const CHDB_PLATFORM_ASSETS: Record<string, ChdbAsset> = {
   "darwin-arm64": {
     assetName: "macos-arm64-libchdb.tar.gz",
-    sha256: "5640e50dccf711bf3dd5551333d08e43f433edf7bd94b2289f36c2539e627762",
+    sha256: "c0a4df14c10369ce86b5e58f6b9cfade30b155cea6908cc7556c2a73ef18cd08",
   },
   "linux-arm64": {
     assetName: "linux-aarch64-libchdb.tar.gz",
-    sha256: "d153adad1ff39b2e3caf0417f09d8bd9edd41939c7c67a3c4978a61e73fb9227",
+    sha256: "86a618b092036ceca5f41b2bfdb6b38253ab2d704a1dd577a3cbb351a0256698",
   },
   "linux-x64": {
     assetName: "linux-x86_64-libchdb.tar.gz",
-    sha256: "bc33260c32acf78eade2ac41a9115f38e00404651fa42e3bb4c419e4f011c031",
+    sha256: "210f34d85596f8580176bee4c58b688e05d9389d87eb51f4ff94ae08294c65a7",
   },
 };
 
